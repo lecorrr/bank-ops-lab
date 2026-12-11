@@ -65,6 +65,27 @@
   loop: "{{ lab_hosts_ps.stdout_lines | select('match', '^(' ~ groups['lab_hosts'] | join('|') ~ '):') | reject('match', '.*:running$') | list }}"
   changed_when: true
 
+- name: Read which image each lab host runs
+  ansible.builtin.command:
+    argv: "{{ ['podman', 'container', 'inspect'] + groups['lab_hosts'] }}"
+  register: lab_hosts_inspect
+  changed_when: false
+
+# A host keeps the image it was created from. After the image changes, recreating the host is a
+# decision for the operator, so the run stops and says how.
+- name: Require every host to run the current host image
+  vars:
+    lab_hosts_outdated: >-
+      {{ lab_hosts_inspect.stdout | from_json
+         | rejectattr('ImageName', 'equalto', lab_host_image_name ~ ':' ~ lab_host_image_tag)
+         | map(attribute='Name') | list }}
+  ansible.builtin.assert:
+    that: lab_hosts_outdated | length == 0
+    fail_msg: >-
+      {{ lab_hosts_outdated | join(', ') }} still run an older host image. Recreate them and the
+      playbooks install everything again: podman rm -f {{ lab_hosts_outdated | join(' ') }} && make site
+    quiet: true
+
 - name: Start the hosts again after a reboot of the desktop
   ansible.builtin.systemd_service:
     name: podman-restart.service
