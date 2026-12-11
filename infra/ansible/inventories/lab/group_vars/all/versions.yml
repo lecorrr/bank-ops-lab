@@ -3,7 +3,7 @@
 lab_base_image: docker.io/library/oraclelinux:9
 lab_host_image_name: localhost/bankops/ol9-host
 # Bump when infra/images/ol9-host changes, so the image is built again.
-lab_host_image_tag: "1"
+lab_host_image_tag: "2"
 
 oracle_image: docker.io/gvenzl/oracle-free:23.26.4-slim
 flyway_image: docker.io/flyway/flyway:13.14.0

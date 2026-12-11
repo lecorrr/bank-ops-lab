@@ -20,5 +20,13 @@ RUN dnf -y install --setopt=install_weak_deps=False \
  && printf 'AuthorizedKeysFile /etc/ssh/authorized_keys/%%u\nPasswordAuthentication no\nKbdInteractiveAuthentication no\nPermitRootLogin no\n' \
         > /etc/ssh/sshd_config.d/10-lab.conf
 
+# On an Ubuntu host, AppArmor confines some binaries inside rootless containers by their path.
+# Its unix-chkpwd profile, which every PAM account check (sshd, sudo) runs through, grants no
+# CAP_DAC_OVERRIDE, so it cannot read Oracle Linux's mode-0000 /etc/shadow; with mode 0400 root
+# reads it as the owner instead. rsyslog is masked because journald keeps the logs, and the host's
+# rsyslogd profile denies its state file.
+RUN chmod 0400 /etc/shadow \
+ && systemctl mask rsyslog.service
+
 STOPSIGNAL SIGRTMIN+3
 CMD ["/sbin/init"]

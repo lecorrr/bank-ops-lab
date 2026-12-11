@@ -131,5 +131,9 @@ rm -rf ~/.local/share/bank-ops-lab
   The nodes start together on purpose; a node started alone waits for its peers.
 - **Consul shows no services.** `podman exec app01 consul members` needs a token:
   `podman exec -e CONSUL_HTTP_TOKEN=$(cat ~/.local/share/bank-ops-lab/secrets/prod-consul-management) app01 consul members`.
+- **AppArmor denials for `unix-chkpwd` or `rsyslogd` in `journalctl -k`.** Ubuntu applies some of
+  its AppArmor profiles to binaries inside rootless containers by their path. The host image
+  accounts for both (see the note in `infra/images/ol9-host/Containerfile`); hosts created from an
+  older image need `podman rm -f` and a new run.
 - **A host's SSH key changed.** The host was recreated; the lab playbook pins the new key. If
   you recreated it by hand, run `make lab` again.
