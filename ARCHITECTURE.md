@@ -128,9 +128,10 @@ on loopback only; Maven Central downloads are checked against its SHA-1 files ov
 Podman secret driver stores secrets unencrypted under the user's home; the lab CA key lives on
 the desktop.
 
-**Did we do a good job?** The Oracle integration test checks the grants (`ORA-01031` for what a
-user must not do), the API tests cover 401, 403 and 404 for foreign documents and accounts, and
-`make smoke` exercises the whole path. A review by someone else is still owed.
+**Did we do a good job?** The Oracle integration test checks the grants (`ORA-41900`, a missing
+privilege, for what a user must not do, and that the attempt changed nothing), the API tests
+cover 401, 403 and 404 for foreign documents and accounts, and `make smoke` exercises the whole
+path. A review by someone else is still owed.
 
 ## Resource budget
 

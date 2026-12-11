@@ -63,6 +63,9 @@ class OracleStoreIT {
     private static final String PAYEE = "UA963888880000000002600900001";
 
     private static GenericContainer<?> oracle;
+    /** ORA-01031 before Oracle 23ai; since then a missing object privilege is ORA-41900. */
+    private static final List<Integer> MISSING_PRIVILEGE = List.of(1031, 41900);
+
     private static DataSource web;
     private static DataSource backoffice;
     private static DataSource b2;
@@ -218,11 +221,15 @@ class OracleStoreIT {
         StoreException refused = assertThrows(StoreException.class,
                 () -> new JdbcReview(web).approve(documentId, "operator1"));
         assertThat(refused.getCause()).isInstanceOf(SQLException.class).hasMessageContaining("ORA-06550");
-        assertThatThrownBy(() -> execute(b2, "UPDATE documents SET status = 'POSTED' WHERE id = " + documentId))
-                .isInstanceOf(SQLException.class)
-                .hasMessageContaining("ORA-01031");
-        assertThatThrownBy(() -> execute(backoffice, "DELETE FROM document_history WHERE document_id = " + documentId))
-                .isInstanceOf(SQLException.class);
+        SQLException update = assertThrows(SQLException.class,
+                () -> execute(b2, "UPDATE documents SET status = 'POSTED' WHERE id = " + documentId));
+        assertThat(update.getErrorCode()).as(update.getMessage()).isIn(MISSING_PRIVILEGE);
+        SQLException delete = assertThrows(SQLException.class,
+                () -> execute(backoffice, "DELETE FROM document_history WHERE document_id = " + documentId));
+        assertThat(delete.getErrorCode()).as(delete.getMessage()).isIn(MISSING_PRIVILEGE);
+
+        assertThat(new JdbcDocuments(web).find(documentId).orElseThrow().status()).isEqualTo(DocumentStatus.SUBMITTED);
+        assertThat(new JdbcDocuments(backoffice).history(documentId)).hasSize(1);
     }
 
     private static SubmissionResult submit(String msgId, String endToEndId, String amount) throws Exception {
