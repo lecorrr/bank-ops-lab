@@ -4,7 +4,7 @@
     system: true
     shell: /sbin/nologin
     home: /var/lib/wildfly
-    create_home: false
+    create_home: true
 
 - name: Unpack WildFly
   ansible.builtin.unarchive:
