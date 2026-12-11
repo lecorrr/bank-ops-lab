@@ -2,6 +2,17 @@
   hosts: controller
   gather_facts: false
   pre_tasks:
+    - name: Find the secrets the lab stage generates
+      ansible.builtin.stat:
+        path: "{{ lab_secret_dir }}/oracle-sys"
+      register: lab_stage_secrets
+
+    - name: Require the lab stage
+      ansible.builtin.assert:
+        that: lab_stage_secrets.stat.exists
+        fail_msg: "The lab stage has not run on this machine yet: make lab (or make site for everything)."
+        quiet: true
+
     - name: Find the application builds
       ansible.builtin.stat:
         path: "{{ item }}"
