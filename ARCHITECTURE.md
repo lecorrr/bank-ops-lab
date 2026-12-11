@@ -124,9 +124,9 @@ payments, and the services between them.
 
 **Known gaps, accepted for a lab:** hops inside the Podman networks are plain HTTP, AMQP and
 Oracle Net (Consul gossip is encrypted); the Traefik dashboard has no login, so it is published
-on loopback only; Maven Central downloads are checked against its SHA-1 files over TLS; the
-Podman secret driver stores secrets unencrypted under the user's home; the lab CA key lives on
-the desktop.
+on loopback only; downloads are checked against their publishers' SHA-256 files over TLS, not
+against signatures; the Podman secret driver stores secrets unencrypted under the user's home;
+the lab CA key lives on the desktop.
 
 **Did we do a good job?** The Oracle integration test checks the grants (`ORA-41900`, a missing
 privilege, for what a user must not do, and that the attempt changed nothing), the API tests

@@ -8,7 +8,7 @@
 
 - name: Unpack WildFly
   ansible.builtin.unarchive:
-    src: "{{ lab_downloads_dir }}/wildfly-dist-{{ wildfly_version }}.tar.gz"
+    src: "{{ lab_downloads_dir }}/wildfly-dist-{{ wildfly_version }}.zip"
     dest: /opt
     creates: "{{ wildfly_install_dir }}/jboss-modules.jar"
 

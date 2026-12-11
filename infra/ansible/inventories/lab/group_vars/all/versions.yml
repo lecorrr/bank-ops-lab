@@ -19,18 +19,19 @@ ojdbc_version: 23.26.4.0.0
 traefik_version: 3.8.2
 
 # Downloaded once to the desktop by the lab_downloads role and copied to the hosts from there.
-# Maven Central publishes a SHA-1 file next to every artifact; Traefik publishes SHA-256 sums.
+# Each download is checked against the SHA-256 file its publisher puts next to it.
 maven_central: https://repo1.maven.org/maven2
 lab_downloads:
-  - file: wildfly-dist-{{ wildfly_version }}.tar.gz
-    url: "{{ maven_central }}/org/wildfly/wildfly-dist/{{ wildfly_version }}/wildfly-dist-{{ wildfly_version }}.tar.gz"
-    checksum: "sha1:{{ maven_central }}/org/wildfly/wildfly-dist/{{ wildfly_version }}/wildfly-dist-{{ wildfly_version }}.tar.gz.sha1"
+  # Since 42 the distribution is on Maven Central as a zip only.
+  - file: wildfly-dist-{{ wildfly_version }}.zip
+    url: "{{ maven_central }}/org/wildfly/wildfly-dist/{{ wildfly_version }}/wildfly-dist-{{ wildfly_version }}.zip"
+    checksum: "sha256:{{ maven_central }}/org/wildfly/wildfly-dist/{{ wildfly_version }}/wildfly-dist-{{ wildfly_version }}.zip.sha256"
   - file: tomcat-{{ tomcat_version }}.tar.gz
     url: "{{ maven_central }}/org/apache/tomcat/tomcat/{{ tomcat_version }}/tomcat-{{ tomcat_version }}.tar.gz"
-    checksum: "sha1:{{ maven_central }}/org/apache/tomcat/tomcat/{{ tomcat_version }}/tomcat-{{ tomcat_version }}.tar.gz.sha1"
+    checksum: "sha256:{{ maven_central }}/org/apache/tomcat/tomcat/{{ tomcat_version }}/tomcat-{{ tomcat_version }}.tar.gz.sha256"
   - file: ojdbc17-{{ ojdbc_version }}.jar
     url: "{{ maven_central }}/com/oracle/database/jdbc/ojdbc17/{{ ojdbc_version }}/ojdbc17-{{ ojdbc_version }}.jar"
-    checksum: "sha1:{{ maven_central }}/com/oracle/database/jdbc/ojdbc17/{{ ojdbc_version }}/ojdbc17-{{ ojdbc_version }}.jar.sha1"
+    checksum: "sha256:{{ maven_central }}/com/oracle/database/jdbc/ojdbc17/{{ ojdbc_version }}/ojdbc17-{{ ojdbc_version }}.jar.sha256"
   - file: traefik_v{{ traefik_version }}_linux_amd64.tar.gz
     url: https://github.com/traefik/traefik/releases/download/v{{ traefik_version }}/traefik_v{{ traefik_version }}_linux_amd64.tar.gz
     checksum: sha256:https://github.com/traefik/traefik/releases/download/v{{ traefik_version }}/traefik_v{{ traefik_version }}_checksums.txt
