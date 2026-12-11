@@ -12,6 +12,16 @@
     dest: /opt
     creates: "{{ tomcat_install_dir }}/bin/catalina.sh"
 
+# The Tomcat archive grants nothing to others (directories and scripts 0750, files 0640), so the
+# installation stays owned by root and the service reads it through its group.
+- name: Let the tomcat group read the installation
+  ansible.builtin.file:
+    path: "{{ tomcat_install_dir }}"
+    state: directory
+    owner: root
+    group: tomcat
+    recurse: true
+
 - name: Point the tomcat symlink at this version
   ansible.builtin.file:
     src: "{{ tomcat_install_dir }}"
