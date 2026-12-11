@@ -1,0 +1,69 @@
+[project]
+name = "cbssim"
+version = "0.1.0"
+description = "Core banking simulator: posts Business Online payments against lab accounts, with injectable faults"
+readme = "README.md"
+requires-python = ">=3.13"
+dependencies = [
+    "fastapi>=0.167.0,<0.168",
+    "prometheus-client>=0.26.0,<0.27",
+    "pydantic>=2.14.4,<3",
+    "pydantic-settings>=2.16.4,<3",
+    "uvicorn>=0.56.0,<0.57",
+]
+
+[project.scripts]
+cbs-sim = "cbssim.cli:main"
+
+[dependency-groups]
+dev = [
+    "coverage>=7.13",
+    "hypothesis>=6.171.0",
+    "mypy>=2.4.1",
+    "pytest>=9.2.0",
+    "httpx2>=2.18.1",
+    "ruff>=0.17.7",
+]
+
+[build-system]
+requires = ["uv_build>=0.11.0,<0.12"]
+build-backend = "uv_build"
+
+[tool.ruff]
+line-length = 110
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF", "C90", "PL", "PT", "RET", "BLE", "S", "ASYNC", "DTZ", "PTH", "T20", "PERF"]
+ignore = ["PLR2004", "PLC0415", "RUF001", "RUF002", "RUF003"]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 10
+
+[tool.ruff.lint.pylint]
+max-args = 6
+max-positional-args = 6
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "PLR0913"]
+"src/cbssim/cli.py" = ["T20"]
+
+[tool.mypy]
+strict = true
+plugins = ["pydantic.mypy"]
+mypy_path = "src"
+
+[tool.pytest.ini_options]
+addopts = ["--import-mode=importlib", "--strict-markers", "--strict-config", "-ra"]
+pythonpath = ["src"]
+testpaths = ["tests"]
+filterwarnings = ["error"]
+
+[tool.coverage.run]
+branch = true
+source = ["cbssim"]
+
+[tool.coverage.report]
+fail_under = 85
+show_missing = true
+skip_covered = true
