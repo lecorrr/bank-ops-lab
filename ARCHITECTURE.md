@@ -136,6 +136,7 @@ path. A review by someone else is still owed.
 ## Resource budget
 
 Memory limits per container, in MB: Oracle 3072; RabbitMQ 4 x 512; Consul servers 4 x 256;
-edge01 384, app01 and app02 1024 each, bo01 768, test01 2048; B2 relays and workers 4 x 256;
-cbs-sim 2 x 192. About 12.5 GB of limits and 7 to 8 GB in actual use, which leaves room for the
-single-node OKD of 0.3 (about 14 GB) on a 32 GB desktop if the test environment is stopped.
+edge01 768 (dnf needs it, the edge itself much less), app01 and app02 1024 each, bo01 1024,
+test01 3072 (both application servers); B2 relays and workers 4 x 256; cbs-sim 2 x 192. About
+14.5 GB of limits and 8 to 9 GB in actual use, which leaves room for the single-node OKD of 0.3
+(about 14 GB) on a 32 GB desktop if the test environment is stopped.

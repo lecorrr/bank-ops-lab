@@ -86,6 +86,16 @@
       playbooks install everything again: podman rm -f {{ lab_hosts_outdated | join(' ') }} && make site
     quiet: true
 
+- name: Apply each host's memory limit in place
+  vars:
+    lab_hosts_info: "{{ lab_hosts_inspect.stdout | from_json }}"
+  ansible.builtin.command: podman update --memory {{ hostvars[item.Name].lab_memory }} {{ item.Name }}
+  loop: "{{ lab_hosts_info }}"
+  loop_control:
+    label: "{{ item.Name }}"
+  when: item.HostConfig.Memory != (hostvars[item.Name].lab_memory | human_to_bytes)
+  changed_when: true
+
 - name: Start the hosts again after a reboot of the desktop
   ansible.builtin.systemd_service:
     name: podman-restart.service
