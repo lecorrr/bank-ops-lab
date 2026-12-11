@@ -26,12 +26,12 @@
     quiet: true
 
 - name: Check whether user services survive logout
-  ansible.builtin.command: loginctl show-user {{ ansible_user_id }} --property=Linger --value
+  ansible.builtin.command: loginctl show-user {{ ansible_facts['user_id'] }} --property=Linger --value
   register: lab_prereqs_linger
   changed_when: false
 
 - name: Keep user services running without a login session
-  ansible.builtin.command: loginctl enable-linger {{ ansible_user_id }}
+  ansible.builtin.command: loginctl enable-linger {{ ansible_facts['user_id'] }}
   when: lab_prereqs_linger.stdout != 'yes'
   changed_when: true
 
