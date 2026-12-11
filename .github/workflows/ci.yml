@@ -1,0 +1,134 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  UV_VERSION: "0.11.32"
+
+jobs:
+  java:
+    name: Java apps (with Oracle in Testcontainers)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+      - name: Build and verify
+        working-directory: apps
+        run: ./mvnw -B -ntp verify
+
+  b2-side:
+    name: b2-side (against RabbitMQ and Oracle)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    services:
+      rabbitmq:
+        image: docker.io/library/rabbitmq:4.4.1
+        ports: ["5672:5672"]
+        options: >-
+          --health-cmd "rabbitmq-diagnostics -q check_running"
+          --health-interval 10s --health-timeout 10s --health-retries 12
+    env:
+      ORACLE_IMAGE: docker.io/gvenzl/oracle-free:23.26.4-slim-faststart
+      FLYWAY_IMAGE: docker.io/flyway/flyway:13.14.0
+      TEST_AMQP_URL: amqp://guest:guest@127.0.0.1:5672/
+      TEST_ORACLE_DSN: 127.0.0.1:1521/BOTEST
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Generate throwaway database passwords
+        run: |
+          for name in SYS OWNER WEB BACKOFFICE B2; do
+            value="P$(openssl rand -hex 12)"
+            echo "::add-mask::$value"
+            echo "ORACLE_${name}_PASSWORD=$value" >> "$GITHUB_ENV"
+          done
+
+      - name: Start Oracle Database Free with the BOTEST database
+        env:
+          ORACLE_PASSWORD: ${{ env.ORACLE_SYS_PASSWORD }}
+        run: docker run -d --name oracle -p 1521:1521 -e ORACLE_PASSWORD -e ORACLE_DATABASE=BOTEST "$ORACLE_IMAGE"
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+
+      - name: Wait until Oracle reports healthy
+        run: |
+          for _ in $(seq 1 90); do
+            if [ "$(docker inspect --format '{{.State.Health.Status}}' oracle)" = healthy ]; then exit 0; fi
+            sleep 5
+          done
+          docker logs oracle | tail -50
+          exit 1
+
+      - name: Create the users and apply the migrations
+        env:
+          FLYWAY_PASSWORD: ${{ env.ORACLE_OWNER_PASSWORD }}
+        run: |
+          {
+            echo "WHENEVER SQLERROR EXIT FAILURE"
+            echo "CONNECT system/\"$ORACLE_SYS_PASSWORD\"@//localhost:1521/BOTEST"
+            echo "DEFINE owner_password = '$ORACLE_OWNER_PASSWORD'"
+            echo "DEFINE web_password = '$ORACLE_WEB_PASSWORD'"
+            echo "DEFINE backoffice_password = '$ORACLE_BACKOFFICE_PASSWORD'"
+            echo "DEFINE b2_password = '$ORACLE_B2_PASSWORD'"
+            cat db/admin/app_users.sql
+          } | docker exec -i oracle sqlplus -s -l /nolog
+          docker run --rm --network host -e FLYWAY_PASSWORD -v "$PWD/db/migrations:/flyway/sql:ro" "$FLYWAY_IMAGE" \
+            -url=jdbc:oracle:thin:@//127.0.0.1:1521/BOTEST -user=bo_owner -validateMigrationNaming=true migrate
+
+      - name: Lint, type-check and test
+        env:
+          TEST_ORACLE_OWNER_PASSWORD: ${{ env.ORACLE_OWNER_PASSWORD }}
+          TEST_ORACLE_B2_PASSWORD: ${{ env.ORACLE_B2_PASSWORD }}
+        run: make -C services/b2-side check
+
+      - name: Validate the rule sets
+        working-directory: services/b2-side
+        run: uv run --locked b2side check-rules ../../config/rules/prod.json ../../config/rules/test.json
+
+  cbs-sim:
+    name: cbs-sim
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+      - name: Lint, type-check and test
+        run: make -C services/cbs-sim check
+
+  ansible:
+    name: Ansible
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+      - name: ansible-lint and syntax check
+        run: make lint-ansible

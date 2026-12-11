@@ -1,0 +1,43 @@
+# One entry point for the checks, the build and the lab. Run it from the repository root.
+SHELL := /bin/bash
+.SHELLFLAGS := -euo pipefail -c
+.DEFAULT_GOAL := help
+
+ENV ?= prod
+PLAYBOOK := cd infra/ansible && uv run --locked ansible-playbook
+
+.PHONY: help check lint-ansible build site lab middleware hosts apps smoke
+
+help: ## List the targets
+	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-13s %s\n", $$1, $$2}'
+
+check: ## Everything the pipeline runs (Oracle and RabbitMQ tests skip unless TEST_* is set)
+	cd apps && ./mvnw -B -ntp verify
+	$(MAKE) -C services/b2-side check
+	$(MAKE) -C services/cbs-sim check
+	$(MAKE) lint-ansible
+
+lint-ansible: ## ansible-lint and a syntax check of every playbook
+	cd infra/ansible && uv run --locked ansible-lint
+	$(PLAYBOOK) --syntax-check playbooks/site.yml
+
+build: ## Build the two WARs that the apps playbook deploys
+	cd apps && ./mvnw -B -ntp -DskipITs package
+
+site: build ## The whole lab: desktop, middleware, hosts and applications
+	$(PLAYBOOK) playbooks/site.yml
+
+lab: ## Stage 1: prerequisites, secrets, lab CA, downloads, the Oracle Linux hosts
+	$(PLAYBOOK) playbooks/lab.yml
+
+middleware: ## Stage 2: Oracle, RabbitMQ and Consul as Quadlet units
+	$(PLAYBOOK) playbooks/middleware.yml
+
+hosts: ## Stage 3: WildFly, Tomcat, Apache, Nginx, Traefik and Consul agents on the hosts
+	$(PLAYBOOK) playbooks/hosts.yml
+
+apps: build ## Stage 4: B2 services, rules, bo-web (rolling) and the back office
+	$(PLAYBOOK) playbooks/apps.yml
+
+smoke: ## A payment end to end through the edge: make smoke ENV=prod|test
+	uv run tools/smoke.py --env $(ENV)

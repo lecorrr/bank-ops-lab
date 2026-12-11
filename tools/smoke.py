@@ -1,0 +1,247 @@
+# /// script
+# requires-python = ">=3.13"
+# dependencies = ["httpx==0.29.0", "pyyaml==6.0.3"]
+# ///
+"""End-to-end check of one lab environment through its public edge.
+
+Uploads a pain.001 with one routine payment and one to the blocked payee, then follows both
+documents. The blocked one must be rejected by the B2 rules. The routine one must reach the core
+banking simulator (POSTED); where the rules send it to manual review instead (outside business
+hours in prod), the script approves it in the back office as operator1, the way a person would.
+
+    uv run tools/smoke.py --env prod
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import sys
+import time
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from decimal import Decimal
+from pathlib import Path
+from typing import TypedDict
+from xml.sax.saxutils import escape
+
+import httpx
+import yaml
+
+REPO = Path(__file__).resolve().parent.parent
+LAB_VARS = REPO / "infra/ansible/inventories/lab/group_vars/all/lab.yml"
+LAB_DATA = REPO / "config/lab-data.yml"
+STATE = Path(os.environ.get("BANKOPS_LAB_STATE", Path.home() / ".local/share/bank-ops-lab"))
+
+ROUTINE_AMOUNT = "1500.00"
+BLOCKED_AMOUNT = "100.00"
+TERMINAL = {"POSTED", "FAILED", "REJECTED"}
+CSRF_FIELD = re.compile(r'name="csrf" value="([^"]+)"')
+
+
+class Document(TypedDict):
+    """The fields of GET /bo-web/api/v1/documents/{id} this check reads."""
+
+    id: int
+    status: str
+    status_reason: str | None
+    decided_by: str | None
+    cbs_reference: str | None
+
+
+class SmokeError(Exception):
+    """A step of the check failed; the message says which and what came back."""
+
+
+@dataclass(frozen=True)
+class Environment:
+    name: str
+    web: str
+    backoffice: str
+    client_code: str
+    payer_iban: str
+    payee: dict[str, str]
+    blocked_payee: dict[str, str]
+
+
+def load_environment(name: str) -> Environment:
+    lab = yaml.safe_load(LAB_VARS.read_text(encoding="utf-8"))["bo_environments"]
+    if name not in lab:
+        raise SmokeError(f"unknown environment {name!r}; the lab has {', '.join(lab)}")
+    env = lab[name]
+    data = yaml.safe_load(LAB_DATA.read_text(encoding="utf-8"))
+    rules = json.loads((REPO / f"config/rules/{name}.json").read_text(encoding="utf-8"))
+    blocked = {
+        iban
+        for rule in rules["rules"]
+        if rule["action"] == "REJECT"
+        for iban in rule["when"].get("payee_iban_in", [])
+    }
+    client = data["clients"][0]
+    payees = data["payees"]
+    return Environment(
+        name=name,
+        web=f"https://{env['web_host']}:{env['edge_port']}",
+        backoffice=f"https://{env['backoffice_host']}:{env['edge_port']}",
+        client_code=client["code"],
+        payer_iban=client["accounts"][0]["iban"],
+        payee=next(p for p in payees if p["iban"] not in blocked),
+        blocked_payee=next(p for p in payees if p["iban"] in blocked),
+    )
+
+
+def read_secret(name: str) -> str:
+    path = STATE / "secrets" / name
+    try:
+        return path.read_text(encoding="utf-8").strip()
+    except FileNotFoundError as e:
+        raise SmokeError(f"{path} is missing; run the lab playbook first") from e
+
+
+def transfer_xml(end_to_end_id: str, amount: str, payee: dict[str, str]) -> str:
+    tax_id = payee["tax_id"]
+    party = "OrgId" if len(tax_id) == 8 else "PrvtId"
+    return f"""
+      <CdtTrfTxInf>
+        <PmtId><EndToEndId>{end_to_end_id}</EndToEndId></PmtId>
+        <Amt><InstdAmt Ccy="UAH">{amount}</InstdAmt></Amt>
+        <Cdtr><Nm>{escape(payee["name"])}</Nm><Id><{party}><Othr><Id>{tax_id}</Id></Othr></{party}></Id></Cdtr>
+        <CdtrAcct><Id><IBAN>{payee["iban"]}</IBAN></Id></CdtrAcct>
+        <RmtInf><Ustrd>Smoke test {end_to_end_id}</Ustrd></RmtInf>
+      </CdtTrfTxInf>"""
+
+
+def pain001(env: Environment, msg_id: str) -> bytes:
+    total = Decimal(ROUTINE_AMOUNT) + Decimal(BLOCKED_AMOUNT)
+    now = datetime.now(tz=UTC)
+    return f"""<?xml version="1.0" encoding="UTF-8"?>
+<Document xmlns="urn:iso:std:iso:20022:tech:xsd:pain.001.001.09">
+  <CstmrCdtTrfInitn>
+    <GrpHdr>
+      <MsgId>{msg_id}</MsgId>
+      <CreDtTm>{now.isoformat(timespec="seconds")}</CreDtTm>
+      <NbOfTxs>2</NbOfTxs>
+      <CtrlSum>{total}</CtrlSum>
+      <InitgPty><Nm>Smoke test</Nm></InitgPty>
+    </GrpHdr>
+    <PmtInf>
+      <PmtInfId>{msg_id}-1</PmtInfId>
+      <PmtMtd>TRF</PmtMtd>
+      <ReqdExctnDt><Dt>{now.date().isoformat()}</Dt></ReqdExctnDt>
+      <Dbtr><Nm>Smoke test</Nm></Dbtr>
+      <DbtrAcct><Id><IBAN>{env.payer_iban}</IBAN></Id></DbtrAcct>
+      <DbtrAgt><FinInstnId><Othr><Id>399999</Id></Othr></FinInstnId></DbtrAgt>
+      {transfer_xml(f"{msg_id}-OK", ROUTINE_AMOUNT, env.payee)}
+      {transfer_xml(f"{msg_id}-BLK", BLOCKED_AMOUNT, env.blocked_payee)}
+    </PmtInf>
+  </CstmrCdtTrfInitn>
+</Document>
+""".encode()
+
+
+def expect(response: httpx.Response, status: int, step: str) -> httpx.Response:
+    if response.status_code != status:
+        detail = response.text[:300]
+        raise SmokeError(f"{step}: expected HTTP {status}, got {response.status_code}: {detail}")
+    return response
+
+
+def wait_for_status(
+    api: httpx.Client, document_id: int, wanted: set[str], deadline: float
+) -> Document:
+    while True:
+        response = expect(api.get(f"/bo-web/api/v1/documents/{document_id}"), 200, "read document")
+        document: Document = response.json()
+        if document["status"] in wanted:
+            return document
+        if time.monotonic() > deadline:
+            status = document["status"]
+            raise SmokeError(
+                f"document {document_id} is still {status}, expected one of {sorted(wanted)}"
+            )
+        time.sleep(1)
+
+
+def approve(backoffice: httpx.Client, document_id: int) -> None:
+    page = expect(
+        backoffice.get(f"/backoffice/documents/{document_id}"), 200, "open document in back office"
+    )
+    match = CSRF_FIELD.search(page.text)
+    if match is None:
+        raise SmokeError(f"document {document_id} has no approve form; is it still in MANUAL?")
+    response = backoffice.post(
+        f"/backoffice/documents/{document_id}/approve", data={"csrf": match.group(1)}
+    )
+    expect(response, 303, "approve in back office")
+
+
+def run(env: Environment, timeout_s: float) -> list[str]:
+    ca = str(STATE / "pki/ca.crt")
+    token = read_secret(f"{env.name}-client-{env.client_code}")
+    operator = ("operator1", read_secret(f"{env.name}-operator1"))
+    deadline = time.monotonic() + timeout_s
+    report = []
+    bearer = {"Authorization": f"Bearer {token}"}
+    with (
+        httpx.Client(base_url=env.web, verify=ca, timeout=10, headers=bearer) as api,
+        httpx.Client(base_url=env.backoffice, verify=ca, timeout=10, auth=operator) as backoffice,
+    ):
+        expect(api.get("/bo-web/health/ready"), 200, "bo-web readiness")
+        expect(backoffice.get("/backoffice/health/ready"), 200, "back office readiness")
+        report.append("bo-web and the back office answer through Nginx and Traefik")
+
+        msg_id = f"SMOKE-{datetime.now(tz=UTC):%Y%m%d%H%M%S}"
+        upload = api.post(
+            "/bo-web/api/v1/documents",
+            content=pain001(env, msg_id),
+            headers={"Content-Type": "application/xml"},
+        )
+        documents = expect(upload, 201, "upload pain.001").json()["documents"]
+        ids = {d["end_to_end_id"]: d["id"] for d in documents}
+        report.append(f"uploaded {msg_id}: documents {sorted(ids.values())}")
+
+        blocked = wait_for_status(api, ids[f"{msg_id}-BLK"], TERMINAL, deadline)
+        if blocked["status"] != "REJECTED":
+            raise SmokeError(
+                f"the payment to the blocked payee ended {blocked['status']}, not REJECTED"
+            )
+        report.append(f"blocked payee: REJECTED by {blocked['decided_by']}")
+
+        routine = wait_for_status(api, ids[f"{msg_id}-OK"], TERMINAL | {"MANUAL"}, deadline)
+        if routine["status"] == "MANUAL":
+            approve(backoffice, routine["id"])
+            report.append(
+                f"routine payment: MANUAL ({routine['status_reason']}), approved as operator1"
+            )
+            routine = wait_for_status(api, routine["id"], TERMINAL, deadline)
+        if routine["status"] != "POSTED":
+            raise SmokeError(
+                f"the routine payment ended {routine['status']}: {routine['status_reason']}"
+            )
+        report.append(
+            f"routine payment: POSTED in the core banking simulator as {routine['cbs_reference']}"
+        )
+    return report
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="End-to-end check of one lab environment.")
+    parser.add_argument("--env", default="prod", help="lab environment (default: prod)")
+    parser.add_argument(
+        "--timeout", type=float, default=120, help="seconds to wait for the documents"
+    )
+    args = parser.parse_args(argv)
+    try:
+        report = run(load_environment(args.env), args.timeout)
+    except (SmokeError, httpx.HTTPError) as e:
+        print(f"FAIL [{args.env}] {e}", file=sys.stderr)
+        return 1
+    for line in report:
+        print(f"ok   [{args.env}] {line}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

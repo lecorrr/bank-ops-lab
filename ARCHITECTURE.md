@@ -1,0 +1,140 @@
+# Architecture
+
+## Components and flow
+
+```
+ client (API token)            operator (basic auth)
+        |                              |
+        v  https://bo.localhost:8443   v  https://backoffice.localhost:8443
+ +------------------------------ edge host ------------------------------+
+ | Nginx: TLS, HSTS, rate limit on /bo-web/api/  ->  Traefik :8000       |
+ | Traefik routes from the Consul catalog, only to instances passing     |
+ | their health check                                                    |
+ +-----------------------------------------------------------------------+
+        |                                    |
+        v                                    v
+ WildFly (app01, app02)               Apache httpd (bo01) --AJP + secret--> Tomcat
+ bo-web: parse pain.001,              back office: review queue,
+ store documents + outbox event       approve or reject (CSRF-protected)
+        |                                    |
+        +---------------> Oracle <-----------+
+                    (bo_owner schema, PL/SQL workflow)
+                           ^
+                           |  outbox rows, decisions, postings
+ b2-relay --publish--> RabbitMQ bo.documents --> b2.submitted / b2.accepted
+                                                      |
+                                                  b2-worker --rules from Consul KV
+                                                      |
+                                                      v
+                                                   cbs-sim (core banking)
+```
+
+A document's life:
+
+1. bo-web parses the upload, checks that every payer account belongs to the client, and in one
+   transaction writes the submission, its documents (`SUBMITTED`) and a `document.submitted`
+   outbox row. The pain.001 MsgId is the idempotency key: a retried upload returns the first
+   result.
+2. b2-relay claims outbox rows with `SKIP LOCKED`, publishes them with publisher confirms and
+   marks them published only after the broker confirmed.
+3. b2-worker applies the rule set: `ACCEPT`, `MANUAL` (review) or `REJECT`. The decision goes
+   through the `bo_processing` package, which moves the status and queues `document.accepted`.
+4. Operators decide `MANUAL` documents in the back office through `bo_review`.
+5. For an accepted document the worker posts to cbs-sim with `Idempotency-Key:
+   bo-<env>-<document id>` and records `POSTED` with the reference, or `FAILED` with the reason.
+
+Transient failures (database, broker, simulator unavailable) are retried in place with
+backoff. Malformed or permanently failing messages are rejected; after five deliveries RabbitMQ
+dead-letters them to `b2.dead-letter`.
+
+## Environments and ports
+
+prod and test share one Oracle instance (one PDB each) and nothing else. Every port is
+published on the desktop's loopback only.
+
+| What | prod | test |
+|---|---|---|
+| Edge, HTTPS | 8443 (bo.localhost, backoffice.localhost) | 9443 (bo-test.localhost, backoffice-test.localhost) |
+| Traefik dashboard | 8088 | 8089 |
+| WildFly management | 9990 (app01), 9991 (app02) | 9992 |
+| RabbitMQ AMQP, management | 5672, 15672 | 5673, 15673 |
+| Consul HTTP API and UI | 8500 | 8501 |
+| cbs-sim, fault injection | 18080 | 18081 |
+| Oracle listener | 1521 (both PDBs) | |
+| SSH to the hosts | 2201 to 2204 | 2205 |
+
+## Who may call whom
+
+| Caller | May call |
+|---|---|
+| Nginx | Traefik on the same host |
+| Traefik | the local Consul agent (catalog read), bo-web and the back office by their catalog address |
+| bo-web | Oracle as `bo_web` |
+| Apache | Tomcat over AJP on 127.0.0.1 |
+| back office | Oracle as `bo_backoffice` |
+| b2-relay, b2-worker | Oracle as `bo_b2`, RabbitMQ as `b2`, Consul KV (one key), cbs-sim |
+| Ansible | everything, through SSH, the management APIs and `podman exec` |
+
+The database grants mirror this: `bo_web` reads clients and accounts and inserts submissions,
+`bo_backoffice` reads documents and executes `bo_review`, `bo_b2` executes `bo_processing` and
+may only set `published_at` on outbox rows. Workflow rules live in PL/SQL with definer rights, so
+no application can write a status the workflow does not allow.
+
+## Decisions
+
+- **Hosts are long-lived systemd containers, middleware is Quadlet.** The hosts stand in for
+  VMs: Ansible installs packages and services over SSH and the result survives restarts.
+  Oracle, RabbitMQ, Consul and the Python services are what a team would run from images, so
+  they are Quadlet units with their state in named volumes and `Notify=healthy`.
+- **Ops owns the messaging topology.** Exchanges, quorum queues, bindings and the
+  delivery-limit policy are declared by Ansible through the management API. The services only
+  check that they exist, and their RabbitMQ user cannot declare anything.
+- **Rules are configuration, not code.** The rule sets are JSON in `config/rules`, validated by
+  the worker's own parser before Ansible publishes them to Consul KV with check-and-set. The
+  workers watch the key and switch without a restart; an invalid version is refused and the last
+  good one stays.
+- **WildFly is configured from a full CLI script.** Ansible restores the pristine
+  `standalone.xml` and applies the script offline whenever it changes, so the script is the whole
+  configuration and never a diff.
+- **Deploys drain first.** bo-web rolls one node at a time: Consul maintenance mode, deploy,
+  readiness, back into the pool. The back office has one node, so its deploy is a short planned
+  outage.
+- **Secrets are generated per machine.** The lab_secrets role writes them to
+  `~/.local/share/bank-ops-lab/secrets` (mode 0600) and nothing secret enters the repository or
+  a command line: passwords reach Oracle on stdin, containers get Podman secrets, files on the
+  hosts are 0600 or 0640.
+
+## Threat model
+
+**What are we working on?** A client API that moves money, an operator UI that approves
+payments, and the services between them.
+
+**What can go wrong, and what we do about it:**
+
+| Threat | Control |
+|---|---|
+| A client pays from an account that is not theirs | Token identifies the client; payer accounts are checked in the transaction and by a composite foreign key |
+| A client reads another client's documents | Every query is scoped to the authenticated client; others' documents answer 404 |
+| A retried upload pays twice | MsgId unique per client; the CBS posting carries an idempotency key |
+| An operator is tricked into approving | Basic auth at Apache, CSRF token on every decision, operator name recorded in the history |
+| A compromised service writes arbitrary statuses | Separate database users; status changes only through PL/SQL packages |
+| A service floods or poisons the queues | Least-privilege RabbitMQ user; delivery limit and dead-lettering |
+| A forged rule set | Only the rules token may write the key; the worker validates every version |
+| Secrets leak through the repository or logs | Generated per machine, never committed; `no_log` on every task that handles them |
+
+**Known gaps, accepted for a lab:** hops inside the Podman networks are plain HTTP, AMQP and
+Oracle Net (Consul gossip is encrypted); the Traefik dashboard has no login, so it is published
+on loopback only; Maven Central downloads are checked against its SHA-1 files over TLS; the
+Podman secret driver stores secrets unencrypted under the user's home; the lab CA key lives on
+the desktop.
+
+**Did we do a good job?** The Oracle integration test checks the grants (`ORA-01031` for what a
+user must not do), the API tests cover 401, 403 and 404 for foreign documents and accounts, and
+`make smoke` exercises the whole path. A review by someone else is still owed.
+
+## Resource budget
+
+Memory limits per container, in MB: Oracle 3072; RabbitMQ 4 x 512; Consul servers 4 x 256;
+edge01 384, app01 and app02 1024 each, bo01 768, test01 2048; B2 relays and workers 4 x 256;
+cbs-sim 2 x 192. About 12.5 GB of limits and 7 to 8 GB in actual use, which leaves room for the
+single-node OKD of 0.3 (about 14 GB) on a 32 GB desktop if the test environment is stopped.
