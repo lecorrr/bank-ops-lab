@@ -1,0 +1,33 @@
+{
+  "version": "2026-12-11.1",
+  "default": {
+    "action": "MANUAL",
+    "reason": "No automatic rule matched; an operator reviews it"
+  },
+  "rules": [
+    {
+      "id": "blocked-payees",
+      "action": "REJECT",
+      "reason": "The payee account is on the bank's block list",
+      "when": {"payee_iban_in": ["UA863888880000000002600900666"]}
+    },
+    {
+      "id": "large-amount",
+      "action": "MANUAL",
+      "reason": "Amount is above the automatic processing limit",
+      "when": {"amount_over": "100000.00"}
+    },
+    {
+      "id": "outside-business-hours",
+      "action": "MANUAL",
+      "reason": "Submitted outside business hours",
+      "when": {"outside_hours": {"start": "08:00", "end": "20:00", "timezone": "Europe/Kyiv"}}
+    },
+    {
+      "id": "routine-payments",
+      "action": "ACCEPT",
+      "reason": "Routine payment within the automatic limit",
+      "when": {"amount_at_most": "100000.00"}
+    }
+  ]
+}

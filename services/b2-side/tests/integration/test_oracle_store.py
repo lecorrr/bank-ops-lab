@@ -1,0 +1,143 @@
+"""Runs the store against a database prepared by db/admin/app_users.sql and the Flyway
+migrations (CI does both; on the desktop the lab database has them)."""
+
+from __future__ import annotations
+
+import hashlib
+import uuid
+from collections.abc import AsyncIterator
+
+import oracledb
+import pytest
+
+from b2side.contracts import Action, Decision, DocumentStatus, EventType, Posting
+from b2side.errors import PermanentError, UnknownDocumentError
+from b2side.oracle_store import OracleStore
+from tests.integration.conftest import required_env
+
+pytestmark = pytest.mark.oracle
+
+PAYER = "UA593999990000000002600100001"
+PAYEE = "UA963888880000000002600900001"
+
+
+@pytest.fixture
+async def store() -> AsyncIterator[OracleStore]:
+    dsn = required_env("TEST_ORACLE_DSN")
+    opened = OracleStore.open(dsn, "bo_b2", required_env("TEST_ORACLE_B2_PASSWORD"), "BO_OWNER", pool_max=2)
+    yield opened
+    await opened.close()
+
+
+def owner_connection() -> oracledb.Connection:
+    return oracledb.connect(
+        user="bo_owner",
+        password=required_env("TEST_ORACLE_OWNER_PASSWORD"),
+        dsn=required_env("TEST_ORACLE_DSN"),
+    )
+
+
+def _insert_returning_id(cursor: oracledb.Cursor, sql: str, **binds: object) -> int:
+    new_id = cursor.var(oracledb.NUMBER)
+    cursor.execute(sql + " RETURNING id INTO :new_id", new_id=new_id, **binds)
+    return int(new_id.getvalue()[0])
+
+
+def insert_submitted_document(amount_minor: int = 10_000) -> tuple[int, int]:
+    """Writes what bo-web writes for an upload; returns the document id and its outbox event id."""
+    tag = uuid.uuid4().hex[:12]
+    with owner_connection() as connection, connection.cursor() as cursor:
+        cursor.execute(
+            """
+            MERGE INTO clients c USING (SELECT '40000099' code FROM dual) s ON (c.code = s.code)
+            WHEN NOT MATCHED THEN INSERT (code, name) VALUES (s.code, 'ТОВ «Інтеграційний тест»')"""
+        )
+        cursor.execute("SELECT id FROM clients WHERE code = '40000099'")
+        (client,) = cursor.fetchone()
+        cursor.execute(
+            """
+            MERGE INTO accounts a USING (SELECT :iban iban FROM dual) s ON (a.iban = s.iban)
+            WHEN NOT MATCHED THEN INSERT (iban, client_id) VALUES (s.iban, :client)""",
+            iban=PAYER,
+            client=client,
+        )
+        submission = _insert_returning_id(
+            cursor,
+            "INSERT INTO submissions (client_id, msg_id, request_sha256) VALUES (:c, :m, :h)",
+            c=client,
+            m=f"IT-{tag}",
+            h=hashlib.sha256(tag.encode()).digest(),
+        )
+        document = _insert_returning_id(
+            cursor,
+            """
+            INSERT INTO documents (submission_id, client_id, end_to_end_id, payer_iban, payee_iban,
+                                   payee_name, payee_tax_id, amount_minor, currency, purpose)
+            VALUES (:s, :c, 'E2E-1', :payer, :payee,
+                    'ТОВ «Постачальник»', '12345678', :amount, 'UAH', 'Оплата')""",
+            s=submission,
+            c=client,
+            payer=PAYER,
+            payee=PAYEE,
+            amount=amount_minor,
+        )
+        event = _insert_returning_id(
+            cursor,
+            "INSERT INTO document_events (document_id, event_type) VALUES (:d, 'document.submitted')",
+            d=document,
+        )
+        connection.commit()
+        return document, event
+
+
+async def test_a_document_is_read_as_the_b2_user(store: OracleStore) -> None:
+    document_id, _ = insert_submitted_document(amount_minor=125_050)
+
+    document = await store.load_document(document_id)
+
+    assert document is not None
+    assert (document.status, document.amount_minor, document.payee_name) == (
+        DocumentStatus.SUBMITTED,
+        125_050,
+        "ТОВ «Постачальник»",
+    )
+    assert await store.load_document(999_999_999) is None
+
+
+async def test_claimed_events_are_marked_published_only_when_confirmed(store: OracleStore) -> None:
+    _, event_id = insert_submitted_document()
+
+    async with store.pending(500) as batch:
+        claimed = {event.id: event for event in batch.events}
+        assert claimed[event_id].event_type is EventType.SUBMITTED
+        # Not marked: leaving the block commits nothing for it.
+    async with store.pending(500) as batch:
+        assert event_id in {event.id for event in batch.events}
+        batch.mark_published(event_id)
+    async with store.pending(500) as batch:
+        assert event_id not in {event.id for event in batch.events}
+
+
+async def test_a_decision_and_a_posting_go_through_the_workflow_package(store: OracleStore) -> None:
+    document_id, _ = insert_submitted_document()
+
+    await store.record_decision(document_id, Decision(Action.ACCEPT, "routine-payments", "Routine payment"))
+    await store.record_decision(document_id, Decision(Action.MANUAL, "large-amount", "redelivered, ignored"))
+    await store.record_posting(document_id, Posting(posted=True, reference="CBS-IT-1", reason=None))
+
+    document = await store.load_document(document_id)
+    assert document is not None
+    assert document.status is DocumentStatus.POSTED
+
+
+async def test_workflow_errors_become_permanent_errors(store: OracleStore) -> None:
+    document_id, _ = insert_submitted_document()
+
+    with pytest.raises(UnknownDocumentError):
+        await store.record_decision(999_999_999, Decision(Action.ACCEPT, "routine-payments", "x"))
+    with pytest.raises(PermanentError, match="BO-0002"):
+        await store.record_posting(document_id, Posting(posted=True, reference="CBS-IT-2", reason=None))
+
+
+async def test_ping_reports_a_working_connection(store: OracleStore) -> None:
+    assert await store.ping()
