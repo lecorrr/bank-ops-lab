@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Managed by Ansible (bank-ops-lab): Oracle JDBC driver {{ ojdbc_version }}. -->
+<module xmlns="urn:jboss:module:1.9" name="com.oracle.ojdbc">
+    <resources>
+        <resource-root path="ojdbc17.jar"/>
+    </resources>
+    <dependencies>
+        <module name="java.logging"/>
+        <module name="java.management"/>
+        <module name="java.naming"/>
+        <module name="java.sql"/>
+        <module name="java.transaction.xa"/>
+    </dependencies>
+</module>

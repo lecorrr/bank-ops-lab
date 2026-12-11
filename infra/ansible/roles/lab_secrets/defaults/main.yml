@@ -1,0 +1,27 @@
+# Secrets the lab generates once per desktop; an existing file is never overwritten, so
+# re-running keeps every password. kind decides the format:
+#   password  24 letters and digits (Oracle, RabbitMQ, Apache, WildFly)
+#   token     40 letters and digits (the cbs-sim admin token)
+#   uuid      a UUID (Consul ACL token SecretID and AccessorID)
+#   gossip    32 random bytes, base64 (Consul gossip encryption key)
+lab_secrets_global:
+  - {name: oracle-sys, kind: password}
+
+lab_secrets_per_env:
+  - {name: db-owner, kind: password}
+  - {name: db-web, kind: password}
+  - {name: db-backoffice, kind: password}
+  - {name: db-b2, kind: password}
+  - {name: rabbitmq-admin, kind: password}
+  - {name: rabbitmq-b2, kind: password}
+  - {name: rabbitmq-cookie, kind: password}
+  - {name: consul-gossip, kind: gossip}
+  - {name: consul-management, kind: uuid}
+  - {name: ajp-secret, kind: password}
+  - {name: operator1, kind: password}
+  - {name: wildfly-admin, kind: password}
+  - {name: cbs-admin, kind: token}
+
+# Consul tokens get a fixed SecretID and AccessorID, so agents can be configured before the
+# token exists and Ansible updates each token in place.
+lab_secrets_consul_tokens: [agent, bo-web, bo-backoffice, traefik, b2, rules]

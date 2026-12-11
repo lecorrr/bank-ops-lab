@@ -1,0 +1,8 @@
+WHENEVER OSERROR EXIT FAILURE
+WHENEVER SQLERROR EXIT FAILURE
+CONNECT system/"{{ oracle_sys_password }}"@//localhost:1521/{{ oracle_schema_env.oracle_pdb }}
+DEFINE owner_password = '{{ lookup('ansible.builtin.file', lab_secret_prefix ~ item ~ '-db-owner') }}'
+DEFINE web_password = '{{ lookup('ansible.builtin.file', lab_secret_prefix ~ item ~ '-db-web') }}'
+DEFINE backoffice_password = '{{ lookup('ansible.builtin.file', lab_secret_prefix ~ item ~ '-db-backoffice') }}'
+DEFINE b2_password = '{{ lookup('ansible.builtin.file', lab_secret_prefix ~ item ~ '-db-b2') }}'
+{{ lookup('ansible.builtin.file', lab_repo_root ~ '/db/admin/app_users.sql') }}

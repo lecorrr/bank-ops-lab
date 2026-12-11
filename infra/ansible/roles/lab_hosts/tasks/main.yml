@@ -1,0 +1,117 @@
+# The lab hosts are long-lived Oracle Linux 9 containers that stand in for the bank's VMs: they
+# run systemd and sshd, and Ansible configures them over SSH like any server. Unlike the
+# middleware (Quadlet units, state in volumes), a host keeps its own filesystem across restarts,
+# so what Ansible installs stays installed.
+- name: Create the SSH directory
+  ansible.builtin.file:
+    path: "{{ lab_state_dir }}/ssh"
+    state: directory
+    mode: "0700"
+
+- name: Create the key Ansible uses on the lab hosts
+  community.crypto.openssh_keypair:
+    path: "{{ lab_state_dir }}/ssh/id_ed25519"
+    type: ed25519
+    comment: bank-ops-lab ansible
+
+- name: Publish the public key for the hosts' sshd
+  ansible.builtin.copy:
+    src: "{{ lab_state_dir }}/ssh/id_ed25519.pub"
+    dest: "{{ lab_state_dir }}/ssh/authorized_keys"
+    mode: "0644"
+
+- name: Build the lab host image
+  containers.podman.podman_image:
+    name: "{{ lab_host_image_name }}"
+    tag: "{{ lab_host_image_tag }}"
+    path: "{{ lab_repo_root }}/infra/images/ol9-host"
+    build:
+      format: oci
+
+- name: Create the network of each environment
+  containers.podman.podman_network:
+    name: "{{ bo_environments[item].network }}"
+    subnet: "{{ bo_environments[item].subnet }}"
+  loop: "{{ bo_env_names }}"
+
+# A host is created once and then only started: podman_container would recreate a container
+# whose settings differ, and that would wipe everything Ansible installed on it. To apply new
+# settings to a host, remove it (podman rm -f <host>) and run the playbooks again.
+- name: List the lab hosts that already exist
+  ansible.builtin.command: podman ps --all --format {{ '{{.Names}}:{{.State}}' }}
+  register: lab_hosts_ps
+  changed_when: false
+
+- name: Create the missing lab hosts
+  vars:
+    lab_hosts_existing: "{{ lab_hosts_ps.stdout_lines | map('split', ':') | map('first') | list }}"
+  containers.podman.podman_container:
+    name: "{{ item }}"
+    hostname: "{{ item }}"
+    image: "{{ lab_host_image_name }}:{{ lab_host_image_tag }}"
+    state: started
+    network: ["{{ bo_environments[hostvars[item].bo_env].network }}"]
+    publish: "{{ ['127.0.0.1:' ~ hostvars[item].ansible_port ~ ':22'] + hostvars[item].lab_publish }}"
+    volume:
+      - "{{ lab_state_dir }}/ssh/authorized_keys:/etc/ssh/authorized_keys/ansible:ro"
+    memory: "{{ hostvars[item].lab_memory }}"
+    systemd: "always"
+    restart_policy: always
+  loop: "{{ groups['lab_hosts'] | difference(lab_hosts_existing) }}"
+  register: lab_hosts_created
+
+- name: Start the lab hosts that are stopped
+  ansible.builtin.command: podman start {{ item.split(':')[0] }}
+  loop: "{{ lab_hosts_ps.stdout_lines | select('match', '^(' ~ groups['lab_hosts'] | join('|') ~ '):') | reject('match', '.*:running$') | list }}"
+  changed_when: true
+
+- name: Start the hosts again after a reboot of the desktop
+  ansible.builtin.systemd_service:
+    name: podman-restart.service
+    scope: user
+    enabled: true
+
+- name: Wait for sshd on every host
+  ansible.builtin.wait_for:
+    host: 127.0.0.1
+    port: "{{ hostvars[item].ansible_port }}"
+    search_regex: OpenSSH
+    timeout: 120
+  loop: "{{ groups['lab_hosts'] }}"
+
+- name: Create the lab's known_hosts file
+  ansible.builtin.file:
+    path: "{{ lab_state_dir }}/known_hosts"
+    state: touch
+    mode: "0600"
+    modification_time: preserve
+    access_time: preserve
+
+- name: Find hosts whose key is not pinned yet
+  ansible.builtin.command: >-
+    ssh-keygen -F "[127.0.0.1]:{{ hostvars[item].ansible_port }}" -f {{ lab_state_dir }}/known_hosts
+  loop: "{{ groups['lab_hosts'] }}"
+  register: lab_hosts_pinned
+  changed_when: false
+  failed_when: lab_hosts_pinned.rc not in [0, 1]
+
+# A host created in this run has new host keys, so its old entry is replaced.
+- name: Read the keys of new hosts
+  vars:
+    lab_hosts_new: "{{ lab_hosts_created.results | default([]) | selectattr('changed') | map(attribute='item') | list }}"
+  ansible.builtin.command: ssh-keyscan -t ed25519 -p {{ hostvars[item.item].ansible_port }} 127.0.0.1
+  loop: "{{ lab_hosts_pinned.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+  when: item.rc == 1 or item.item in lab_hosts_new
+  register: lab_hosts_scanned
+  changed_when: false
+
+- name: Pin the keys of new hosts
+  ansible.builtin.known_hosts:
+    path: "{{ lab_state_dir }}/known_hosts"
+    name: "[127.0.0.1]:{{ hostvars[item.item.item].ansible_port }}"
+    key: "{{ item.stdout_lines | select('match', '^\\[127') | first }}"
+  loop: "{{ lab_hosts_scanned.results | rejectattr('skipped', 'defined') }}"
+  loop_control:
+    label: "{{ item.item.item }}"

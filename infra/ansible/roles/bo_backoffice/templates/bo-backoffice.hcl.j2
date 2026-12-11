@@ -1,0 +1,22 @@
+# Managed by Ansible (bank-ops-lab). Apache on port 80 fronts Tomcat; the check goes through it.
+service {
+  name  = "bo-backoffice"
+  port  = 80
+  token = "{{ lookup('ansible.builtin.file', lab_secret_prefix ~ bo_env ~ '-consul-bo-backoffice-secret') }}"
+  tags = [
+    "bankops.env={{ bo_env }}",
+    "traefik.enable=true",
+    "traefik.http.routers.bo-backoffice-{{ bo_env }}.rule=Host(`{{ bo_environments[bo_env].backoffice_host }}`)",
+    "traefik.http.routers.bo-backoffice-{{ bo_env }}.entrypoints=web",
+  ]
+  meta = {
+    version = "{{ bo_version }}"
+  }
+  check {
+    id       = "bo-backoffice-ready"
+    name     = "back office readiness"
+    http     = "http://127.0.0.1:80/backoffice/health/ready"
+    interval = "10s"
+    timeout  = "3s"
+  }
+}

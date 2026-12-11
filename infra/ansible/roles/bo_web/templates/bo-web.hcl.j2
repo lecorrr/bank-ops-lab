@@ -1,0 +1,22 @@
+# Managed by Ansible (bank-ops-lab). Traefik routes to this instance while the check passes.
+service {
+  name  = "bo-web"
+  port  = 8080
+  token = "{{ lookup('ansible.builtin.file', lab_secret_prefix ~ bo_env ~ '-consul-bo-web-secret') }}"
+  tags = [
+    "bankops.env={{ bo_env }}",
+    "traefik.enable=true",
+    "traefik.http.routers.bo-web-{{ bo_env }}.rule=Host(`{{ bo_environments[bo_env].web_host }}`) && PathPrefix(`/bo-web/`)",
+    "traefik.http.routers.bo-web-{{ bo_env }}.entrypoints=web",
+  ]
+  meta = {
+    version = "{{ bo_version }}"
+  }
+  check {
+    id       = "bo-web-ready"
+    name     = "bo-web readiness"
+    http     = "http://127.0.0.1:8080/bo-web/health/ready"
+    interval = "10s"
+    timeout  = "3s"
+  }
+}

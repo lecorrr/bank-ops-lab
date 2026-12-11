@@ -1,0 +1,19 @@
+# Managed by Ansible (bank-ops-lab): RabbitMQ settings of the {{ item }} environment.
+cluster_name = bankops-{{ item }}
+{% if bo_environments[item].rabbit_nodes | length > 1 %}
+cluster_formation.peer_discovery_backend = classic_config
+{% for node in bo_environments[item].rabbit_nodes %}
+cluster_formation.classic_config.nodes.{{ loop.index }} = rabbit@{{ node }}
+{% endfor %}
+{% endif %}
+default_vhost = {{ rabbitmq_vhost }}
+
+# Matches the container's memory limit, so the memory alarm fires before the kernel kills it.
+total_memory_available_override_value = 512MB
+vm_memory_high_watermark.relative = 0.6
+disk_free_limit.absolute = 1GB
+
+log.console = true
+log.console.level = info
+log.console.formatter = json
+log.file = false

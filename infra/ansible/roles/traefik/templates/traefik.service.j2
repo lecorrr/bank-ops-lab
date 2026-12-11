@@ -1,0 +1,16 @@
+# Managed by Ansible (bank-ops-lab).
+[Unit]
+Description=Traefik {{ traefik_version }} ({{ bo_env }})
+After=network-online.target consul.service
+Wants=network-online.target
+
+[Service]
+User=traefik
+Group=traefik
+ExecStart=/usr/local/bin/traefik --configFile=/etc/traefik/traefik.yml
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

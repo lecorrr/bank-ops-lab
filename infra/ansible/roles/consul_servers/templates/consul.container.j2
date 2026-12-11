@@ -1,0 +1,30 @@
+# Managed by Ansible (bank-ops-lab). Consul server {{ item.name }} of the {{ item.env }} environment.
+[Unit]
+Description=bank-ops-lab Consul server {{ item.name }} ({{ item.env }})
+
+[Container]
+ContainerName={{ item.name }}
+HostName={{ item.name }}
+Image={{ consul_image }}
+Network={{ bo_environments[item.env].network }}
+{% if item.first %}
+PublishPort=127.0.0.1:{{ bo_environments[item.env].consul_api_port }}:8500
+{% endif %}
+Volume=bankops-{{ item.name }}-data:/consul/data
+Volume={{ lab_state_dir }}/consul/{{ item.env }}-server.hcl:/consul/config/10-server.hcl:ro
+Secret=bankops-{{ item.env }}-consul-server-secrets,type=mount,target=/consul/config/20-secrets.hcl,mode=0444
+Exec=agent
+# The leader endpoint needs no token; it answers once the agent serves HTTP.
+HealthCmd=wget -q -O /dev/null http://127.0.0.1:8500/v1/status/leader
+HealthInterval=15s
+HealthTimeout=5s
+HealthRetries=4
+HealthStartPeriod=1m
+PodmanArgs=--memory=256m
+
+[Service]
+TimeoutStartSec=180
+Restart=on-failure
+
+[Install]
+WantedBy=default.target

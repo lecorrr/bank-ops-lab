@@ -1,0 +1,158 @@
+- name: Create the wildfly user
+  ansible.builtin.user:
+    name: wildfly
+    system: true
+    shell: /sbin/nologin
+    home: /var/lib/wildfly
+    create_home: false
+
+- name: Unpack WildFly
+  ansible.builtin.unarchive:
+    src: "{{ lab_downloads_dir }}/wildfly-dist-{{ wildfly_version }}.tar.gz"
+    dest: /opt
+    creates: "{{ wildfly_install_dir }}/jboss-modules.jar"
+
+# The installation stays owned by root; the server writes only below standalone/.
+- name: Give the server its writable directory
+  ansible.builtin.file:
+    path: "{{ wildfly_install_dir }}/standalone"
+    owner: wildfly
+    group: wildfly
+    recurse: true
+
+- name: Point the wildfly symlink at this version
+  ansible.builtin.file:
+    src: "{{ wildfly_install_dir }}"
+    dest: "{{ wildfly_home }}"
+    state: link
+  notify: Restart wildfly
+
+- name: Keep the pristine server configuration
+  ansible.builtin.copy:
+    src: "{{ wildfly_install_dir }}/standalone/configuration/standalone.xml"
+    dest: "{{ wildfly_install_dir }}/standalone/configuration/standalone.xml.dist"
+    remote_src: true
+    force: false
+    owner: wildfly
+    group: wildfly
+    mode: "0640"
+
+- name: Create the Oracle JDBC module
+  ansible.builtin.file:
+    path: "{{ wildfly_install_dir }}/modules/com/oracle/ojdbc/main"
+    state: directory
+    mode: "0755"
+
+- name: Install the Oracle JDBC driver
+  ansible.builtin.copy:
+    src: "{{ lab_downloads_dir }}/ojdbc17-{{ ojdbc_version }}.jar"
+    dest: "{{ wildfly_install_dir }}/modules/com/oracle/ojdbc/main/ojdbc17.jar"
+    mode: "0644"
+  notify: Restart wildfly
+
+- name: Describe the module
+  ansible.builtin.template:
+    src: module.xml.j2
+    dest: "{{ wildfly_install_dir }}/modules/com/oracle/ojdbc/main/module.xml"
+    mode: "0644"
+  notify: Restart wildfly
+
+- name: Create the settings directory
+  ansible.builtin.file:
+    path: /etc/wildfly
+    state: directory
+    owner: root
+    group: wildfly
+    mode: "0750"
+
+- name: Write the database password for the server's environment
+  ansible.builtin.template:
+    src: wildfly.env.j2
+    dest: /etc/wildfly/wildfly.env
+    owner: root
+    group: root
+    mode: "0600"
+  diff: false
+  notify: Restart wildfly
+
+- name: Write the configuration script
+  ansible.builtin.template:
+    src: bo.cli.j2
+    dest: /etc/wildfly/bo.cli
+    owner: root
+    group: wildfly
+    mode: "0640"
+
+- name: Write the management user
+  ansible.builtin.template:
+    src: mgmt-users.properties.j2
+    dest: "{{ wildfly_install_dir }}/standalone/configuration/mgmt-users.properties"
+    owner: wildfly
+    group: wildfly
+    mode: "0600"
+  diff: false
+  notify: Restart wildfly
+
+- name: Install the service unit
+  ansible.builtin.template:
+    src: wildfly.service.j2
+    dest: /etc/systemd/system/wildfly.service
+    mode: "0644"
+  notify: Restart wildfly
+
+- name: Check whether the configuration script was applied
+  ansible.builtin.command: cmp -s /etc/wildfly/bo.cli {{ wildfly_install_dir }}/standalone/configuration/bo.cli.applied
+  register: wildfly_cli_state
+  changed_when: false
+  failed_when: wildfly_cli_state.rc > 1
+
+- name: Apply the configuration script to the pristine configuration
+  when: wildfly_cli_state.rc != 0
+  block:
+    - name: Stop WildFly
+      ansible.builtin.systemd_service:
+        name: wildfly
+        state: stopped
+        daemon_reload: true
+
+    - name: Start from the pristine configuration
+      ansible.builtin.copy:
+        src: "{{ wildfly_install_dir }}/standalone/configuration/standalone.xml.dist"
+        dest: "{{ wildfly_install_dir }}/standalone/configuration/standalone.xml"
+        remote_src: true
+        owner: wildfly
+        group: wildfly
+        mode: "0640"
+
+    - name: Run the script offline
+      ansible.builtin.command: "{{ wildfly_cli }} --file=/etc/wildfly/bo.cli"
+      become: true
+      become_user: wildfly
+      changed_when: true
+
+    - name: Record the applied script
+      ansible.builtin.copy:
+        src: /etc/wildfly/bo.cli
+        dest: "{{ wildfly_install_dir }}/standalone/configuration/bo.cli.applied"
+        remote_src: true
+        owner: wildfly
+        group: wildfly
+        mode: "0640"
+
+- name: Start WildFly
+  ansible.builtin.systemd_service:
+    name: wildfly
+    enabled: true
+    state: started
+    daemon_reload: true
+
+- name: Restart WildFly now if its setup changed
+  ansible.builtin.meta: flush_handlers
+
+- name: Wait until the server reports ready
+  ansible.builtin.uri:
+    url: http://127.0.0.1:9990/health/ready
+  register: wildfly_ready
+  until: wildfly_ready.status == 200
+  retries: 36
+  delay: 5

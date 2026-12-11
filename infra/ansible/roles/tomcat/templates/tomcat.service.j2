@@ -1,0 +1,22 @@
+# Managed by Ansible (bank-ops-lab).
+[Unit]
+Description=Apache Tomcat {{ tomcat_version }} for the back office ({{ bo_env }})
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=tomcat
+Group=tomcat
+Environment=CATALINA_HOME={{ tomcat_home }}
+Environment=CATALINA_BASE={{ tomcat_base }}
+Environment=CATALINA_TMPDIR={{ tomcat_base }}/temp
+Environment="CATALINA_OPTS=-Xms128m -Xmx{{ tomcat_heap }} -Duser.timezone={{ lab_timezone }}"
+ExecStart={{ tomcat_home }}/bin/catalina.sh run
+SuccessExitStatus=143
+TimeoutStopSec=30
+Restart=on-failure
+RestartSec=5
+UMask=0027
+
+[Install]
+WantedBy=multi-user.target

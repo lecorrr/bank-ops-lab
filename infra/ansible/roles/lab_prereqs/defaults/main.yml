@@ -1,0 +1,20 @@
+# Every loopback port the lab publishes and the container that owns it.
+lab_prereqs_host_ports: >-
+  {%- set ports = [] -%}
+  {%- for host in groups['lab_hosts'] -%}
+  {%-   set _ = ports.append({'owner': host, 'port': hostvars[host].ansible_port}) -%}
+  {%-   for spec in hostvars[host].lab_publish -%}
+  {%-     set _ = ports.append({'owner': host, 'port': spec.split(':')[1] | int}) -%}
+  {%-   endfor -%}
+  {%- endfor -%}
+  {{ ports }}
+lab_prereqs_middleware_ports: >-
+  {%- set ports = [{'owner': 'oracle', 'port': 1521}] -%}
+  {%- for name, env in bo_environments.items() -%}
+  {%-   set _ = ports.append({'owner': env.rabbit_nodes[0], 'port': env.rabbit_amqp_port}) -%}
+  {%-   set _ = ports.append({'owner': env.rabbit_nodes[0], 'port': env.rabbit_api_port}) -%}
+  {%-   set _ = ports.append({'owner': env.consul_servers[0], 'port': env.consul_api_port}) -%}
+  {%-   set _ = ports.append({'owner': 'cbs-sim-' ~ name, 'port': env.cbs_admin_port}) -%}
+  {%- endfor -%}
+  {{ ports }}
+lab_prereqs_ports: "{{ lab_prereqs_host_ports + lab_prereqs_middleware_ports }}"

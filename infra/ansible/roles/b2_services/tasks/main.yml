@@ -1,0 +1,113 @@
+# The images are built from the repository on every run; layer caching keeps that quick, and
+# the containers restart only when an image really changed.
+- name: Build the service images
+  ansible.builtin.shell:
+    cmd: |
+      set -euo pipefail
+      before=$(podman image inspect --format '{{ '{{.Id}}' }}' "$IMAGE" 2>/dev/null || true)
+      podman build --quiet --pull=missing --tag "$IMAGE" "$CONTEXT" > /dev/null
+      after=$(podman image inspect --format '{{ '{{.Id}}' }}' "$IMAGE")
+      if [ "$before" != "$after" ]; then echo rebuilt; fi
+    executable: /bin/bash
+  environment:
+    IMAGE: "{{ lab_image_registry }}/{{ item }}:{{ bo_version }}"
+    CONTEXT: "{{ lab_repo_root }}/services/{{ item }}"
+  loop: "{{ b2_services_images }}"
+  register: b2_services_build
+  changed_when: "'rebuilt' in b2_services_build.stdout"
+
+- name: Create the simulator data directory
+  ansible.builtin.file:
+    path: "{{ lab_state_dir }}/cbs"
+    state: directory
+    mode: "0755"
+
+- name: Write the simulator's lab accounts
+  ansible.builtin.template:
+    src: accounts.json.j2
+    dest: "{{ lab_state_dir }}/cbs/{{ item }}-accounts.json"
+    mode: "0644"
+  loop: "{{ bo_env_names }}"
+
+- name: Store the database password of the B2 services
+  containers.podman.podman_secret:
+    name: bankops-{{ item }}-db-b2
+    data: "{{ lookup('ansible.builtin.file', lab_secret_prefix ~ item ~ '-db-b2') }}"
+    skip_existing: true
+  loop: "{{ bo_env_names }}"
+  no_log: true
+
+- name: Store the RabbitMQ URLs of the B2 services
+  vars:
+    b2_services_amqp_password: "{{ lookup('ansible.builtin.file', lab_secret_prefix ~ item ~ '-rabbitmq-b2') }}"
+  containers.podman.podman_secret:
+    name: bankops-{{ item }}-b2-amqp-urls
+    data: >-
+      {{ bo_environments[item].rabbit_nodes
+         | map('regex_replace', '^(.*)$', 'amqp://b2:' ~ b2_services_amqp_password ~ '@\1:5672/' ~ rabbitmq_vhost)
+         | join(',') }}
+    skip_existing: true
+  loop: "{{ bo_env_names }}"
+  no_log: true
+
+- name: Store the Consul token of the B2 worker
+  containers.podman.podman_secret:
+    name: bankops-{{ item }}-consul-b2-secret
+    data: "{{ lookup('ansible.builtin.file', lab_secret_prefix ~ item ~ '-consul-b2-secret') }}"
+    skip_existing: true
+  loop: "{{ bo_env_names }}"
+  no_log: true
+
+- name: Store the simulator admin token
+  containers.podman.podman_secret:
+    name: bankops-{{ item }}-cbs-admin
+    data: "{{ lookup('ansible.builtin.file', lab_secret_prefix ~ item ~ '-cbs-admin') }}"
+    skip_existing: true
+  loop: "{{ bo_env_names }}"
+  no_log: true
+
+- name: Install the simulator units
+  ansible.builtin.template:
+    src: cbs-sim.container.j2
+    dest: "{{ lab_quadlet_dir }}/cbs-sim-{{ item }}.container"
+    mode: "0600"
+  loop: "{{ bo_env_names }}"
+  register: b2_services_cbs_units
+
+- name: Install the relay and worker units
+  ansible.builtin.template:
+    src: b2.container.j2
+    dest: "{{ lab_quadlet_dir }}/b2-{{ item.role }}-{{ item.env }}.container"
+    mode: "0600"
+  loop: "{{ b2_services_units }}"
+  loop_control:
+    label: b2-{{ item.role }}-{{ item.env }}
+  register: b2_services_b2_units
+
+# Quadlet turns the .container files into services on every daemon-reload.
+- name: Let systemd generate the units
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+    scope: user
+
+- name: Start the simulators
+  vars:
+    b2_services_rebuilt: "{{ b2_services_build.results | selectattr('changed') | map(attribute='item') | list }}"
+  ansible.builtin.systemd_service:
+    name: cbs-sim-{{ item.item }}.service
+    state: "{{ 'restarted' if item.changed or 'cbs-sim' in b2_services_rebuilt else 'started' }}"
+    scope: user
+  loop: "{{ b2_services_cbs_units.results }}"
+  loop_control:
+    label: cbs-sim-{{ item.item }}
+
+- name: Start the relays and workers
+  vars:
+    b2_services_rebuilt: "{{ b2_services_build.results | selectattr('changed') | map(attribute='item') | list }}"
+  ansible.builtin.systemd_service:
+    name: b2-{{ item.item.role }}-{{ item.item.env }}.service
+    state: "{{ 'restarted' if item.changed or 'b2-side' in b2_services_rebuilt else 'started' }}"
+    scope: user
+  loop: "{{ b2_services_b2_units.results }}"
+  loop_control:
+    label: b2-{{ item.item.role }}-{{ item.item.env }}

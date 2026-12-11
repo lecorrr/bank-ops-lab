@@ -1,0 +1,8 @@
+- name: Run Oracle, RabbitMQ and Consul as Podman Quadlet units
+  hosts: controller
+  gather_facts: false
+  roles:
+    - oracle_db
+    - oracle_schema
+    - rabbitmq_cluster
+    - consul_servers

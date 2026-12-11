@@ -1,0 +1,60 @@
+- name: Create the secret directory
+  ansible.builtin.file:
+    path: "{{ lab_secret_dir }}"
+    state: directory
+    mode: "0700"
+
+- name: Generate the secrets shared by both environments
+  ansible.builtin.copy:
+    dest: "{{ lab_secret_dir }}/{{ item.name }}"
+    content: "{{ lookup('ansible.builtin.password', '/dev/null', length=24, chars=['ascii_letters', 'digits']) }}"
+    mode: "0600"
+    force: false
+  no_log: true
+  diff: false
+  loop: "{{ lab_secrets_global }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Generate the secrets of each environment
+  vars:
+    lab_secrets_random: "{{ lookup('ansible.builtin.password', '/dev/null', length=40, chars=['ascii_letters', 'digits']) }}"
+  ansible.builtin.copy:
+    dest: "{{ lab_secret_dir }}/{{ item.0 }}-{{ item.1.name }}"
+    content: >-
+      {%- if item.1.kind == 'uuid' -%}{{ lab_secrets_random | to_uuid }}
+      {%- elif item.1.kind == 'gossip' -%}{{ lab_secrets_random[:32] | b64encode }}
+      {%- elif item.1.kind == 'token' -%}{{ lab_secrets_random }}
+      {%- else -%}{{ lab_secrets_random[:24] }}
+      {%- endif -%}
+    mode: "0600"
+    force: false
+  no_log: true
+  diff: false
+  loop: "{{ bo_env_names | product(lab_secrets_per_env) | list }}"
+  loop_control:
+    label: "{{ item.0 }}-{{ item.1.name }}"
+
+- name: Generate the Consul token ids of each environment
+  ansible.builtin.copy:
+    dest: "{{ lab_secret_dir }}/{{ item.0 }}-consul-{{ item.1[0] }}-{{ item.1[1] }}"
+    content: "{{ lookup('ansible.builtin.password', '/dev/null', length=40, chars=['ascii_letters', 'digits']) | to_uuid }}"
+    mode: "0600"
+    force: false
+  no_log: true
+  diff: false
+  loop: "{{ bo_env_names | product(lab_secrets_consul_tokens | product(['secret', 'accessor'])) | list }}"
+  loop_control:
+    label: "{{ item.0 }}-consul-{{ item.1[0] }}-{{ item.1[1] }}"
+
+- name: Generate the API token of each lab client
+  ansible.builtin.copy:
+    dest: "{{ lab_secret_dir }}/{{ item.0 }}-client-{{ item.1 }}"
+    content: "{{ lookup('ansible.builtin.password', '/dev/null', length=40, chars=['ascii_letters', 'digits']) }}"
+    mode: "0600"
+    force: false
+  no_log: true
+  diff: false
+  loop: "{{ bo_env_names | product(lab_data.clients | map(attribute='code')) | list }}"
+  loop_control:
+    label: "{{ item.0 }}-client-{{ item.1 }}"

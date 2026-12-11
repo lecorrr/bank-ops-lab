@@ -1,0 +1,17 @@
+- name: Set the time zone
+  ansible.builtin.file:
+    src: /usr/share/zoneinfo/{{ lab_timezone }}
+    dest: /etc/localtime
+    state: link
+    force: true
+
+- name: Install the tools every host has
+  ansible.builtin.dnf:
+    name: [jq, lsof, procps-ng, iproute, tar, gzip, unzip]
+    state: present
+
+- name: Create the release directory
+  ansible.builtin.file:
+    path: /opt/bankops/releases
+    state: directory
+    mode: "0755"

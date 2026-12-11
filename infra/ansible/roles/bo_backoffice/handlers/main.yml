@@ -1,0 +1,4 @@
+- name: Reload consul for the back office
+  ansible.builtin.systemd_service:
+    name: consul
+    state: reloaded

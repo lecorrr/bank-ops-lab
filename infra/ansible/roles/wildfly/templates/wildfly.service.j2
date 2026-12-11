@@ -1,0 +1,23 @@
+# Managed by Ansible (bank-ops-lab).
+[Unit]
+Description=WildFly {{ wildfly_version }} for bo-web ({{ bo_env }})
+After=network-online.target consul.service
+Wants=network-online.target
+
+[Service]
+User=wildfly
+Group=wildfly
+EnvironmentFile=/etc/wildfly/wildfly.env
+Environment=JBOSS_HOME={{ wildfly_home }}
+Environment="JAVA_OPTS=-Xms256m -Xmx{{ wildfly_heap }} -XX:MetaspaceSize=96m -XX:MaxMetaspaceSize=256m -Djava.net.preferIPv4Stack=true -Djava.awt.headless=true -Duser.timezone={{ lab_timezone }}"
+ExecStart={{ wildfly_home }}/bin/standalone.sh -c standalone.xml -b 0.0.0.0 -bmanagement 0.0.0.0
+# Stop taking new requests, give running ones up to 30 s, then stop.
+ExecStop={{ wildfly_cli }} --connect --command=:shutdown(suspend-timeout=30)
+TimeoutStopSec=60
+Restart=on-failure
+RestartSec=5
+LimitNOFILE=65536
+UMask=0027
+
+[Install]
+WantedBy=multi-user.target

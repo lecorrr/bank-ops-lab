@@ -1,0 +1,31 @@
+# Lab clients, accounts and payees, used by both environments. Ansible loads the clients and
+# accounts into Business Online and the same accounts, with balances, into cbs-sim; the smoke
+# test and the traffic tool pay the payees. Every IBAN carries valid check digits.
+# Bank code 399999 is the lab bank and 388888 another bank; neither is a real Ukrainian MFO.
+clients:
+  - code: "40000001"
+    name: ТОВ «Лаб Зерно»
+    accounts:
+      - iban: UA593999990000000002600100001
+        balance: "2500000.00"
+      - iban: UA323999990000000002600100002
+        balance: "150000.00"
+  - code: "40000002"
+    name: ТОВ «Лаб Логістик»
+    accounts:
+      - iban: UA543999990000000002600200001
+        balance: "800000.00"
+      - iban: UA273999990000000002600200002
+        balance: "0.00"
+
+payees:
+  - iban: UA963888880000000002600900001
+    name: ПрАТ «Постачальник Агро»
+    tax_id: "12345678"
+  - iban: UA693888880000000002600900002
+    name: ФОП Коваленко Іван Петрович
+    tax_id: "3012345678"
+  # On the block list in config/rules: payments to it are rejected by the B2 rules.
+  - iban: UA863888880000000002600900666
+    name: ТОВ «Сумнівний контрагент»
+    tax_id: "87654321"

@@ -1,0 +1,33 @@
+- name: Store the SYS password as a Podman secret
+  containers.podman.podman_secret:
+    name: bankops-oracle-sys
+    data: "{{ oracle_sys_password }}"
+    skip_existing: true
+  no_log: true
+
+- name: Create the Quadlet directory
+  ansible.builtin.file:
+    path: "{{ lab_quadlet_dir }}"
+    state: directory
+    mode: "0700"
+
+- name: Install the Oracle unit
+  ansible.builtin.template:
+    src: oracle.container.j2
+    dest: "{{ lab_quadlet_dir }}/oracle.container"
+    mode: "0600"
+  vars:
+    oracle_db_pdbs: "{{ bo_environments.values() | map(attribute='oracle_pdb') | list }}"
+  register: oracle_db_unit
+
+# Quadlet turns the .container files into services on every daemon-reload.
+- name: Let systemd generate the unit
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+    scope: user
+
+- name: Start Oracle and wait until it reports healthy
+  ansible.builtin.systemd_service:
+    name: oracle.service
+    state: "{{ 'restarted' if oracle_db_unit.changed else 'started' }}"
+    scope: user

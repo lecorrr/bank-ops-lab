@@ -1,0 +1,49 @@
+- name: Install Nginx
+  ansible.builtin.dnf:
+    name: nginx
+    state: present
+
+- name: Create the TLS directory
+  ansible.builtin.file:
+    path: /etc/nginx/tls
+    state: directory
+    mode: "0750"
+
+- name: Install the edge certificate
+  ansible.builtin.copy:
+    src: "{{ lab_state_dir }}/pki/edge-{{ bo_env }}.crt"
+    dest: /etc/nginx/tls/edge.crt
+    mode: "0644"
+  notify: Reload nginx
+
+- name: Install the edge key
+  ansible.builtin.copy:
+    src: "{{ lab_state_dir }}/pki/edge-{{ bo_env }}.key"
+    dest: /etc/nginx/tls/edge.key
+    mode: "0600"
+  diff: false
+  notify: Reload nginx
+
+- name: Write the main configuration
+  ansible.builtin.template:
+    src: nginx.conf.j2
+    dest: /etc/nginx/nginx.conf
+    mode: "0644"
+  notify: Reload nginx
+
+- name: Write the edge site
+  ansible.builtin.template:
+    src: bankops.conf.j2
+    dest: /etc/nginx/conf.d/bankops.conf
+    mode: "0644"
+  notify: Reload nginx
+
+- name: Check the configuration
+  ansible.builtin.command: nginx -t
+  changed_when: false
+
+- name: Start Nginx
+  ansible.builtin.systemd_service:
+    name: nginx
+    enabled: true
+    state: started

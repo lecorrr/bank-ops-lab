@@ -1,0 +1,68 @@
+- name: Create the traefik user
+  ansible.builtin.user:
+    name: traefik
+    system: true
+    shell: /sbin/nologin
+    create_home: false
+
+- name: Create the installation directory
+  ansible.builtin.file:
+    path: /opt/traefik-{{ traefik_version }}
+    state: directory
+    mode: "0755"
+
+- name: Unpack Traefik
+  ansible.builtin.unarchive:
+    src: "{{ lab_downloads_dir }}/traefik_v{{ traefik_version }}_linux_amd64.tar.gz"
+    dest: /opt/traefik-{{ traefik_version }}
+    creates: /opt/traefik-{{ traefik_version }}/traefik
+
+- name: Put this version on the path
+  ansible.builtin.file:
+    src: /opt/traefik-{{ traefik_version }}/traefik
+    dest: /usr/local/bin/traefik
+    state: link
+  notify: Restart traefik
+
+- name: Create the settings directory
+  ansible.builtin.file:
+    path: /etc/traefik
+    state: directory
+    owner: root
+    group: traefik
+    mode: "0750"
+
+- name: Write the static configuration
+  ansible.builtin.template:
+    src: traefik.yml.j2
+    dest: /etc/traefik/traefik.yml
+    owner: root
+    group: traefik
+    mode: "0640"
+  diff: false
+  notify: Restart traefik
+
+- name: Install the service unit
+  ansible.builtin.template:
+    src: traefik.service.j2
+    dest: /etc/systemd/system/traefik.service
+    mode: "0644"
+  notify: Restart traefik
+
+- name: Start Traefik
+  ansible.builtin.systemd_service:
+    name: traefik
+    enabled: true
+    state: started
+    daemon_reload: true
+
+- name: Restart Traefik now if its setup changed
+  ansible.builtin.meta: flush_handlers
+
+- name: Wait until Traefik answers
+  ansible.builtin.uri:
+    url: http://127.0.0.1:9000/ping
+  register: traefik_ping
+  until: traefik_ping.status == 200
+  retries: 12
+  delay: 5

@@ -1,0 +1,67 @@
+- name: Create the RabbitMQ config directory
+  ansible.builtin.file:
+    path: "{{ lab_state_dir }}/rabbitmq"
+    state: directory
+    mode: "0700"
+
+- name: Write the settings of each cluster
+  ansible.builtin.template:
+    src: bankops.conf.j2
+    dest: "{{ lab_state_dir }}/rabbitmq/{{ item }}.conf"
+    mode: "0644"
+  loop: "{{ bo_env_names }}"
+  register: rabbitmq_cluster_config
+
+- name: Store the Erlang cookie of each cluster
+  containers.podman.podman_secret:
+    name: "bankops-{{ item }}-rabbitmq-cookie"
+    data: "{{ lookup('ansible.builtin.file', lab_secret_prefix ~ item ~ '-rabbitmq-cookie') }}"
+    skip_existing: true
+  loop: "{{ bo_env_names }}"
+  no_log: true
+
+- name: Store the admin account of each cluster
+  containers.podman.podman_secret:
+    name: "bankops-{{ item }}-rabbitmq-admin-conf"
+    data: "{{ lookup('ansible.builtin.template', 'admin.conf.j2') }}"
+    skip_existing: true
+  loop: "{{ bo_env_names }}"
+  no_log: true
+
+- name: Install the node units
+  ansible.builtin.template:
+    src: rabbit.container.j2
+    dest: "{{ lab_quadlet_dir }}/{{ item.name }}.container"
+    mode: "0600"
+  loop: "{{ rabbitmq_cluster_nodes }}"
+  loop_control:
+    label: "{{ item.name }}"
+  register: rabbitmq_cluster_units
+
+# Quadlet turns the .container files into services on every daemon-reload.
+- name: Let systemd generate the units
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+    scope: user
+
+# All nodes start together: with classic peer discovery a fresh node waits for its peers, so
+# waiting for each node in turn could stall the first one.
+- name: Start the nodes, restarting those whose settings changed
+  vars:
+    rabbitmq_cluster_changed_envs: "{{ rabbitmq_cluster_config.results | selectattr('changed') | map(attribute='item') | list }}"
+    rabbitmq_cluster_changed_units: "{{ rabbitmq_cluster_units.results | selectattr('changed') | map(attribute='item.name') | list }}"
+  ansible.builtin.systemd_service:
+    name: "{{ item.name }}.service"
+    state: >-
+      {{ 'restarted' if (rabbitmq_cluster_changed_envs + rabbitmq_cluster_changed_units) | intersect([item.env, item.name]) else 'started' }}
+    scope: user
+    no_block: true
+  loop: "{{ rabbitmq_cluster_nodes }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Declare the topology of each environment
+  ansible.builtin.include_tasks: topology.yml
+  loop: "{{ bo_env_names }}"
+  loop_control:
+    loop_var: rabbitmq_cluster_env

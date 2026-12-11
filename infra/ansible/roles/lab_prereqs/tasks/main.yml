@@ -1,0 +1,54 @@
+- name: Read the Podman setup
+  ansible.builtin.command: podman info --format json
+  register: lab_prereqs_podman
+  changed_when: false
+
+- name: Require rootless Podman 5 on cgroups v2
+  vars:
+    lab_prereqs_info: "{{ lab_prereqs_podman.stdout | from_json }}"
+  ansible.builtin.assert:
+    that:
+      - lab_prereqs_info.version.Version is version('5.0', '>=')
+      - lab_prereqs_info.host.cgroupVersion == 'v2'
+      - lab_prereqs_info.host.security.rootless | bool
+    fail_msg: >-
+      The lab needs rootless Podman 5 on cgroups v2 (found Podman {{ lab_prereqs_info.version.Version }},
+      cgroups {{ lab_prereqs_info.host.cgroupVersion }}, rootless {{ lab_prereqs_info.host.security.rootless }}).
+      Run the playbooks as your own user, not with sudo.
+    quiet: true
+
+- name: Require the memory controller, which the containers' memory limits use
+  ansible.builtin.assert:
+    that: "'memory' in (lab_prereqs_podman.stdout | from_json).host.cgroupControllers"
+    fail_msg: >-
+      systemd does not delegate the memory controller to user sessions here. See docs/setup.md,
+      "Memory limits", for the one-line drop-in that enables it.
+    quiet: true
+
+- name: Check whether user services survive logout
+  ansible.builtin.command: loginctl show-user {{ ansible_user_id }} --property=Linger --value
+  register: lab_prereqs_linger
+  changed_when: false
+
+- name: Keep user services running without a login session
+  ansible.builtin.command: loginctl enable-linger {{ ansible_user_id }}
+  when: lab_prereqs_linger.stdout != 'yes'
+  changed_when: true
+
+- name: List the containers that already exist
+  ansible.builtin.command: podman ps --all --format {{ '{{.Names}}' }}
+  register: lab_prereqs_containers
+  changed_when: false
+
+- name: Make sure the ports of containers still to be created are free
+  ansible.builtin.wait_for:
+    host: 127.0.0.1
+    port: "{{ item.port }}"
+    state: stopped
+    timeout: 1
+    msg: >-
+      Port {{ item.port }} on 127.0.0.1 is taken but {{ item.owner }} does not exist yet.
+      Find the listener with: ss -ltnp 'sport = :{{ item.port }}'
+  loop: "{{ lab_prereqs_ports | rejectattr('owner', 'in', lab_prereqs_containers.stdout_lines) }}"
+  loop_control:
+    label: "{{ item.owner }}:{{ item.port }}"

@@ -1,0 +1,31 @@
+- name: Start the B2 services and the simulator, publish the rules
+  hosts: controller
+  gather_facts: false
+  pre_tasks:
+    - name: Find the application builds
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop: ["{{ bo_web_war }}", "{{ bo_backoffice_war }}"]
+      register: apps_wars
+
+    - name: Require the builds of this version
+      ansible.builtin.assert:
+        that: apps_wars.results | map(attribute='stat.exists') | min
+        fail_msg: "Build the applications first: make build (expected {{ bo_web_war }} and {{ bo_backoffice_war }})"
+        quiet: true
+  roles:
+    - b2_services
+    - rules
+
+- name: Roll bo-web out one node at a time
+  hosts: wildfly
+  become: true
+  serial: 1
+  roles:
+    - bo_web
+
+- name: Deploy the back office
+  hosts: tomcat
+  become: true
+  roles:
+    - bo_backoffice

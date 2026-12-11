@@ -1,0 +1,10 @@
+- name: Prepare the desktop and create the lab hosts
+  hosts: controller
+  gather_facts: true
+  gather_subset: [min]
+  roles:
+    - lab_prereqs
+    - lab_secrets
+    - lab_pki
+    - lab_downloads
+    - lab_hosts

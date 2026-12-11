@@ -1,0 +1,63 @@
+- name: Install Apache
+  ansible.builtin.dnf:
+    name: [httpd, httpd-tools]
+    state: present
+
+- name: Create the operator directory
+  ansible.builtin.file:
+    path: /etc/httpd/bankops
+    state: directory
+    owner: root
+    group: apache
+    mode: "0750"
+
+- name: Check the operator password
+  ansible.builtin.command:
+    cmd: htpasswd -v -i /etc/httpd/bankops/operators.htpasswd operator1
+    stdin: "{{ lookup('ansible.builtin.file', lab_secret_prefix ~ bo_env ~ '-operator1') }}"
+  register: httpd_operator
+  changed_when: false
+  failed_when: false
+  no_log: true
+
+- name: Set the operator password
+  ansible.builtin.command:
+    cmd: htpasswd -i -B -c /etc/httpd/bankops/operators.htpasswd operator1
+    stdin: "{{ lookup('ansible.builtin.file', lab_secret_prefix ~ bo_env ~ '-operator1') }}"
+  when: httpd_operator.rc != 0
+  changed_when: true
+  no_log: true
+
+- name: Let Apache read the password file
+  ansible.builtin.file:
+    path: /etc/httpd/bankops/operators.htpasswd
+    owner: root
+    group: apache
+    mode: "0640"
+
+# Holds the AJP secret; the Apache master reads it as root before dropping privileges.
+- name: Write the back office site
+  ansible.builtin.template:
+    src: backoffice.conf.j2
+    dest: /etc/httpd/conf.d/backoffice.conf
+    owner: root
+    group: root
+    mode: "0600"
+  diff: false
+  notify: Reload httpd
+
+- name: Remove the stock welcome page
+  ansible.builtin.file:
+    path: /etc/httpd/conf.d/welcome.conf
+    state: absent
+  notify: Reload httpd
+
+- name: Check the configuration
+  ansible.builtin.command: apachectl configtest
+  changed_when: false
+
+- name: Start Apache
+  ansible.builtin.systemd_service:
+    name: httpd
+    enabled: true
+    state: started

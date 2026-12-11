@@ -1,0 +1,3 @@
+default_user = {{ rabbitmq_cluster_admin_user }}
+default_pass = {{ lookup('ansible.builtin.file', lab_secret_prefix ~ item ~ '-rabbitmq-admin') }}
+default_user_tags.administrator = true

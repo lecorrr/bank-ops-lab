@@ -1,0 +1,49 @@
+# Per environment: the DBA script creates the owner and the application users, Flyway applies
+# the migrations as the owner, and the lab data is merged in. Passwords travel on stdin or as
+# Podman secrets, never on a command line.
+- name: Create the schema owner, application users and roles
+  ansible.builtin.command:
+    cmd: podman exec -i oracle sqlplus -s -l /nolog
+    stdin: "{{ lookup('ansible.builtin.template', 'app_users_stdin.sql.j2') }}"
+  vars:
+    oracle_schema_env: "{{ bo_environments[item] }}"
+  loop: "{{ bo_env_names }}"
+  changed_when: false
+  no_log: true
+
+- name: Store the schema owner password for Flyway
+  containers.podman.podman_secret:
+    name: "bankops-{{ item }}-db-owner"
+    data: "{{ lookup('ansible.builtin.file', lab_secret_prefix ~ item ~ '-db-owner') }}"
+    skip_existing: true
+  loop: "{{ bo_env_names }}"
+  no_log: true
+
+- name: Apply the migrations as the schema owner
+  ansible.builtin.command:
+    argv:
+      - podman
+      - run
+      - --rm
+      - --network={{ bo_environments[item].network }}
+      - --secret=bankops-{{ item }}-db-owner,type=env,target=FLYWAY_PASSWORD
+      - --volume={{ lab_repo_root }}/db/migrations:/flyway/sql:ro
+      - "{{ flyway_image }}"
+      - -url=jdbc:oracle:thin:@//oracle:1521/{{ bo_environments[item].oracle_pdb }}
+      - -user=bo_owner
+      - -locations=filesystem:/flyway/sql
+      - -validateMigrationNaming=true
+      - migrate
+  loop: "{{ bo_env_names }}"
+  register: oracle_schema_flyway
+  changed_when: "'Successfully applied' in oracle_schema_flyway.stdout"
+
+- name: Load the lab clients, accounts and API tokens
+  ansible.builtin.command:
+    cmd: podman exec -i oracle sqlplus -s -l /nolog
+    stdin: "{{ lookup('ansible.builtin.template', 'seed_stdin.sql.j2') }}"
+  vars:
+    oracle_schema_env: "{{ bo_environments[item] }}"
+  loop: "{{ bo_env_names }}"
+  changed_when: false
+  no_log: true

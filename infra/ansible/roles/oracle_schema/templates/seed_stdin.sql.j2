@@ -1,0 +1,28 @@
+WHENEVER OSERROR EXIT FAILURE
+WHENEVER SQLERROR EXIT FAILURE ROLLBACK
+SET FEEDBACK OFF VERIFY OFF
+CONNECT bo_owner/"{{ lookup('ansible.builtin.file', lab_secret_prefix ~ item ~ '-db-owner') }}"@//localhost:1521/{{ oracle_schema_env.oracle_pdb }}
+-- Lab clients, accounts and API tokens from config/lab-data.yml. Re-running updates names and
+-- tokens and leaves documents alone.
+{% for client in lab_data.clients %}
+MERGE INTO clients c
+USING (SELECT '{{ client.code }}' code, '{{ client.name | replace("'", "''") }}' name FROM dual) s
+   ON (c.code = s.code)
+ WHEN MATCHED THEN UPDATE SET c.name = s.name
+ WHEN NOT MATCHED THEN INSERT (code, name) VALUES (s.code, s.name);
+{% for account in client.accounts %}
+MERGE INTO accounts a
+USING (SELECT '{{ account.iban }}' iban, id client_id FROM clients WHERE code = '{{ client.code }}') s
+   ON (a.iban = s.iban)
+ WHEN NOT MATCHED THEN INSERT (iban, client_id) VALUES (s.iban, s.client_id);
+{% endfor %}
+MERGE INTO client_tokens t
+USING (SELECT id client_id, 'lab' label,
+              HEXTORAW('{{ lookup('ansible.builtin.file', lab_secret_prefix ~ item ~ '-client-' ~ client.code) | hash('sha256') }}') token_sha256
+         FROM clients WHERE code = '{{ client.code }}') s
+   ON (t.client_id = s.client_id AND t.label = s.label)
+ WHEN MATCHED THEN UPDATE SET t.token_sha256 = s.token_sha256, t.revoked_at = NULL
+ WHEN NOT MATCHED THEN INSERT (client_id, label, token_sha256) VALUES (s.client_id, s.label, s.token_sha256);
+{% endfor %}
+COMMIT;
+EXIT

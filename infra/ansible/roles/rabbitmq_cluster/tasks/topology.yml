@@ -1,0 +1,91 @@
+# Runs once per environment against the management API of the cluster's first node.
+- name: Declare users, permissions, exchanges, queues, bindings and policies
+  module_defaults:
+    ansible.builtin.uri:
+      user: "{{ rabbitmq_cluster_admin_user }}"
+      password: "{{ lookup('ansible.builtin.file', lab_secret_prefix ~ rabbitmq_cluster_env ~ '-rabbitmq-admin') }}"
+      force_basic_auth: true
+      body_format: json
+  vars:
+    rabbitmq_cluster_api: "http://127.0.0.1:{{ bo_environments[rabbitmq_cluster_env].rabbit_api_port }}/api"
+    rabbitmq_cluster_expected_nodes: "{{ bo_environments[rabbitmq_cluster_env].rabbit_nodes | length }}"
+  block:
+    - name: Wait until every node of the cluster runs
+      ansible.builtin.uri:
+        url: "{{ rabbitmq_cluster_api }}/nodes"
+      register: rabbitmq_cluster_status
+      until: >-
+        rabbitmq_cluster_status.status == 200
+        and (rabbitmq_cluster_status.json | selectattr('running') | list | length) == (rabbitmq_cluster_expected_nodes | int)
+      retries: 60
+      delay: 5
+
+    - name: Create the B2 service user
+      ansible.builtin.uri:
+        url: "{{ rabbitmq_cluster_api }}/users/b2"
+        method: PUT
+        body:
+          password: "{{ lookup('ansible.builtin.file', lab_secret_prefix ~ rabbitmq_cluster_env ~ '-rabbitmq-b2') }}"
+          tags: ""
+        status_code: [201, 204]
+      register: rabbitmq_cluster_user
+      changed_when: rabbitmq_cluster_user.status == 201
+      no_log: true
+
+    - name: Limit the B2 user to publishing documents and reading its queues
+      ansible.builtin.uri:
+        url: "{{ rabbitmq_cluster_api }}/permissions/{{ rabbitmq_vhost }}/b2"
+        method: PUT
+        body: "{{ rabbitmq_cluster_b2_permissions }}"
+        status_code: [201, 204]
+      register: rabbitmq_cluster_permissions
+      changed_when: rabbitmq_cluster_permissions.status == 201
+
+    - name: Declare the exchanges
+      ansible.builtin.uri:
+        url: "{{ rabbitmq_cluster_api }}/exchanges/{{ rabbitmq_vhost }}/{{ item }}"
+        method: PUT
+        body: {type: topic, durable: true}
+        status_code: [201, 204]
+      loop: "{{ rabbitmq_cluster_exchanges }}"
+      register: rabbitmq_cluster_exchange
+      changed_when: rabbitmq_cluster_exchange.status == 201
+
+    - name: Declare the quorum queues
+      ansible.builtin.uri:
+        url: "{{ rabbitmq_cluster_api }}/queues/{{ rabbitmq_vhost }}/{{ item }}"
+        method: PUT
+        body: {durable: true, arguments: {x-queue-type: quorum}}
+        status_code: [201, 204]
+      loop: "{{ rabbitmq_cluster_queues }}"
+      register: rabbitmq_cluster_queue
+      changed_when: rabbitmq_cluster_queue.status == 201
+
+    - name: Read the existing bindings
+      ansible.builtin.uri:
+        url: "{{ rabbitmq_cluster_api }}/bindings/{{ rabbitmq_vhost }}"
+      register: rabbitmq_cluster_existing
+
+    - name: Bind the queues
+      ansible.builtin.uri:
+        url: "{{ rabbitmq_cluster_api }}/bindings/{{ rabbitmq_vhost }}/e/{{ item.exchange }}/q/{{ item.queue }}"
+        method: POST
+        body: {routing_key: "{{ item.routing_key }}"}
+        status_code: [201]
+      loop: "{{ rabbitmq_cluster_bindings }}"
+      when: >-
+        rabbitmq_cluster_existing.json
+        | selectattr('source', 'equalto', item.exchange)
+        | selectattr('destination', 'equalto', item.queue)
+        | selectattr('routing_key', 'equalto', item.routing_key)
+        | list | length == 0
+      changed_when: true
+
+    - name: Apply the delivery limit and dead-lettering policy
+      ansible.builtin.uri:
+        url: "{{ rabbitmq_cluster_api }}/policies/{{ rabbitmq_vhost }}/b2-queues"
+        method: PUT
+        body: "{{ rabbitmq_cluster_queue_policy }}"
+        status_code: [201, 204]
+      register: rabbitmq_cluster_policy
+      changed_when: rabbitmq_cluster_policy.status == 201

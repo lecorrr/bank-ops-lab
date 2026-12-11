@@ -1,0 +1,17 @@
+# Managed by Ansible (bank-ops-lab). The whole server configuration on top of the pristine
+# standalone.xml: Ansible restores that file and runs this script offline whenever it changes,
+# so the script always describes the full state rather than a series of edits.
+embed-server --server-config=standalone.xml --std-out=discard
+
+/subsystem=datasources/jdbc-driver=oracle:add(driver-name=oracle, driver-module-name=com.oracle.ojdbc, driver-class-name=oracle.jdbc.OracleDriver)
+
+# bo-web never needs a distributed transaction. The password is an expression resolved from
+# the environment at runtime, so it is not stored in standalone.xml.
+/subsystem=datasources/data-source=BoDS:add(jndi-name=java:jboss/datasources/BoDS, driver-name=oracle, connection-url="jdbc:oracle:thin:@//oracle:1521/{{ bo_environments[bo_env].oracle_pdb }}", user-name=bo_web, password="${env.BO_DB_PASSWORD}", jta=false, use-ccm=false, min-pool-size=2, max-pool-size=20, blocking-timeout-wait-millis=5000, new-connection-sql="ALTER SESSION SET CURRENT_SCHEMA = bo_owner", valid-connection-checker-class-name=org.jboss.jca.adapters.jdbc.extensions.oracle.OracleValidConnectionChecker, stale-connection-checker-class-name=org.jboss.jca.adapters.jdbc.extensions.oracle.OracleStaleConnectionChecker, exception-sorter-class-name=org.jboss.jca.adapters.jdbc.extensions.oracle.OracleExceptionSorter, background-validation=true, background-validation-millis=30000, statistics-enabled=true)
+
+# One JSON event per line on the console, which systemd sends to the journal.
+/subsystem=logging/json-formatter=JSON:add(exception-output-type=formatted, date-format="yyyy-MM-dd'T'HH:mm:ss.SSSXXX")
+/subsystem=logging/console-handler=CONSOLE:write-attribute(name=named-formatter, value=JSON)
+/subsystem=undertow/server=default-server/host=default-host/setting=access-log:add(pattern=combined, use-server-log=true)
+
+stop-embedded-server

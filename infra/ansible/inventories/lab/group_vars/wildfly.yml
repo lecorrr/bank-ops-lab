@@ -1,0 +1,6 @@
+# Where WildFly lives on the hosts that run bo-web; shared by the wildfly and bo_web roles.
+wildfly_home: /opt/wildfly
+wildfly_install_dir: /opt/wildfly-{{ wildfly_version }}
+wildfly_heap: 512m
+wildfly_admin_user: admin
+wildfly_cli: "{{ wildfly_home }}/bin/jboss-cli.sh"

@@ -1,0 +1,18 @@
+# Managed by Ansible (bank-ops-lab). Consul client agent of {{ inventory_hostname }}.
+datacenter  = "{{ bo_environments[bo_env].datacenter }}"
+node_name   = "{{ inventory_hostname }}"
+data_dir    = "/opt/consul"
+client_addr = "127.0.0.1"
+retry_join  = {{ bo_environments[bo_env].consul_servers | to_json }}
+log_json    = true
+encrypt     = "{{ lookup('ansible.builtin.file', lab_secret_prefix ~ bo_env ~ '-consul-gossip') }}"
+
+acl {
+  enabled                  = true
+  default_policy           = "deny"
+  down_policy              = "extend-cache"
+  enable_token_persistence = true
+  tokens {
+    agent = "{{ lookup('ansible.builtin.file', lab_secret_prefix ~ bo_env ~ '-consul-agent-secret') }}"
+  }
+}

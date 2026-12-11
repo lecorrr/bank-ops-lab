@@ -1,0 +1,77 @@
+- name: Register the back office with the local Consul agent
+  ansible.builtin.template:
+    src: bo-backoffice.hcl.j2
+    dest: /etc/consul.d/bo-backoffice.hcl
+    owner: root
+    group: consul
+    mode: "0640"
+  diff: false
+  notify: Reload consul for the back office
+
+- name: Load the registration before deploying
+  ansible.builtin.meta: flush_handlers
+
+- name: Copy the release to the node
+  ansible.builtin.copy:
+    src: "{{ bo_backoffice_war }}"
+    dest: /opt/bankops/releases/bo-backoffice-{{ bo_version }}.war
+    owner: root
+    group: tomcat
+    mode: "0640"
+  register: bo_backoffice_release
+
+# The back office runs on one node, so a deploy is a short planned outage: drain, stop Tomcat,
+# replace the WAR, start, wait for readiness, undrain.
+- name: Deploy the release  # noqa: no-handler (an ordered rollout, not a reaction)
+  when: bo_backoffice_release.changed
+  environment:
+    CONSUL_HTTP_TOKEN: "{{ lookup('ansible.builtin.file', lab_secret_prefix ~ bo_env ~ '-consul-bo-backoffice-secret') }}"
+  block:
+    - name: Take the back office out of the load balancer
+      ansible.builtin.command: consul maint -enable -service=bo-backoffice -reason="deploying {{ bo_version }}"
+      register: bo_backoffice_maint
+      # Right after a reload the agent may not know the service yet.
+      until: bo_backoffice_maint.rc == 0
+      retries: 5
+      delay: 2
+      changed_when: true
+
+    - name: Stop Tomcat
+      ansible.builtin.systemd_service:
+        name: tomcat
+        state: stopped
+
+    - name: Remove the previous unpacked application
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - "{{ tomcat_base }}/webapps/backoffice"
+        - "{{ tomcat_base }}/work/Catalina/localhost/backoffice"
+
+    - name: Install the release
+      ansible.builtin.copy:
+        src: /opt/bankops/releases/bo-backoffice-{{ bo_version }}.war
+        dest: "{{ tomcat_base }}/webapps/backoffice.war"
+        remote_src: true
+        owner: tomcat
+        group: tomcat
+        mode: "0640"
+
+    - name: Start Tomcat
+      ansible.builtin.systemd_service:
+        name: tomcat
+        state: started
+
+    - name: Wait until the back office reports ready through Apache
+      ansible.builtin.uri:
+        url: http://127.0.0.1/backoffice/health/ready
+      register: bo_backoffice_ready
+      until: bo_backoffice_ready.status == 200
+      retries: 24
+      delay: 5
+
+  always:
+    - name: Put the back office back into the load balancer
+      ansible.builtin.command: consul maint -disable -service=bo-backoffice
+      changed_when: true

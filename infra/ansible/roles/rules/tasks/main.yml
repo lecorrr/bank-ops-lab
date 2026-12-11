@@ -1,0 +1,48 @@
+# The rule sets live in config/rules and are published to each environment's Consul KV. The
+# B2 workers watch the key and switch to a new version without a restart; an invalid version is
+# refused there too, but it is caught here first.
+- name: Validate the rule sets with the B2 parser
+  ansible.builtin.command:
+    argv:
+      - podman
+      - run
+      - --rm
+      - --network=none
+      - --read-only
+      - --volume={{ lab_repo_root }}/config/rules:/rules:ro
+      - "{{ lab_image_registry }}/b2-side:{{ bo_version }}"
+      - check-rules
+      - /rules/prod.json
+      - /rules/test.json
+  changed_when: false
+
+- name: Read the published rule set of each environment
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ bo_environments[item].consul_api_port }}/v1/kv/{{ consul_rules_key }}"
+    headers:
+      X-Consul-Token: "{{ lookup('ansible.builtin.file', lab_secret_prefix ~ item ~ '-consul-rules-secret') }}"
+    status_code: [200, 404]
+  loop: "{{ bo_env_names }}"
+  register: rules_published
+  no_log: true
+
+# cas makes the write conditional on the version just read: 0 means "only if the key is new".
+- name: Publish the rule set where it differs
+  vars:
+    rules_current: "{{ item.json[0] if item.status == 200 else {} }}"
+    rules_file: "{{ lab_repo_root }}/config/rules/{{ item.item }}.json"
+  ansible.builtin.uri:
+    url: >-
+      http://127.0.0.1:{{ bo_environments[item.item].consul_api_port }}/v1/kv/{{ consul_rules_key }}?cas={{ rules_current.ModifyIndex | default(0) }}
+    method: PUT
+    src: "{{ rules_file }}"
+    headers:
+      X-Consul-Token: "{{ lookup('ansible.builtin.file', lab_secret_prefix ~ item.item ~ '-consul-rules-secret') }}"
+      Content-Type: application/json
+    return_content: true
+  when: (rules_current.Value | default('') | b64decode | trim) != (lookup('ansible.builtin.file', rules_file) | trim)
+  loop: "{{ rules_published.results }}"
+  register: rules_written
+  failed_when: rules_written.status != 200 or (rules_written.content | trim) != 'true'
+  changed_when: true
+  no_log: true

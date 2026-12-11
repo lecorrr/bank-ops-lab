@@ -1,0 +1,34 @@
+# Managed by Ansible (bank-ops-lab). Traefik builds its routes from the Consul catalog: a
+# service shows up when it registers with traefik.* tags and passes its health check.
+entryPoints:
+  web:
+    address: "127.0.0.1:8000"
+    forwardedHeaders:
+      trustedIPs: ["127.0.0.1/32"]
+  traefik:
+    address: ":9000"
+
+# The dashboard is read-only and published on the desktop's loopback only.
+api:
+  dashboard: true
+  insecure: true
+
+ping:
+  entryPoint: traefik
+
+providers:
+  consulCatalog:
+    exposedByDefault: false
+    watch: true
+    strictChecks: ["passing"]
+    constraints: "Tag(`bankops.env={{ bo_env }}`)"
+    endpoint:
+      address: "127.0.0.1:8500"
+      token: "{{ lookup('ansible.builtin.file', lab_secret_prefix ~ bo_env ~ '-consul-traefik-secret') }}"
+
+log:
+  format: json
+  level: INFO
+
+accessLog:
+  format: json

@@ -1,0 +1,4 @@
+- name: Reload httpd
+  ansible.builtin.systemd_service:
+    name: httpd
+    state: reloaded

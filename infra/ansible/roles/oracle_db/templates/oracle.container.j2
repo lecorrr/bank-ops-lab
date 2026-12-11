@@ -1,0 +1,32 @@
+# Managed by Ansible (bank-ops-lab). Oracle Database Free with one pluggable database per
+# environment; both environment networks reach it under the name "oracle".
+[Unit]
+Description=bank-ops-lab Oracle Database Free ({{ oracle_db_pdbs | join(', ') }})
+
+[Container]
+ContainerName=oracle
+HostName=oracle
+Image={{ oracle_image }}
+{% for env in bo_environments.values() %}
+Network={{ env.network }}
+{% endfor %}
+PublishPort=127.0.0.1:1521:1521
+Volume=bankops-oracle-data:/opt/oracle/oradata
+Environment=ORACLE_DATABASE={{ oracle_db_pdbs | join(',') }}
+Environment=ORACLE_PASSWORD_FILE=/run/secrets/oracle-sys
+Secret=bankops-oracle-sys,target=oracle-sys
+HealthCmd=/opt/oracle/healthcheck.sh
+HealthInterval=30s
+HealthTimeout=20s
+HealthRetries=5
+HealthStartPeriod=15m
+Notify=healthy
+PodmanArgs=--memory=3g
+
+[Service]
+# The first start creates the databases and takes several minutes.
+TimeoutStartSec=1200
+Restart=on-failure
+
+[Install]
+WantedBy=default.target

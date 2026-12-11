@@ -1,0 +1,11 @@
+b2_services_images: [b2-side, cbs-sim]
+
+# Relay and worker of each environment run from the same image.
+b2_services_units: >-
+  {%- set units = [] -%}
+  {%- for env in bo_env_names -%}
+  {%-   for role in ['relay', 'worker'] -%}
+  {%-     set _ = units.append({'env': env, 'role': role}) -%}
+  {%-   endfor -%}
+  {%- endfor -%}
+  {{ units }}

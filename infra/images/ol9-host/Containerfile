@@ -1,0 +1,24 @@
+# A stand-in for the bank's Oracle Linux 9 servers: systemd as PID 1, sshd, Python for
+# Ansible, and a sudo-capable "ansible" user that logs in with the lab key only.
+FROM docker.io/library/oraclelinux:9
+
+# Host keys are generated at first boot, so every host gets its own. Units that need real
+# hardware or a console fail in a container and are masked.
+RUN dnf -y install --setopt=install_weak_deps=False \
+        systemd openssh-server openssh-clients sudo python3 procps-ng iproute hostname \
+        tar gzip unzip findutils which less vim-minimal tzdata \
+ && dnf clean all \
+ && rm -f /etc/ssh/ssh_host_*_key /etc/ssh/ssh_host_*_key.pub \
+ && systemctl mask systemd-remount-fs.service dev-hugepages.mount sys-fs-fuse-connections.mount \
+        systemd-logind.service getty.target console-getty.service systemd-udev-trigger.service \
+        systemd-udevd.service systemd-random-seed.service systemd-machine-id-commit.service \
+ && systemctl enable sshd.service \
+ && useradd --create-home --shell /bin/bash ansible \
+ && printf 'ansible ALL=(ALL) NOPASSWD: ALL\n' > /etc/sudoers.d/ansible \
+ && chmod 0440 /etc/sudoers.d/ansible \
+ && mkdir -p /etc/ssh/authorized_keys \
+ && printf 'AuthorizedKeysFile /etc/ssh/authorized_keys/%%u\nPasswordAuthentication no\nKbdInteractiveAuthentication no\nPermitRootLogin no\n' \
+        > /etc/ssh/sshd_config.d/10-lab.conf
+
+STOPSIGNAL SIGRTMIN+3
+CMD ["/sbin/init"]

@@ -1,0 +1,101 @@
+- name: Create the tomcat user
+  ansible.builtin.user:
+    name: tomcat
+    system: true
+    shell: /sbin/nologin
+    home: "{{ tomcat_base }}"
+    create_home: false
+
+- name: Unpack Tomcat
+  ansible.builtin.unarchive:
+    src: "{{ lab_downloads_dir }}/tomcat-{{ tomcat_version }}.tar.gz"
+    dest: /opt
+    creates: "{{ tomcat_install_dir }}/bin/catalina.sh"
+
+- name: Point the tomcat symlink at this version
+  ansible.builtin.file:
+    src: "{{ tomcat_install_dir }}"
+    dest: "{{ tomcat_home }}"
+    state: link
+  notify: Restart tomcat
+
+- name: Create the instance directories Tomcat only reads
+  ansible.builtin.file:
+    path: "{{ tomcat_base }}/{{ item }}"
+    state: directory
+    owner: root
+    group: tomcat
+    mode: "0750"
+  loop: [conf, conf/Catalina, conf/Catalina/localhost, lib]
+
+- name: Create the instance directories Tomcat writes
+  ansible.builtin.file:
+    path: "{{ tomcat_base }}/{{ item }}"
+    state: directory
+    owner: tomcat
+    group: tomcat
+    mode: "0750"
+  loop: [logs, temp, work, webapps]
+
+- name: Take the stock settings from the installation
+  ansible.builtin.copy:
+    src: "{{ tomcat_home }}/conf/{{ item }}"
+    dest: "{{ tomcat_base }}/conf/{{ item }}"
+    remote_src: true
+    owner: root
+    group: tomcat
+    mode: "0640"
+  loop: [web.xml, context.xml, catalina.properties, logging.properties]
+  notify: Restart tomcat
+
+- name: Install the Oracle JDBC driver
+  ansible.builtin.copy:
+    src: "{{ lab_downloads_dir }}/ojdbc17-{{ ojdbc_version }}.jar"
+    dest: "{{ tomcat_base }}/lib/ojdbc17.jar"
+    owner: root
+    group: tomcat
+    mode: "0644"
+  notify: Restart tomcat
+
+- name: Write the server settings
+  ansible.builtin.template:
+    src: server.xml.j2
+    dest: "{{ tomcat_base }}/conf/server.xml"
+    owner: root
+    group: tomcat
+    mode: "0640"
+  diff: false
+  notify: Restart tomcat
+
+- name: Write the back office context with its connection pool
+  ansible.builtin.template:
+    src: backoffice.xml.j2
+    dest: "{{ tomcat_base }}/conf/Catalina/localhost/backoffice.xml"
+    owner: root
+    group: tomcat
+    mode: "0640"
+  diff: false
+  notify: Restart tomcat
+
+- name: Install the service unit
+  ansible.builtin.template:
+    src: tomcat.service.j2
+    dest: /etc/systemd/system/tomcat.service
+    mode: "0644"
+  notify: Restart tomcat
+
+- name: Start Tomcat
+  ansible.builtin.systemd_service:
+    name: tomcat
+    enabled: true
+    state: started
+    daemon_reload: true
+
+- name: Restart Tomcat now if its setup changed
+  ansible.builtin.meta: flush_handlers
+
+- name: Wait until the AJP connector listens
+  ansible.builtin.wait_for:
+    host: 127.0.0.1
+    port: 8009
+    timeout: 120

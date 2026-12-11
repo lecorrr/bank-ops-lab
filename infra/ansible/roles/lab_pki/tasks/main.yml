@@ -1,0 +1,69 @@
+# A lab certificate authority and one edge certificate per environment. Import ca.crt into the
+# browser, or pass it to curl with --cacert, to trust https://bo.localhost:8443.
+- name: Create the PKI directory
+  ansible.builtin.file:
+    path: "{{ lab_state_dir }}/pki"
+    state: directory
+    mode: "0700"
+
+- name: Create the CA key
+  community.crypto.openssl_privatekey:
+    path: "{{ lab_state_dir }}/pki/ca.key"
+    type: ECC
+    curve: secp256r1
+    mode: "0600"
+
+- name: Create the CA certificate request
+  community.crypto.openssl_csr_pipe:
+    privatekey_path: "{{ lab_state_dir }}/pki/ca.key"
+    common_name: bank-ops-lab CA
+    use_common_name_for_san: false
+    basic_constraints: ["CA:TRUE"]
+    basic_constraints_critical: true
+    key_usage: [keyCertSign, cRLSign]
+    key_usage_critical: true
+  register: lab_pki_ca_csr
+  changed_when: false
+
+- name: Self-sign the CA certificate
+  community.crypto.x509_certificate:
+    path: "{{ lab_state_dir }}/pki/ca.crt"
+    csr_content: "{{ lab_pki_ca_csr.csr }}"
+    privatekey_path: "{{ lab_state_dir }}/pki/ca.key"
+    provider: selfsigned
+    selfsigned_not_after: "+1825d"
+    mode: "0644"
+
+- name: Create the edge keys
+  community.crypto.openssl_privatekey:
+    path: "{{ lab_state_dir }}/pki/edge-{{ item }}.key"
+    type: ECC
+    curve: secp256r1
+    mode: "0600"
+  loop: "{{ bo_env_names }}"
+
+- name: Create the edge certificate requests
+  community.crypto.openssl_csr_pipe:
+    privatekey_path: "{{ lab_state_dir }}/pki/edge-{{ item }}.key"
+    common_name: "{{ bo_environments[item].web_host }}"
+    subject_alt_name:
+      - "DNS:{{ bo_environments[item].web_host }}"
+      - "DNS:{{ bo_environments[item].backoffice_host }}"
+    key_usage: [digitalSignature]
+    extended_key_usage: [serverAuth]
+  loop: "{{ bo_env_names }}"
+  register: lab_pki_edge_csr
+  changed_when: false
+
+- name: Issue the edge certificates
+  community.crypto.x509_certificate:
+    path: "{{ lab_state_dir }}/pki/edge-{{ item.item }}.crt"
+    csr_content: "{{ item.csr }}"
+    provider: ownca
+    ownca_path: "{{ lab_state_dir }}/pki/ca.crt"
+    ownca_privatekey_path: "{{ lab_state_dir }}/pki/ca.key"
+    ownca_not_after: "+397d"
+    mode: "0644"
+  loop: "{{ lab_pki_edge_csr.results }}"
+  loop_control:
+    label: "edge-{{ item.item }}"

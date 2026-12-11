@@ -1,0 +1,32 @@
+# Managed by Ansible (bank-ops-lab). RabbitMQ node {{ item.name }} of the {{ item.env }} cluster.
+[Unit]
+Description=bank-ops-lab RabbitMQ {{ item.name }} ({{ item.env }})
+
+[Container]
+ContainerName={{ item.name }}
+HostName={{ item.name }}
+Image={{ rabbitmq_image }}
+Network={{ bo_environments[item.env].network }}
+{% if item.first %}
+PublishPort=127.0.0.1:{{ bo_environments[item.env].rabbit_amqp_port }}:5672
+PublishPort=127.0.0.1:{{ bo_environments[item.env].rabbit_api_port }}:15672
+{% endif %}
+Volume=bankops-{{ item.name }}-data:/var/lib/rabbitmq
+Volume={{ lab_state_dir }}/rabbitmq/{{ item.env }}.conf:/etc/rabbitmq/conf.d/20-bankops.conf:ro
+# The rabbitmq user in the image is uid 999; Erlang refuses a cookie others can read.
+Secret=bankops-{{ item.env }}-rabbitmq-cookie,type=mount,target=/var/lib/rabbitmq/.erlang.cookie,uid=999,gid=999,mode=0400
+Secret=bankops-{{ item.env }}-rabbitmq-admin-conf,type=mount,target=/etc/rabbitmq/conf.d/30-admin.conf,uid=999,gid=999,mode=0400
+HealthCmd=rabbitmq-diagnostics -q check_running
+HealthInterval=15s
+HealthTimeout=10s
+HealthRetries=4
+HealthStartPeriod=2m
+Notify=healthy
+PodmanArgs=--memory=512m
+
+[Service]
+TimeoutStartSec=300
+Restart=on-failure
+
+[Install]
+WantedBy=default.target

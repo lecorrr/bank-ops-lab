@@ -1,0 +1,54 @@
+# Where the lab keeps what must not live in the repository: generated secrets, the lab CA,
+# the SSH key for the lab hosts and their pinned host keys.
+lab_repo_root: "{{ (playbook_dir ~ '/../../..') | realpath }}"
+lab_state_dir: "{{ lookup('ansible.builtin.env', 'HOME') }}/.local/share/bank-ops-lab"
+lab_secret_dir: "{{ lab_state_dir }}/secrets"
+lab_downloads_dir: "{{ lab_state_dir }}/downloads"
+lab_quadlet_dir: "{{ lookup('ansible.builtin.env', 'HOME') }}/.config/containers/systemd"
+lab_timezone: Europe/Kyiv
+lab_data: "{{ lookup('ansible.builtin.file', lab_repo_root ~ '/config/lab-data.yml') | from_yaml }}"
+
+# Release of the applications deployed by apps.yml; the artifacts come from `make build`.
+bo_version: 0.1.0
+bo_web_war: "{{ lab_repo_root }}/apps/bo-web/target/bo-web-{{ bo_version }}.war"
+# Images of the B2 services and the simulator, built from services/ on the desktop.
+lab_image_registry: localhost/bankops
+bo_backoffice_war: "{{ lab_repo_root }}/apps/bo-backoffice/target/bo-backoffice-{{ bo_version }}.war"
+
+# Everything that differs between the two environments, in one place. Hosts read their own
+# entry through bo_env; the controller loops over both.
+bo_environments:
+  prod:
+    network: bankops-prod
+    subnet: 10.77.10.0/24
+    oracle_pdb: BOPROD
+    rabbit_nodes: [rabbit1, rabbit2, rabbit3]
+    rabbit_amqp_port: 5672
+    rabbit_api_port: 15672
+    consul_servers: [consul1, consul2, consul3]
+    consul_api_port: 8500
+    cbs_admin_port: 18080
+    datacenter: bo-prod
+    edge_port: 8443
+    web_host: bo.localhost
+    backoffice_host: backoffice.localhost
+  test:
+    network: bankops-test
+    subnet: 10.77.20.0/24
+    oracle_pdb: BOTEST
+    rabbit_nodes: [rabbit-test]
+    rabbit_amqp_port: 5673
+    rabbit_api_port: 15673
+    consul_servers: [consul-test]
+    consul_api_port: 8501
+    cbs_admin_port: 18081
+    datacenter: bo-test
+    edge_port: 9443
+    web_host: bo-test.localhost
+    backoffice_host: backoffice-test.localhost
+
+bo_env_names: "{{ bo_environments.keys() | list }}"
+
+# Consul KV key that holds the B2 rule set, in each environment's own Consul cluster.
+consul_rules_key: bankops/b2/rules
+rabbitmq_vhost: bo

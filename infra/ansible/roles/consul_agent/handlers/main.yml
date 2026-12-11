@@ -1,0 +1,9 @@
+- name: Restart consul
+  ansible.builtin.systemd_service:
+    name: consul
+    state: restarted
+
+- name: Reload consul
+  ansible.builtin.systemd_service:
+    name: consul
+    state: reloaded

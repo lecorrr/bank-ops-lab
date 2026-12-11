@@ -1,0 +1,42 @@
+# Managed by Ansible (bank-ops-lab). B2 {{ item.role }} of the {{ item.env }} environment.
+{% set env = bo_environments[item.env] %}
+[Unit]
+Description=bank-ops-lab B2 {{ item.role }} ({{ item.env }})
+Wants=oracle.service {{ env.rabbit_nodes[0] }}.service {{ env.consul_servers[0] }}.service cbs-sim-{{ item.env }}.service
+After=oracle.service {{ env.rabbit_nodes[0] }}.service {{ env.consul_servers[0] }}.service cbs-sim-{{ item.env }}.service
+
+[Container]
+ContainerName=b2-{{ item.role }}-{{ item.env }}
+HostName=b2-{{ item.role }}-{{ item.env }}
+Image={{ lab_image_registry }}/b2-side:{{ bo_version }}
+Exec={{ item.role }}
+Network={{ env.network }}
+Environment=B2_ENVIRONMENT={{ item.env }}
+Environment=B2_DB_DSN=oracle:1521/{{ env.oracle_pdb }}
+Environment=B2_DB_USER=bo_b2
+Environment=B2_CONSUL_URL=http://{{ env.consul_servers[0] }}:8500
+Environment=B2_RULES_KEY={{ consul_rules_key }}
+Environment=B2_CBS_URL=http://cbs-sim-{{ item.env }}:8080
+Secret=bankops-{{ item.env }}-db-b2,type=env,target=B2_DB_PASSWORD
+Secret=bankops-{{ item.env }}-b2-amqp-urls,type=env,target=B2_AMQP_URLS
+Secret=bankops-{{ item.env }}-consul-b2-secret,type=env,target=B2_CONSUL_TOKEN
+# Liveness: a process that stops answering is killed and systemd starts it again.
+HealthCmd=b2side healthcheck
+HealthInterval=15s
+HealthTimeout=5s
+HealthRetries=3
+HealthStartPeriod=1m
+HealthOnFailure=kill
+Notify=healthy
+ReadOnly=true
+NoNewPrivileges=true
+DropCapability=ALL
+PodmanArgs=--memory=256m
+
+[Service]
+TimeoutStartSec=180
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,37 @@
+# Managed by Ansible (bank-ops-lab). Apache in front of the back office: it authenticates the
+# operators and forwards to Tomcat over AJP with the shared secret.
+ServerName {{ inventory_hostname }}
+ServerTokens Prod
+ServerSignature Off
+TraceEnable Off
+
+{% raw %}
+LogFormat "{\"time\":\"%{%Y-%m-%dT%H:%M:%S%z}t\",\"request_id\":\"%{X-Request-Id}i\",\"remote_user\":\"%u\",\"method\":\"%m\",\"path\":\"%U\",\"status\":%>s,\"bytes\":%B,\"duration_us\":%D}" bankops_json
+{% endraw %}
+
+<VirtualHost *:80>
+    ServerName {{ bo_environments[bo_env].backoffice_host }}
+    CustomLog logs/backoffice_access.json bankops_json
+
+    RedirectMatch 303 ^/$ /backoffice/
+    ProxyRequests Off
+    ProxyPass /backoffice ajp://127.0.0.1:8009/backoffice secret={{ lookup('ansible.builtin.file', lab_secret_prefix ~ bo_env ~ '-ajp-secret') }} timeout=30
+
+    <Location /backoffice>
+        AuthType Basic
+        AuthName "bank-ops-lab back office"
+        AuthBasicProvider file
+        AuthUserFile /etc/httpd/bankops/operators.htpasswd
+        Require valid-user
+    </Location>
+
+    # Later sections replace the authorisation of earlier ones: health needs no login.
+    <Location /backoffice/health/>
+        Require all granted
+    </Location>
+
+    <Location /server-status>
+        SetHandler server-status
+        Require local
+    </Location>
+</VirtualHost>

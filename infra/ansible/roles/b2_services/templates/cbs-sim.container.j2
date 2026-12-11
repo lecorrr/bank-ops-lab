@@ -1,0 +1,33 @@
+# Managed by Ansible (bank-ops-lab). Core banking simulator of the {{ item }} environment.
+[Unit]
+Description=bank-ops-lab core banking simulator ({{ item }})
+
+[Container]
+ContainerName=cbs-sim-{{ item }}
+HostName=cbs-sim-{{ item }}
+Image={{ lab_image_registry }}/cbs-sim:{{ bo_version }}
+Network={{ bo_environments[item].network }}
+# Loopback only: the admin API injects faults for the incident drills.
+PublishPort=127.0.0.1:{{ bo_environments[item].cbs_admin_port }}:8080
+Volume=bankops-cbs-{{ item }}-data:/var/lib/cbs
+Volume={{ lab_state_dir }}/cbs/{{ item }}-accounts.json:/etc/cbs/accounts.json:ro
+Environment=CBS_ENVIRONMENT={{ item }}
+Environment=CBS_DATABASE=/var/lib/cbs/ledger.db
+Environment=CBS_ACCOUNTS_FILE=/etc/cbs/accounts.json
+Secret=bankops-{{ item }}-cbs-admin,type=env,target=CBS_ADMIN_TOKEN
+HealthCmd=cbs-sim healthcheck
+HealthInterval=15s
+HealthTimeout=5s
+HealthStartPeriod=30s
+Notify=healthy
+ReadOnly=true
+NoNewPrivileges=true
+DropCapability=ALL
+PodmanArgs=--memory=192m
+
+[Service]
+TimeoutStartSec=120
+Restart=on-failure
+
+[Install]
+WantedBy=default.target

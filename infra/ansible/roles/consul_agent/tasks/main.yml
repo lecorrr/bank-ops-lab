@@ -1,0 +1,33 @@
+- name: Trust the HashiCorp package signing key
+  ansible.builtin.rpm_key:
+    key: https://rpm.releases.hashicorp.com/gpg
+    state: present
+
+- name: Add the HashiCorp package repository
+  ansible.builtin.yum_repository:
+    name: hashicorp
+    description: HashiCorp Stable - $basearch
+    baseurl: https://rpm.releases.hashicorp.com/RHEL/$releasever/$basearch/stable
+    gpgcheck: true
+    gpgkey: https://rpm.releases.hashicorp.com/gpg
+
+- name: Install Consul
+  ansible.builtin.dnf:
+    name: consul-{{ consul_version }}
+    state: present
+
+- name: Write the agent settings
+  ansible.builtin.template:
+    src: consul.hcl.j2
+    dest: /etc/consul.d/consul.hcl
+    owner: root
+    group: consul
+    mode: "0640"
+  diff: false
+  notify: Restart consul
+
+- name: Start the agent
+  ansible.builtin.systemd_service:
+    name: consul
+    enabled: true
+    state: started

@@ -1,0 +1,40 @@
+# One entry per Consul server; the first server of each environment publishes its HTTP API on
+# loopback, which is how Ansible manages ACLs and the rules key.
+consul_servers_nodes: >-
+  {%- set nodes = [] -%}
+  {%- for name, env in bo_environments.items() -%}
+  {%-   for node in env.consul_servers -%}
+  {%-     set _ = nodes.append({'env': name, 'name': node, 'first': loop.first}) -%}
+  {%-   endfor -%}
+  {%- endfor -%}
+  {{ nodes }}
+
+# ACLs deny by default. Each client gets a token whose secret and accessor ids come from the lab
+# secret files, with exactly one of these policies.
+consul_servers_policies:
+  - name: agent
+    description: Consul agents on the lab hosts
+    rules: |
+      node_prefix "" { policy = "write" }
+      service_prefix "" { policy = "read" }
+  - name: bo-web
+    description: Registers bo-web and puts it into maintenance during deploys
+    rules: |
+      service "bo-web" { policy = "write" }
+  - name: bo-backoffice
+    description: Registers the back office and puts it into maintenance during deploys
+    rules: |
+      service "bo-backoffice" { policy = "write" }
+  - name: traefik
+    description: Traefik reads the catalog to build its routes
+    rules: |
+      service_prefix "" { policy = "read" }
+      node_prefix "" { policy = "read" }
+  - name: b2
+    description: The B2 worker reads its rule set
+    rules: |
+      key "{{ consul_rules_key }}" { policy = "read" }
+  - name: rules
+    description: Ansible publishes the rule set
+    rules: |
+      key "{{ consul_rules_key }}" { policy = "write" }

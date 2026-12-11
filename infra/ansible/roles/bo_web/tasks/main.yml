@@ -1,0 +1,64 @@
+- name: Register bo-web with the local Consul agent
+  ansible.builtin.template:
+    src: bo-web.hcl.j2
+    dest: /etc/consul.d/bo-web.hcl
+    owner: root
+    group: consul
+    mode: "0640"
+  diff: false
+  notify: Reload consul for the bo-web
+
+- name: Load the registration before deploying
+  ansible.builtin.meta: flush_handlers
+
+- name: Copy the release to the node
+  ansible.builtin.copy:
+    src: "{{ bo_web_war }}"
+    dest: /opt/bankops/releases/bo-web-{{ bo_version }}.war
+    owner: root
+    group: wildfly
+    mode: "0640"
+  register: bo_web_release
+
+# One node at a time (the play runs with serial: 1): drain it, deploy, wait for readiness, and
+# put it back, so the other node serves while this one changes.
+- name: Deploy the release on this node  # noqa: no-handler (an ordered rollout, not a reaction)
+  when: bo_web_release.changed
+  environment:
+    CONSUL_HTTP_TOKEN: "{{ lookup('ansible.builtin.file', lab_secret_prefix ~ bo_env ~ '-consul-bo-web-secret') }}"
+  block:
+    - name: Take the node out of the load balancer
+      ansible.builtin.command: consul maint -enable -service=bo-web -reason="deploying {{ bo_version }}"
+      register: bo_web_maint
+      # Right after a reload the agent may not know the service yet.
+      until: bo_web_maint.rc == 0
+      retries: 5
+      delay: 2
+      changed_when: true
+
+    - name: Give Traefik time to drop the node
+      ansible.builtin.wait_for:
+        timeout: 5
+
+    - name: Deploy the WAR
+      ansible.builtin.command:
+        argv:
+          - "{{ wildfly_cli }}"
+          - --connect
+          - --command=deploy /opt/bankops/releases/bo-web-{{ bo_version }}.war --name=bo-web.war --runtime-name=bo-web.war --force
+      become: true
+      become_user: wildfly
+      changed_when: true
+
+    - name: Wait until bo-web reports ready
+      ansible.builtin.uri:
+        url: http://127.0.0.1:8080/bo-web/health/ready
+      register: bo_web_ready
+      until: bo_web_ready.status == 200
+      retries: 24
+      delay: 5
+
+  always:
+    - name: Put the node back into the load balancer
+      ansible.builtin.command: consul maint -disable -service=bo-web
+      changed_when: true

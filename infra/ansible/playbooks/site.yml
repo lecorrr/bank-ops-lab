@@ -1,0 +1,12 @@
+# The whole lab from an empty desktop, in order. Each playbook can also run on its own.
+- name: Desktop and lab hosts
+  ansible.builtin.import_playbook: lab.yml
+
+- name: Middleware
+  ansible.builtin.import_playbook: middleware.yml
+
+- name: Host software
+  ansible.builtin.import_playbook: hosts.yml
+
+- name: Applications
+  ansible.builtin.import_playbook: apps.yml

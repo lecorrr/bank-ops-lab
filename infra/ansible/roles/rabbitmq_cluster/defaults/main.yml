@@ -1,0 +1,34 @@
+rabbitmq_cluster_admin_user: bankops-admin
+
+# One entry per RabbitMQ node; the first node of each cluster publishes its ports on loopback.
+rabbitmq_cluster_nodes: >-
+  {%- set nodes = [] -%}
+  {%- for name, env in bo_environments.items() -%}
+  {%-   for node in env.rabbit_nodes -%}
+  {%-     set _ = nodes.append({'env': name, 'name': node, 'first': loop.first}) -%}
+  {%-   endfor -%}
+  {%- endfor -%}
+  {{ nodes }}
+
+# The B2 services own no topology: ops declares it here and the services only check that it
+# exists. Transient failures are retried by the consumer; after five deliveries a message goes
+# to b2.dead-letter for a person to look at.
+rabbitmq_cluster_exchanges: [bo.documents, bo.dlx]
+rabbitmq_cluster_queues: [b2.submitted, b2.accepted, b2.dead-letter]
+rabbitmq_cluster_bindings:
+  - {exchange: bo.documents, queue: b2.submitted, routing_key: document.submitted}
+  - {exchange: bo.documents, queue: b2.accepted, routing_key: document.accepted}
+  - {exchange: bo.dlx, queue: b2.dead-letter, routing_key: "#"}
+rabbitmq_cluster_b2_permissions:
+  configure: "^$"
+  write: "^bo\\.documents$"
+  read: "^b2\\.(submitted|accepted)$"
+rabbitmq_cluster_queue_policy:
+  pattern: "^b2\\.(submitted|accepted)$"
+  apply-to: quorum_queues
+  priority: 1
+  definition:
+    delivery-limit: 5
+    dead-letter-exchange: bo.dlx
+    dead-letter-strategy: at-least-once
+    overflow: reject-publish

@@ -1,0 +1,6 @@
+# Where Tomcat lives on the hosts that run the back office; shared by the tomcat and bo_backoffice roles.
+tomcat_home: /opt/tomcat
+tomcat_install_dir: /opt/apache-tomcat-{{ tomcat_version }}
+# Instance files live apart from the installation, so an upgrade only moves the symlink.
+tomcat_base: /srv/tomcat/backoffice
+tomcat_heap: 384m

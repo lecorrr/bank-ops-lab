@@ -1,0 +1,16 @@
+- name: Create the download cache
+  ansible.builtin.file:
+    path: "{{ lab_downloads_dir }}"
+    state: directory
+    mode: "0755"
+
+- name: Download the middleware once, checked against the published checksums
+  ansible.builtin.get_url:
+    url: "{{ item.url }}"
+    dest: "{{ lab_downloads_dir }}/{{ item.file }}"
+    checksum: "{{ item.checksum }}"
+    mode: "0644"
+    timeout: 120
+  loop: "{{ lab_downloads }}"
+  loop_control:
+    label: "{{ item.file }}"

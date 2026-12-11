@@ -1,0 +1,96 @@
+- name: Create the Consul config directory
+  ansible.builtin.file:
+    path: "{{ lab_state_dir }}/consul"
+    state: directory
+    mode: "0700"
+
+- name: Write the server settings of each environment
+  ansible.builtin.template:
+    src: server.hcl.j2
+    dest: "{{ lab_state_dir }}/consul/{{ item }}-server.hcl"
+    mode: "0644"
+  loop: "{{ bo_env_names }}"
+  register: consul_servers_config
+
+- name: Store the gossip key and bootstrap tokens of each environment
+  containers.podman.podman_secret:
+    name: "bankops-{{ item }}-consul-server-secrets"
+    data: "{{ lookup('ansible.builtin.template', 'secrets.hcl.j2') }}"
+    skip_existing: true
+  loop: "{{ bo_env_names }}"
+  no_log: true
+
+- name: Install the server units
+  ansible.builtin.template:
+    src: consul.container.j2
+    dest: "{{ lab_quadlet_dir }}/{{ item.name }}.container"
+    mode: "0600"
+  loop: "{{ consul_servers_nodes }}"
+  loop_control:
+    label: "{{ item.name }}"
+  register: consul_servers_units
+
+# Quadlet turns the .container files into services on every daemon-reload.
+- name: Let systemd generate the units
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+    scope: user
+
+- name: Start the servers, restarting those whose settings changed
+  vars:
+    consul_servers_changed_envs: "{{ consul_servers_config.results | selectattr('changed') | map(attribute='item') | list }}"
+    consul_servers_changed_units: "{{ consul_servers_units.results | selectattr('changed') | map(attribute='item.name') | list }}"
+  ansible.builtin.systemd_service:
+    name: "{{ item.name }}.service"
+    state: >-
+      {{ 'restarted' if (consul_servers_changed_envs + consul_servers_changed_units) | intersect([item.env, item.name]) else 'started' }}
+    scope: user
+    no_block: true
+  loop: "{{ consul_servers_nodes }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Wait for each environment to elect a leader
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ bo_environments[item].consul_api_port }}/v1/status/leader"
+    return_content: true
+  register: consul_servers_leader
+  until: consul_servers_leader.status == 200 and (consul_servers_leader.json | default('', true) | length) > 0
+  retries: 60
+  delay: 5
+  loop: "{{ bo_env_names }}"
+
+# The leader creates the initial management token shortly after the election, so the first
+# ACL call may still be refused; it is retried.
+- name: Create the ACL policies
+  community.general.consul_policy:
+    host: 127.0.0.1
+    port: "{{ bo_environments[item.0].consul_api_port }}"
+    scheme: http
+    token: "{{ lookup('ansible.builtin.file', lab_secret_prefix ~ item.0 ~ '-consul-management') }}"
+    name: "{{ item.1.name }}"
+    description: "{{ item.1.description }}"
+    rules: "{{ item.1.rules }}"
+  loop: "{{ bo_env_names | product(consul_servers_policies) | list }}"
+  loop_control:
+    label: "{{ item.0 }}/{{ item.1.name }}"
+  register: consul_servers_policy
+  until: consul_servers_policy is succeeded
+  retries: 10
+  delay: 3
+
+- name: Create one token per client with its fixed ids
+  community.general.consul_token:
+    host: 127.0.0.1
+    port: "{{ bo_environments[item.0].consul_api_port }}"
+    scheme: http
+    token: "{{ lookup('ansible.builtin.file', lab_secret_prefix ~ item.0 ~ '-consul-management') }}"
+    accessor_id: "{{ lookup('ansible.builtin.file', lab_secret_prefix ~ item.0 ~ '-consul-' ~ item.1.name ~ '-accessor') }}"
+    secret_id: "{{ lookup('ansible.builtin.file', lab_secret_prefix ~ item.0 ~ '-consul-' ~ item.1.name ~ '-secret') }}"
+    description: "{{ item.1.description }}"
+    policies:
+      - name: "{{ item.1.name }}"
+  loop: "{{ bo_env_names | product(consul_servers_policies) | list }}"
+  loop_control:
+    label: "{{ item.0 }}/{{ item.1.name }}"
+  no_log: true
