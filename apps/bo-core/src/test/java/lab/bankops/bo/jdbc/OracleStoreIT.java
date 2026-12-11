@@ -3,6 +3,7 @@ package lab.bankops.bo.jdbc;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -30,6 +31,7 @@ import lab.bankops.bo.store.DuplicateMessageException;
 import lab.bankops.bo.store.HistoryEntry;
 import lab.bankops.bo.store.ReviewConflictException;
 import lab.bankops.bo.store.ReviewOutcome;
+import lab.bankops.bo.store.StoreException;
 import lab.bankops.bo.store.SubmissionResult;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.AfterAll;
@@ -211,8 +213,11 @@ class OracleStoreIT {
     void eachApplicationUserCanDoOnlyItsOwnPart() throws Exception {
         long documentId = submit("MSG-GRANTS", "E2E-1", "9.00").documents().get(0).id();
 
-        assertThatThrownBy(() -> new JdbcReview(web).approve(documentId, "operator1"))
-                .hasRootCauseInstanceOf(SQLException.class);
+        // ojdbc chains an OracleDatabaseException under each SQLException, so the check is on the
+        // direct cause: bo_web cannot even see bo_review, and the call fails to compile.
+        StoreException refused = assertThrows(StoreException.class,
+                () -> new JdbcReview(web).approve(documentId, "operator1"));
+        assertThat(refused.getCause()).isInstanceOf(SQLException.class).hasMessageContaining("ORA-06550");
         assertThatThrownBy(() -> execute(b2, "UPDATE documents SET status = 'POSTED' WHERE id = " + documentId))
                 .isInstanceOf(SQLException.class)
                 .hasMessageContaining("ORA-01031");
