@@ -82,6 +82,7 @@
     owner: root
     group: wildfly
     mode: "0640"
+  register: wildfly_cli_script
 
 - name: Write the management user
   ansible.builtin.template:
@@ -100,14 +101,13 @@
     mode: "0644"
   notify: Restart wildfly
 
-- name: Check whether the configuration script was applied
-  ansible.builtin.command: cmp -s /etc/wildfly/bo.cli {{ wildfly_install_dir }}/standalone/configuration/bo.cli.applied
-  register: wildfly_cli_state
-  changed_when: false
-  failed_when: wildfly_cli_state.rc > 1
+- name: Find the script that was applied last
+  ansible.builtin.stat:
+    path: "{{ wildfly_install_dir }}/standalone/configuration/bo.cli.applied"
+  register: wildfly_cli_applied
 
 - name: Apply the configuration script to the pristine configuration
-  when: wildfly_cli_state.rc != 0
+  when: not wildfly_cli_applied.stat.exists or wildfly_cli_applied.stat.checksum != wildfly_cli_script.checksum
   block:
     - name: Stop WildFly
       ansible.builtin.systemd_service:
