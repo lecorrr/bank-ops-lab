@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<jboss-web>
+    <context-root>/bo-web</context-root>
+    <resource-ref>
+        <res-ref-name>jdbc/bo</res-ref-name>
+        <jndi-name>java:jboss/datasources/BoDS</jndi-name>
+    </resource-ref>
+</jboss-web>

@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>lab.bankops</groupId>
+        <artifactId>bo-parent</artifactId>
+        <version>0.1.0</version>
+    </parent>
+
+    <artifactId>bo-web</artifactId>
+    <packaging>war</packaging>
+    <name>Business Online web API</name>
+    <description>Corporate client API for pain.001 uploads and document status, deployed on WildFly</description>
+
+    <dependencies>
+        <dependency>
+            <groupId>lab.bankops</groupId>
+            <artifactId>bo-core</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>jakarta.servlet</groupId>
+            <artifactId>jakarta.servlet-api</artifactId>
+            <scope>provided</scope>
+        </dependency>
+    </dependencies>
+</project>

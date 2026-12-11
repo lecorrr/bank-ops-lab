@@ -1,0 +1,339 @@
+package lab.bankops.bo.jdbc;
+
+import static java.nio.charset.StandardCharsets.UTF_8;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.sql.CallableStatement;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import javax.sql.DataSource;
+import lab.bankops.bo.domain.Amount;
+import lab.bankops.bo.domain.DocumentStatus;
+import lab.bankops.bo.domain.Iban;
+import lab.bankops.bo.domain.PaymentBatch;
+import lab.bankops.bo.domain.PaymentOrder;
+import lab.bankops.bo.domain.TaxId;
+import lab.bankops.bo.store.AccountNotAllowedException;
+import lab.bankops.bo.store.DocumentView;
+import lab.bankops.bo.store.DuplicateMessageException;
+import lab.bankops.bo.store.HistoryEntry;
+import lab.bankops.bo.store.ReviewConflictException;
+import lab.bankops.bo.store.ReviewOutcome;
+import lab.bankops.bo.store.SubmissionResult;
+import org.flywaydb.core.Flyway;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.testcontainers.containers.Container;
+import org.testcontainers.containers.GenericContainer;
+import org.testcontainers.containers.wait.strategy.Wait;
+import org.testcontainers.images.builder.Transferable;
+import org.testcontainers.utility.DockerImageName;
+
+/**
+ * Runs the real admin script and migrations against Oracle Database Free, then drives the store
+ * and the workflow packages as each application user, so grants are tested along with behaviour.
+ */
+class OracleStoreIT {
+
+    private static final String IMAGE = System.getProperty("oracle.test.image", "gvenzl/oracle-free:23.26.4-slim-faststart");
+    private static final Path DB_DIR = Path.of(System.getProperty("db.dir", "../../db"));
+    private static final String PDB = "FREEPDB1";
+    private static final String SYSTEM_PASSWORD = "ItSystem1";
+    private static final String OWNER_PASSWORD = "ItOwner1";
+    private static final String WEB_PASSWORD = "ItWeb1";
+    private static final String BACKOFFICE_PASSWORD = "ItBackoffice1";
+    private static final String B2_PASSWORD = "ItB2";
+
+    private static final String OWN_ACCOUNT = "UA593999990000000002600100001";
+    private static final String OTHER_CLIENTS_ACCOUNT = "UA543999990000000002600200001";
+    private static final String PAYEE = "UA963888880000000002600900001";
+
+    private static GenericContainer<?> oracle;
+    private static DataSource web;
+    private static DataSource backoffice;
+    private static DataSource b2;
+    private static long clientId;
+
+    @BeforeAll
+    static void startDatabase() throws Exception {
+        oracle = new GenericContainer<>(DockerImageName.parse(IMAGE))
+                .withEnv("ORACLE_PASSWORD", SYSTEM_PASSWORD)
+                .withExposedPorts(1521)
+                .waitingFor(Wait.forLogMessage(".*DATABASE IS READY TO USE!.*\\s", 1)
+                        .withStartupTimeout(Duration.ofMinutes(5)));
+        oracle.start();
+
+        runAdminScript();
+        Flyway.configure()
+                .dataSource(jdbcUrl(), "bo_owner", OWNER_PASSWORD)
+                .locations("filesystem:" + DB_DIR.resolve("migrations").toAbsolutePath())
+                .load()
+                .migrate();
+
+        DataSource owner = new SchemaDataSource(jdbcUrl(), "bo_owner", OWNER_PASSWORD);
+        clientId = seedClient(owner, "40000001", OWN_ACCOUNT, "it-token-1");
+        seedClient(owner, "40000002", OTHER_CLIENTS_ACCOUNT, "it-token-2");
+
+        web = new SchemaDataSource(jdbcUrl(), "bo_web", WEB_PASSWORD);
+        backoffice = new SchemaDataSource(jdbcUrl(), "bo_backoffice", BACKOFFICE_PASSWORD);
+        b2 = new SchemaDataSource(jdbcUrl(), "bo_b2", B2_PASSWORD);
+    }
+
+    @AfterAll
+    static void stopDatabase() {
+        if (oracle != null) {
+            oracle.stop();
+        }
+    }
+
+    @Test
+    void aTokenFindsItsClient() throws Exception {
+        assertThat(new JdbcClients(web).findByToken(sha256("it-token-1"))).hasValueSatisfying(client -> {
+            assertThat(client.id()).isEqualTo(clientId);
+            assertThat(client.code()).isEqualTo("40000001");
+        });
+        assertThat(new JdbcClients(web).findByToken(sha256("unknown"))).isEmpty();
+    }
+
+    @Test
+    void anUploadStoresDocumentsHistoryAndOutboxEvents() throws Exception {
+        SubmissionResult result = submit("MSG-STORE", "E2E-1", "100.00");
+
+        assertThat(result.replayed()).isFalse();
+        long documentId = result.documents().get(0).id();
+        DocumentView stored = new JdbcDocuments(web).findForClient(clientId, documentId).orElseThrow();
+        assertThat(stored.status()).isEqualTo(DocumentStatus.SUBMITTED);
+        assertThat(stored.amountMinor()).isEqualTo(10_000);
+        assertThat(stored.payeeName()).isEqualTo("ТОВ «Постачальник»");
+        assertThat(pendingEvents(documentId)).containsExactly("document.submitted");
+        assertThat(new JdbcDocuments(web).findForClient(clientId + 1, documentId)).isEmpty();
+    }
+
+    @Test
+    void aRetriedUploadReturnsTheFirstResultAndAReusedMsgIdIsRefused() throws Exception {
+        SubmissionResult first = submit("MSG-RETRY", "E2E-1", "10.00");
+        SubmissionResult retry = submit("MSG-RETRY", "E2E-1", "10.00");
+
+        assertThat(retry.replayed()).isTrue();
+        assertThat(retry.documents()).isEqualTo(first.documents());
+        assertThatThrownBy(() -> submit("MSG-RETRY", "E2E-1", "11.00")).isInstanceOf(DuplicateMessageException.class);
+    }
+
+    @Test
+    void anotherClientsAccountCannotBeThePayer() {
+        PaymentBatch batch = batch("MSG-FOREIGN", OTHER_CLIENTS_ACCOUNT, "E2E-1", "1.00");
+
+        assertThatThrownBy(() -> new JdbcSubmissions(web).submit(clientId, batch, new byte[32]))
+                .isInstanceOf(AccountNotAllowedException.class)
+                .hasMessageContaining("UA**0001");
+    }
+
+    @Test
+    void theOwnershipKeyStopsAForeignPayerEvenWithoutTheApplicationCheck() {
+        assertThatThrownBy(() -> {
+            try (Connection connection = web.getConnection();
+                    PreparedStatement statement = connection.prepareStatement("""
+                            INSERT INTO documents (submission_id, client_id, end_to_end_id, payer_iban, payee_iban,
+                                                   payee_name, payee_tax_id, amount_minor, currency, purpose)
+                            SELECT id, client_id, 'E2E-X', ?, ?, 'X', '12345678', 100, 'UAH', 'X'
+                              FROM submissions WHERE client_id = ? AND ROWNUM = 1""")) {
+                submit("MSG-FK", "E2E-1", "1.00");
+                statement.setString(1, OTHER_CLIENTS_ACCOUNT);
+                statement.setString(2, PAYEE);
+                statement.setLong(3, clientId);
+                statement.executeUpdate();
+            }
+        }).isInstanceOf(SQLException.class).hasMessageContaining("DOCUMENTS_PAYER_OWNED_BY_CLIENT");
+    }
+
+    @Test
+    void anAutomaticAcceptanceQueuesTheDocumentForCoreBankingOnce() throws Exception {
+        long documentId = submit("MSG-ACCEPT", "E2E-1", "5.00").documents().get(0).id();
+
+        decide(documentId, "ACCEPTED", "routine-payments");
+        decide(documentId, "MANUAL", "large-amount");
+
+        DocumentView document = new JdbcDocuments(web).find(documentId).orElseThrow();
+        assertThat(document.status()).isEqualTo(DocumentStatus.ACCEPTED);
+        assertThat(document.decidedBy()).isEqualTo("rule:routine-payments");
+        assertThat(allEvents(documentId)).containsExactly("document.submitted", "document.accepted");
+    }
+
+    @Test
+    void anOperatorApprovesOnceAndCannotRejectAfterwards() throws Exception {
+        long documentId = submit("MSG-REVIEW", "E2E-1", "500000.00").documents().get(0).id();
+        decide(documentId, "MANUAL", "large-amount");
+        JdbcReview review = new JdbcReview(backoffice);
+
+        assertThat(new JdbcDocuments(backoffice).awaitingReview(100)).extracting(DocumentView::id).contains(documentId);
+        assertThat(review.approve(documentId, "operator1")).isEqualTo(ReviewOutcome.CHANGED);
+        assertThat(review.approve(documentId, "operator1")).isEqualTo(ReviewOutcome.ALREADY_DONE);
+        assertThatThrownBy(() -> review.reject(documentId, "operator2", "too late"))
+                .isInstanceOf(ReviewConflictException.class)
+                .hasMessage("BO-0002 document " + documentId + " is ACCEPTED, not MANUAL");
+
+        List<HistoryEntry> history = new JdbcDocuments(backoffice).history(documentId);
+        assertThat(history).extracting(HistoryEntry::to)
+                .containsExactly(DocumentStatus.SUBMITTED, DocumentStatus.MANUAL, DocumentStatus.ACCEPTED);
+        assertThat(history.get(2).actor()).isEqualTo("operator:operator1");
+    }
+
+    @Test
+    void theCoreBankingAnswerIsRecordedOnce() throws Exception {
+        long posted = submit("MSG-POST", "E2E-1", "7.00").documents().get(0).id();
+        long failed = submit("MSG-FAIL", "E2E-1", "8.00").documents().get(0).id();
+        decide(posted, "ACCEPTED", "routine-payments");
+        decide(failed, "ACCEPTED", "routine-payments");
+
+        recordPosting(posted, "POSTED", "CBS-1", null);
+        recordPosting(posted, "POSTED", "CBS-1", null);
+        recordPosting(failed, "FAILED", null, "AM04 insufficient funds");
+
+        assertThat(new JdbcDocuments(web).find(posted).orElseThrow().cbsReference()).isEqualTo("CBS-1");
+        DocumentView refused = new JdbcDocuments(web).find(failed).orElseThrow();
+        assertThat(refused.status()).isEqualTo(DocumentStatus.FAILED);
+        assertThat(refused.statusReason()).isEqualTo("AM04 insufficient funds");
+    }
+
+    @Test
+    void eachApplicationUserCanDoOnlyItsOwnPart() throws Exception {
+        long documentId = submit("MSG-GRANTS", "E2E-1", "9.00").documents().get(0).id();
+
+        assertThatThrownBy(() -> new JdbcReview(web).approve(documentId, "operator1"))
+                .hasRootCauseInstanceOf(SQLException.class);
+        assertThatThrownBy(() -> execute(b2, "UPDATE documents SET status = 'POSTED' WHERE id = " + documentId))
+                .isInstanceOf(SQLException.class)
+                .hasMessageContaining("ORA-01031");
+        assertThatThrownBy(() -> execute(backoffice, "DELETE FROM document_history WHERE document_id = " + documentId))
+                .isInstanceOf(SQLException.class);
+    }
+
+    private static SubmissionResult submit(String msgId, String endToEndId, String amount) throws Exception {
+        PaymentBatch batch = batch(msgId, OWN_ACCOUNT, endToEndId, amount);
+        return new JdbcSubmissions(web).submit(clientId, batch, sha256(msgId + endToEndId + amount));
+    }
+
+    private static PaymentBatch batch(String msgId, String payer, String endToEndId, String amount) {
+        PaymentOrder order = new PaymentOrder(endToEndId, new Iban(payer), new Iban(PAYEE), "ТОВ «Постачальник»",
+                new TaxId("12345678"), Amount.parse(amount), "Оплата за зерно");
+        return new PaymentBatch(msgId, List.of(order));
+    }
+
+    private static void decide(long documentId, String status, String ruleId) throws SQLException {
+        try (Connection connection = b2.getConnection();
+                CallableStatement call = connection.prepareCall("{call bo_processing.decide(?, ?, ?, ?)}")) {
+            call.setLong(1, documentId);
+            call.setString(2, status);
+            call.setString(3, ruleId);
+            call.setString(4, "decided by " + ruleId);
+            call.execute();
+        }
+    }
+
+    private static void recordPosting(long documentId, String status, String reference, String reason)
+            throws SQLException {
+        try (Connection connection = b2.getConnection();
+                CallableStatement call = connection.prepareCall("{call bo_processing.record_posting(?, ?, ?, ?)}")) {
+            call.setLong(1, documentId);
+            call.setString(2, status);
+            call.setString(3, reference);
+            call.setString(4, reason);
+            call.execute();
+        }
+    }
+
+    private static List<String> pendingEvents(long documentId) throws SQLException {
+        return events("SELECT event_type FROM document_events WHERE document_id = ? AND published_at IS NULL ORDER BY id",
+                documentId);
+    }
+
+    private static List<String> allEvents(long documentId) throws SQLException {
+        return events("SELECT event_type FROM document_events WHERE document_id = ? ORDER BY id", documentId);
+    }
+
+    private static List<String> events(String sql, long documentId) throws SQLException {
+        try (Connection connection = b2.getConnection(); PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setLong(1, documentId);
+            try (ResultSet rows = statement.executeQuery()) {
+                List<String> types = new ArrayList<>();
+                while (rows.next()) {
+                    types.add(rows.getString(1));
+                }
+                return types;
+            }
+        }
+    }
+
+    private static void execute(DataSource dataSource, String sql) throws SQLException {
+        try (Connection connection = dataSource.getConnection(); Statement statement = connection.createStatement()) {
+            statement.execute(sql);
+        }
+    }
+
+    private static long seedClient(DataSource owner, String code, String iban, String token) throws Exception {
+        try (Connection connection = owner.getConnection()) {
+            long id;
+            try (PreparedStatement statement = connection.prepareStatement(
+                    "INSERT INTO clients (code, name) VALUES (?, ?)", new String[] {"ID"})) {
+                statement.setString(1, code);
+                statement.setString(2, "ТОВ «Клієнт " + code + "»");
+                statement.executeUpdate();
+                try (ResultSet keys = statement.getGeneratedKeys()) {
+                    keys.next();
+                    id = keys.getLong(1);
+                }
+            }
+            try (PreparedStatement statement = connection.prepareStatement(
+                    "INSERT INTO accounts (iban, client_id) VALUES (?, ?)")) {
+                statement.setString(1, iban);
+                statement.setLong(2, id);
+                statement.executeUpdate();
+            }
+            try (PreparedStatement statement = connection.prepareStatement(
+                    "INSERT INTO client_tokens (client_id, label, token_sha256) VALUES (?, 'it', ?)")) {
+                statement.setLong(1, id);
+                statement.setBytes(2, sha256(token));
+                statement.executeUpdate();
+            }
+            return id;
+        }
+    }
+
+    private static void runAdminScript() throws Exception {
+        String script = """
+                DEFINE owner_password = '%s'
+                DEFINE web_password = '%s'
+                DEFINE backoffice_password = '%s'
+                DEFINE b2_password = '%s'
+                """.formatted(OWNER_PASSWORD, WEB_PASSWORD, BACKOFFICE_PASSWORD, B2_PASSWORD)
+                + Files.readString(DB_DIR.resolve("admin/app_users.sql"), UTF_8);
+        oracle.copyFileToContainer(Transferable.of(script.getBytes(UTF_8)), "/tmp/app_users.sql");
+        for (int run = 1; run <= 2; run++) {
+            Container.ExecResult result = oracle.execInContainer(
+                    "sqlplus", "-s", "-l", "system/" + SYSTEM_PASSWORD + "@//localhost:1521/" + PDB, "@/tmp/app_users.sql");
+            assertThat(result.getExitCode())
+                    .as("app_users.sql run %d: %s %s", run, result.getStdout(), result.getStderr())
+                    .isZero();
+        }
+    }
+
+    private static String jdbcUrl() {
+        return "jdbc:oracle:thin:@//" + oracle.getHost() + ":" + oracle.getMappedPort(1521) + "/" + PDB;
+    }
+
+    private static byte[] sha256(String text) throws NoSuchAlgorithmException {
+        return MessageDigest.getInstance("SHA-256").digest(text.getBytes(UTF_8));
+    }
+}

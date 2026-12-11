@@ -1,0 +1,28 @@
+# Build output
+target/
+*.war
+*.class
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+dist/
+
+# Ansible
+infra/ansible/collections/
+*.retry
+
+# Local state and secrets never live in the repository (see docs/setup.md)
+.env
+*.pem
+*.key
+.lab-state/
+
+# Editors
+.idea/
+.vscode/
+*.iml
