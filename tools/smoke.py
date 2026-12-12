@@ -18,6 +18,7 @@ import argparse
 import json
 import os
 import re
+import ssl
 import sys
 import time
 from dataclasses import dataclass
@@ -177,8 +178,16 @@ def approve(backoffice: httpx.Client, document_id: int) -> None:
     expect(response, 303, "approve in back office")
 
 
+def lab_ca() -> ssl.SSLContext:
+    path = STATE / "pki/ca.crt"
+    try:
+        return ssl.create_default_context(cafile=str(path))
+    except FileNotFoundError as e:
+        raise SmokeError(f"{path} is missing; run the lab playbook first") from e
+
+
 def run(env: Environment, timeout_s: float) -> list[str]:
-    ca = str(STATE / "pki/ca.crt")
+    ca = lab_ca()
     token = read_secret(f"{env.name}-client-{env.client_code}")
     operator = ("operator1", read_secret(f"{env.name}-operator1"))
     deadline = time.monotonic() + timeout_s
