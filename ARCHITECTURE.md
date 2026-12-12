@@ -92,7 +92,8 @@ no application can write a status the workflow does not allow.
 - **Rules are configuration, not code.** The rule sets are JSON in `config/rules`, validated by
   the worker's own parser before Ansible publishes them to Consul KV with check-and-set. The
   workers watch the key and switch without a restart; an invalid version is refused and the last
-  good one stays.
+  good one stays. A worker does not start without a rule set, so a deploy publishes the rules
+  before it starts the workers.
 - **WildFly is configured from a full CLI script.** Ansible restores the pristine
   `standalone.xml` and applies the script offline whenever it changes, so the script is the whole
   configuration and never a diff.

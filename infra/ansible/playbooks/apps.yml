@@ -1,4 +1,4 @@
-- name: Start the B2 services and the simulator, publish the rules
+- name: Publish the rules, then start the B2 services and the simulators
   hosts: controller
   gather_facts: false
   pre_tasks:
@@ -26,7 +26,6 @@
         quiet: true
   roles:
     - b2_services
-    - rules
 
 - name: Roll bo-web out one node at a time
   hosts: wildfly

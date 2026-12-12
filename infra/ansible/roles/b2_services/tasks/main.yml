@@ -16,6 +16,12 @@
   register: b2_services_build
   changed_when: "'rebuilt' in b2_services_build.stdout"
 
+# A worker exits at startup when Consul holds no rule set, so the rules are validated and
+# published before any unit starts. The rules role checks them with the b2-side image built above.
+- name: Publish the rule sets
+  ansible.builtin.import_role:
+    name: rules
+
 - name: Create the simulator data directory
   ansible.builtin.file:
     path: "{{ lab_state_dir }}/cbs"

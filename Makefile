@@ -36,7 +36,7 @@ middleware: ## Stage 2: Oracle, RabbitMQ and Consul as Quadlet units
 hosts: ## Stage 3: WildFly, Tomcat, Apache, Nginx, Traefik and Consul agents on the hosts
 	$(PLAYBOOK) playbooks/hosts.yml
 
-apps: build ## Stage 4: B2 services, rules, bo-web (rolling) and the back office
+apps: build ## Stage 4: rules, B2 services, bo-web (rolling) and the back office
 	$(PLAYBOOK) playbooks/apps.yml
 
 smoke: ## A payment end to end through the edge: make smoke ENV=prod|test
