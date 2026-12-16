@@ -52,7 +52,7 @@ dead-letters them to `b2.dead-letter`.
 ```
  every host: Zabbix agent 2 --TLS, PSK, port 10051--> mon01: Zabbix server --> PostgreSQL 16
                                                          |  frontend (Nginx, PHP-FPM) on :80
-                                                         +--> Java gateway --JMX--> Tomcat (bo01, test01)
+                                                         +--> Java gateway --JMX--> Tomcat, WildFly
                                                          +--SMTP--> Mailpit (desktop)
                                                          +--HTTPS--> Telegram Bot API
 ```
@@ -69,10 +69,13 @@ the lab's values for their macros. Zabbix's templates stay untouched and upgrade
 links the lab templates after registration, because autoregistration knows a host's environment
 and the inventory knows its roles.
 
-Tomcat is read over JMX: the Zabbix Java gateway on mon01 connects to port 9010 as a read-only
-user. Ansible gives each back office host its JMX interface and the password as a secret host
-macro before it changes the lab templates, since Zabbix refuses JMX items on a host without a
-JMX interface.
+The Java servers are read over JMX by the Zabbix Java gateway on mon01. Tomcat answers on port
+9010 to a read-only user; Ansible gives each back office host its JMX interface and the password
+as a secret host macro before it changes the lab templates, since Zabbix refuses JMX items on a
+host without a JMX interface. WildFly answers on its management port, over its own remoting
+protocol, which the gateway speaks through WildFly's client jar. Each WildFly server is a Zabbix
+host of its own (`app01 WildFly`), because a Zabbix host has one JMX endpoint and test01 already
+uses its own for Tomcat.
 
 The playbook starts the agents one host at a time, each once the host before it has
 registered. On a new database, six agents registering in the same second made two Zabbix
@@ -110,7 +113,7 @@ published on the desktop's loopback only.
 | Zabbix agent 2 (every host) | the Zabbix server on mon01, TLS with the pre-shared key; the local Nginx and Apache status pages |
 | Zabbix server | its PostgreSQL on mon01, Mailpit over SMTP, the Telegram Bot API |
 | Zabbix frontend | its PostgreSQL on mon01 |
-| Zabbix Java gateway (mon01) | Tomcat's JMX port 9010 on bo01 and test01, as the read-only `zabbix` user |
+| Zabbix Java gateway (mon01) | Tomcat's JMX port 9010 on bo01 and test01, as the read-only `zabbix` user; WildFly's management port 9990 on app01, app02 and test01, as `zabbix` in WildFly's Monitor role |
 | Ansible | everything, through SSH, the management APIs and `podman exec` |
 
 The database grants mirror this: `bo_web` reads clients and accounts and inserts submissions,
@@ -134,7 +137,10 @@ no application can write a status the workflow does not allow.
   before it starts the workers.
 - **WildFly is configured from a full CLI script.** Ansible restores the pristine
   `standalone.xml` and applies the script offline whenever it changes, so the script is the whole
-  configuration and never a diff.
+  configuration and never a diff. The script also removes the stock H2 datasource and switches
+  on role-based access control: admin and the CLI on the host keep every right, the Zabbix user
+  gets the read-only Monitor role. A changed script drops the deployment with the old
+  configuration, so `make apps` follows `make hosts`.
 - **Deploys drain first.** bo-web rolls one node at a time: Consul maintenance mode, deploy,
   readiness, back into the pool. The back office has one node, so its deploy is a short planned
   outage.
@@ -167,7 +173,7 @@ payments, and the services between them.
 | A forged rule set | Only the rules token may write the key; the worker validates every version |
 | Secrets leak through the repository or logs | Generated per machine, never committed; `no_log` on every task that handles them |
 | A rogue agent registers a host or sends false data | Agents need the pre-shared key; autoregistration accepts PSK connections only |
-| Monitoring opens a way into the hosts | Agents listen on no port, and agent 2 refuses `system.run` by default; the JMX user is read-only |
+| Monitoring opens a way into the hosts | Agents listen on no port, and agent 2 refuses `system.run` by default; the JMX user is read-only in Tomcat and in WildFly's Monitor role |
 | Monitoring credentials leak from Zabbix | Passwords are secret macros, which the API and the frontend never show |
 
 **Known gaps, accepted for a lab:** hops inside the Podman networks are plain HTTP, AMQP and
@@ -189,6 +195,7 @@ edge01 768 (dnf needs it, the edge itself much less), app01 and app02 1024 each,
 test01 3072 (both application servers); B2 relays and workers 4 x 256; cbs-sim 2 x 192; mon01
 2048 (PostgreSQL, the Zabbix server and its Java gateway, PHP-FPM and Nginx); Mailpit 128. About
 16.5 GB of limits.
-Before monitoring the lab used 8 to 9 GB; mon01's share is still to be measured. That leaves
+Before monitoring the lab used 8 to 9 GB; with Zabbix running, mon01 uses about 470 MB and Mailpit
+15 MB. That leaves
 room for the single-node OKD of 0.3 (about 14 GB) on a 32 GB desktop if the test environment is
 stopped.

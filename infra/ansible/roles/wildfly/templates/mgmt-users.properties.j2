@@ -1,2 +1,3 @@
 #$REALM_NAME=ManagementRealm$ Managed by Ansible (bank-ops-lab).
 {{ wildfly_admin_user }}={{ (wildfly_admin_user ~ ':ManagementRealm:' ~ lookup('ansible.builtin.file', lab_secret_prefix ~ bo_env ~ '-wildfly-admin')) | hash('md5') }}
+{{ zabbix_jmx_user }}={{ (zabbix_jmx_user ~ ':ManagementRealm:' ~ lookup('ansible.builtin.file', lab_secret_prefix ~ 'zabbix-jmx')) | hash('md5') }}

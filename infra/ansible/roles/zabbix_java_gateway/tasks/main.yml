@@ -7,6 +7,27 @@
       - zabbix-java-gateway-{{ zabbix_version }}
     state: present
 
+# WildFly speaks JMX over its own remoting protocol, which the gateway learns from WildFly's
+# client jar. It comes from the WildFly download on the desktop, so it always matches the servers.
+- name: Take WildFly's JMX client out of the download on the desktop
+  delegate_to: localhost
+  become: false
+  ansible.builtin.unarchive:
+    src: "{{ lab_downloads_dir }}/wildfly-dist-{{ wildfly_version }}.zip"
+    dest: "{{ lab_downloads_dir }}"
+    remote_src: true
+    include: ["wildfly-{{ wildfly_version }}/bin/client/jboss-client.jar"]
+    creates: "{{ lab_downloads_dir }}/wildfly-{{ wildfly_version }}/bin/client/jboss-client.jar"
+
+- name: Give the Java gateway WildFly's JMX client
+  ansible.builtin.copy:
+    src: "{{ lab_downloads_dir }}/wildfly-{{ wildfly_version }}/bin/client/jboss-client.jar"
+    dest: /usr/share/zabbix-java-gateway/lib/jboss-client.jar
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart zabbix-java-gateway
+
 - name: Configure the Java gateway
   ansible.builtin.lineinfile:
     path: /etc/zabbix/zabbix_java_gateway.conf

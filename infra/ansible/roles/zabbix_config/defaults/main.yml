@@ -40,6 +40,41 @@ zabbix_config_role_templates:
     secret_macros:
       - {macro: "{$TOMCAT.PASSWORD}", secret: zabbix-jmx}
 
+# Java servers that are Zabbix hosts of their own, named after their machine ("app01 WildFly"),
+# holding the JMX interface: a Zabbix host has one JMX endpoint, and test01 already uses its own
+# for Tomcat. WildFly answers JMX on its management port, over its remoting protocol.
+zabbix_config_java_servers:
+  - group: wildfly
+    service: WildFly
+    template: bank-ops-lab WildFly
+    link: [WildFly Server by JMX]
+    macros:
+      - {macro: "{$WILDFLY.USER}", value: "{{ zabbix_jmx_user }}"}
+    jmx_port: 9990
+    secret_macros:
+      - {macro: "{$WILDFLY.PASSWORD}", secret: zabbix-jmx}
+zabbix_config_java_server_templates: >-
+  {%- set templates = [] -%}
+  {%- for server in zabbix_config_java_servers -%}
+  {%-   set _ = templates.append({'name': server.template, 'link': server.link, 'macros': server.macros}) -%}
+  {%- endfor -%}
+  {{ templates }}
+zabbix_config_java_server_hosts: >-
+  {%- set hosts = [] -%}
+  {%- for server in zabbix_config_java_servers -%}
+  {%-   for machine in groups[server.group] -%}
+  {%-     set _ = hosts.append({'host': machine ~ '-' ~ server.service | lower, 'name': machine ~ ' ' ~ server.service,
+                                'machine': machine, 'env': hostvars[machine].bo_env, 'server': server}) -%}
+  {%-   endfor -%}
+  {%- endfor -%}
+  {{ hosts }}
+# Every Zabbix host with a JMX interface: the machines of groups whose lab template has jmx_port,
+# and the Java servers that are hosts of their own.
+zabbix_config_jmx_hosts: >-
+  {{ (zabbix_config_role_templates | selectattr('jmx_port', 'defined') | map(attribute='group')
+      | map('extract', groups) | flatten | unique | list)
+     + zabbix_config_java_server_hosts | map(attribute='host') | list }}
+
 # Alerts: everything from Warning up goes to the on-call group, by mail to Mailpit and, once a
 # bot token is in place, by Telegram.
 zabbix_config_smtp:

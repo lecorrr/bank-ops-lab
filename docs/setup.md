@@ -145,7 +145,8 @@ databases, so for a minute or two bo-web and the back office report not ready an
 them out. `make smoke` then tells you whether it all works again.
 
 After changing code, `make apps` rebuilds and redeploys: bo-web one node at a time, the B2
-images only if they changed.
+images only if they changed. A change to WildFly's configuration script restarts WildFly from a
+clean configuration without bo-web, so run `make hosts apps` together.
 
 The hosts are created once and only started afterwards, so a new port or memory limit in the
 inventory needs the host recreated: `podman rm -f app01`, then `make lab hosts apps`.
@@ -177,7 +178,7 @@ rm -rf ~/.local/share/bank-ops-lab
   older image need `podman rm -f` and a new run.
 - **A host's SSH key changed.** The host was recreated; the lab playbook pins the new key. If
   you recreated it by hand, run `make lab` again.
-- **Tomcat has no values in Zabbix.** The Java gateway's log names the JMX error:
+- **A Java server has no values in Zabbix.** The Java gateway's log names the JMX error:
   `podman exec mon01 tail /var/log/zabbix/zabbix_java_gateway.log`.
 - **A host does not report to Zabbix.** The agent's log says why:
   `podman exec app01 tail /var/log/zabbix/zabbix_agent2.log`. A TLS error there means its key and

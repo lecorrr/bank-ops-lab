@@ -13,6 +13,9 @@
   Zabbix's own; Nginx serves its status page on 127.0.0.1:81.
 - Tomcat over JMX through the Zabbix Java gateway on mon01, as a read-only user whose password is
   a secret macro.
+- WildFly over JMX on its management port, each server a Zabbix host of its own. WildFly runs
+  role-based access control, with the Zabbix user in the read-only Monitor role, and no longer
+  carries the stock H2 datasource.
 
 ## 0.1.0 - 2026-12-16
 

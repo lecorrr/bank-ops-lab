@@ -133,6 +133,8 @@
     ansible_httpapi_pass: "{{ zabbix_config_admin_password }}"
 
 - name: Find the lab's templates
+  vars:
+    zabbix_config_all_templates: "{{ zabbix_config_role_templates + zabbix_config_java_server_templates }}"
   ansible.builtin.uri:
     url: "{{ zabbix_api_url }}"
     method: POST
@@ -146,11 +148,11 @@
       id: 1
       params:
         output: [templateid, host]
-        filter: {host: "{{ zabbix_config_role_templates | map(attribute='name') | list }}"}
+        filter: {host: "{{ zabbix_config_all_templates | map(attribute='name') | list }}"}
   register: zabbix_config_lab_templates
   failed_when: >-
     zabbix_config_lab_templates.json.error is defined
-    or zabbix_config_lab_templates.json.result | length != zabbix_config_role_templates | length
+    or zabbix_config_lab_templates.json.result | length != zabbix_config_all_templates | length
 
 - name: Link each lab template to the hosts of its group
   vars:
@@ -185,6 +187,70 @@
   loop: "{{ zabbix_config_role_templates }}"
   loop_control:
     label: "{{ item.name }}"
+
+# The Java servers that are Zabbix hosts of their own, each with its JMX interface, lab template
+# and password. A server's host that exists is kept as it is.
+- name: Find the environments' host groups and the Java servers' hosts
+  ansible.builtin.uri:
+    url: "{{ zabbix_api_url }}"
+    method: POST
+    body_format: json
+    headers:
+      Content-Type: application/json-rpc
+      Authorization: Bearer {{ zabbix_config_agents_login.json.result }}
+    body:
+      jsonrpc: "2.0"
+      method: "{{ item.method }}"
+      id: 1
+      params: "{{ item.params }}"
+  register: zabbix_config_java_lookup
+  failed_when: zabbix_config_java_lookup.json.error is defined
+  loop:
+    - {method: hostgroup.get, params: {output: [groupid, name], filter: {name: "{{ zabbix_config_host_groups }}"}}}
+    - {method: host.get, params: {output: [host], filter: {host: "{{ zabbix_config_java_server_hosts | map(attribute='host') | list }}"}}}
+  loop_control:
+    label: "{{ item.method }}"
+
+- name: Create the Java servers' hosts
+  vars:
+    zabbix_config_existing: "{{ zabbix_config_java_lookup.results[1].json.result | map(attribute='host') | list }}"
+    zabbix_config_group: >-
+      {{ zabbix_config_java_lookup.results[0].json.result | selectattr('name', 'equalto', 'bankops/' ~ item.env) | first }}
+    zabbix_config_template: >-
+      {{ zabbix_config_lab_templates.json.result | selectattr('host', 'equalto', item.server.template) | first }}
+    zabbix_config_macros: >-
+      {%- set macros = [] -%}
+      {%- for macro in item.server.secret_macros -%}
+      {%-   set _ = macros.append({'macro': macro.macro, 'type': 1,
+                                   'value': lookup('ansible.builtin.file', lab_secret_prefix ~ macro.secret)}) -%}
+      {%- endfor -%}
+      {{ macros }}
+  ansible.builtin.uri:
+    url: "{{ zabbix_api_url }}"
+    method: POST
+    body_format: json
+    headers:
+      Content-Type: application/json-rpc
+      Authorization: Bearer {{ zabbix_config_agents_login.json.result }}
+    body:
+      jsonrpc: "2.0"
+      method: host.create
+      id: 1
+      params:
+        host: "{{ item.host }}"
+        name: "{{ item.name }}"
+        groups: [{groupid: "{{ zabbix_config_group.groupid }}"}]
+        interfaces: [{type: 4, main: 1, useip: 0, ip: "", dns: "{{ item.machine }}", port: "{{ item.server.jmx_port | string }}"}]
+        templates: [{templateid: "{{ zabbix_config_template.templateid }}"}]
+        macros: "{{ zabbix_config_macros }}"
+  register: zabbix_config_java_created
+  failed_when: zabbix_config_java_created.json.error is defined
+  changed_when: true
+  when: item.host not in zabbix_config_existing
+  loop: "{{ zabbix_config_java_server_hosts }}"
+  loop_control:
+    label: "{{ item.name }}"
+  no_log: true
 
 # Availability comes from the agents' heartbeats, sent once a minute: a host reports about a
 # minute after its agent starts, and about three minutes after if Zabbix had to retry it.
@@ -223,6 +289,50 @@
       Not reporting to Zabbix after 4 minutes: {{ zabbix_config_silent | join(', ') }}. Read
       podman exec <host> tail /var/log/zabbix/zabbix_agent2.log, then
       podman exec mon01 tail /var/log/zabbix/zabbix_server.log
+    quiet: true
+
+# A JMX interface counts as available once the Java gateway has read through it.
+- name: Wait until every Java server answers over JMX
+  ansible.builtin.uri:
+    url: "{{ zabbix_api_url }}"
+    method: POST
+    body_format: json
+    headers:
+      Content-Type: application/json-rpc
+      Authorization: Bearer {{ zabbix_config_agents_login.json.result }}
+    body:
+      jsonrpc: "2.0"
+      method: host.get
+      id: 1
+      params:
+        output: [host]
+        selectInterfaces: [type, available]
+        filter: {host: "{{ groups['lab_hosts'] + zabbix_config_java_server_hosts | map(attribute='host') | list }}"}
+  register: zabbix_config_jmx
+  until: >-
+    zabbix_config_jmx.json.result | default([]) | map(attribute='interfaces') | flatten
+    | selectattr('type', 'equalto', '4') | selectattr('available', 'equalto', '1') | list | length
+    == zabbix_config_jmx_hosts | length
+  retries: 48
+  delay: 5
+  failed_when: false
+
+- name: Require every Java server to answer over JMX
+  vars:
+    zabbix_config_jmx_answering: >-
+      {%- set answering = [] -%}
+      {%- for host in zabbix_config_jmx.json.result | default([]) -%}
+      {%-   if host.interfaces | selectattr('type', 'equalto', '4') | selectattr('available', 'equalto', '1') | list -%}
+      {%-     set _ = answering.append(host.host) -%}
+      {%-   endif -%}
+      {%- endfor -%}
+      {{ answering }}
+    zabbix_config_jmx_silent: "{{ zabbix_config_jmx_hosts | difference(zabbix_config_jmx_answering) | sort }}"
+  ansible.builtin.assert:
+    that: zabbix_config_jmx_silent | length == 0
+    fail_msg: >-
+      No JMX answer after 4 minutes from: {{ zabbix_config_jmx_silent | join(', ') }}. Read
+      podman exec mon01 tail /var/log/zabbix/zabbix_java_gateway.log
     quiet: true
 
 - name: Close the session
