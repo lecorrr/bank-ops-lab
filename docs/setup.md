@@ -116,7 +116,9 @@ podman exec -it edge01 tail -f /var/log/nginx/bankops_access.json
 
 After a reboot or a power cut everything comes back by itself: lingering keeps your user
 services running without a login, Quadlet units start with the user session, and
-`podman-restart.service` starts the hosts. `make smoke` tells you whether it all works again.
+`podman-restart.service` starts the hosts. The hosts are up long before Oracle has opened its
+databases, so for a minute or two bo-web and the back office report not ready and Traefik keeps
+them out. `make smoke` then tells you whether it all works again.
 
 After changing code, `make apps` rebuilds and redeploys: bo-web one node at a time, the B2
 images only if they changed.

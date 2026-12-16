@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Managed by Ansible (bank-ops-lab). Context of /backoffice: its connection pool. -->
+<!-- Managed by Ansible (bank-ops-lab). Context of /backoffice: its connection pool.
+     After a power cut the hosts boot before Oracle opens its databases. ignoreExceptionOnPreLoad
+     lets the pool start empty instead of failing the whole context; the health check reports not
+     ready until a connection succeeds. -->
 <Context>
   <Resource name="jdbc/bo" auth="Container" type="javax.sql.DataSource"
             factory="org.apache.tomcat.jdbc.pool.DataSourceFactory"
@@ -7,7 +10,8 @@
             url="jdbc:oracle:thin:@//oracle:1521/{{ bo_environments[bo_env].oracle_pdb }}"
             username="bo_backoffice"
             password="{{ lookup('ansible.builtin.file', lab_secret_prefix ~ bo_env ~ '-db-backoffice') }}"
-            initialSize="1" minIdle="1" maxIdle="4" maxActive="10" maxWait="5000"
+            initialSize="1" ignoreExceptionOnPreLoad="true"
+            minIdle="1" maxIdle="4" maxActive="10" maxWait="5000"
             testOnBorrow="true" validationQuery="SELECT 1 FROM dual" validationInterval="30000"
             initSQL="ALTER SESSION SET CURRENT_SCHEMA = bo_owner"
             jdbcInterceptors="org.apache.tomcat.jdbc.pool.interceptor.SlowQueryReportJmx(threshold=1000)"
