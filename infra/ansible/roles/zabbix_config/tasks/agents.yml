@@ -134,7 +134,7 @@
 
 - name: Find the lab's templates
   vars:
-    zabbix_config_all_templates: "{{ zabbix_config_role_templates + zabbix_config_java_server_templates }}"
+    zabbix_config_all_templates: "{{ zabbix_config_role_templates + zabbix_config_service_templates }}"
   ansible.builtin.uri:
     url: "{{ zabbix_api_url }}"
     method: POST
@@ -188,9 +188,9 @@
   loop_control:
     label: "{{ item.name }}"
 
-# The Java servers that are Zabbix hosts of their own, each with its JMX interface, lab template
-# and password. A server's host that exists is kept as it is.
-- name: Find the environments' host groups and the Java servers' hosts
+# The service hosts, each with its lab template, macros and passwords, and a JMX interface where
+# it has one. A service host that exists is kept as it is.
+- name: Find the environments' host groups and the service hosts
   ansible.builtin.uri:
     url: "{{ zabbix_api_url }}"
     method: POST
@@ -203,24 +203,26 @@
       method: "{{ item.method }}"
       id: 1
       params: "{{ item.params }}"
-  register: zabbix_config_java_lookup
-  failed_when: zabbix_config_java_lookup.json.error is defined
+  register: zabbix_config_service_lookup
+  failed_when: zabbix_config_service_lookup.json.error is defined
   loop:
     - {method: hostgroup.get, params: {output: [groupid, name], filter: {name: "{{ zabbix_config_host_groups }}"}}}
-    - {method: host.get, params: {output: [host], filter: {host: "{{ zabbix_config_java_server_hosts | map(attribute='host') | list }}"}}}
+    - {method: host.get, params: {output: [host], filter: {host: "{{ zabbix_config_service_hosts | map(attribute='host') | list }}"}}}
   loop_control:
     label: "{{ item.method }}"
 
-- name: Create the Java servers' hosts
+- name: Create the service hosts
   vars:
-    zabbix_config_existing: "{{ zabbix_config_java_lookup.results[1].json.result | map(attribute='host') | list }}"
+    zabbix_config_existing: "{{ zabbix_config_service_lookup.results[1].json.result | map(attribute='host') | list }}"
     zabbix_config_group: >-
-      {{ zabbix_config_java_lookup.results[0].json.result | selectattr('name', 'equalto', 'bankops/' ~ item.env) | first }}
+      {{ zabbix_config_service_lookup.results[0].json.result | selectattr('name', 'equalto', 'bankops/' ~ item.env) | first }}
     zabbix_config_template: >-
-      {{ zabbix_config_lab_templates.json.result | selectattr('host', 'equalto', item.server.template) | first }}
+      {{ zabbix_config_lab_templates.json.result | selectattr('host', 'equalto', item.template) | first }}
+    zabbix_config_interfaces: >-
+      {{ [{'type': 4, 'main': 1, 'useip': 0, 'ip': '', 'dns': item.jmx.dns, 'port': item.jmx.port}] if item.jmx is defined else [] }}
     zabbix_config_macros: >-
-      {%- set macros = [] -%}
-      {%- for macro in item.server.secret_macros -%}
+      {%- set macros = item.macros | list -%}
+      {%- for macro in item.secret_macros -%}
       {%-   set _ = macros.append({'macro': macro.macro, 'type': 1,
                                    'value': lookup('ansible.builtin.file', lab_secret_prefix ~ macro.secret)}) -%}
       {%- endfor -%}
@@ -240,14 +242,14 @@
         host: "{{ item.host }}"
         name: "{{ item.name }}"
         groups: [{groupid: "{{ zabbix_config_group.groupid }}"}]
-        interfaces: [{type: 4, main: 1, useip: 0, ip: "", dns: "{{ item.machine }}", port: "{{ item.server.jmx_port | string }}"}]
+        interfaces: "{{ zabbix_config_interfaces }}"
         templates: [{templateid: "{{ zabbix_config_template.templateid }}"}]
         macros: "{{ zabbix_config_macros }}"
-  register: zabbix_config_java_created
-  failed_when: zabbix_config_java_created.json.error is defined
+  register: zabbix_config_service_created
+  failed_when: zabbix_config_service_created.json.error is defined
   changed_when: true
   when: item.host not in zabbix_config_existing
-  loop: "{{ zabbix_config_java_server_hosts }}"
+  loop: "{{ zabbix_config_service_hosts }}"
   loop_control:
     label: "{{ item.name }}"
   no_log: true
@@ -307,7 +309,7 @@
       params:
         output: [host]
         selectInterfaces: [type, available]
-        filter: {host: "{{ groups['lab_hosts'] + zabbix_config_java_server_hosts | map(attribute='host') | list }}"}
+        filter: {host: "{{ groups['lab_hosts'] + zabbix_config_service_hosts | map(attribute='host') | list }}"}
   register: zabbix_config_jmx
   until: >-
     zabbix_config_jmx.json.result | default([]) | map(attribute='interfaces') | flatten

@@ -11,6 +11,6 @@
     link_templates: "{{ item.link }}"
     macros: "{{ item.macros }}"
     state: present
-  loop: "{{ zabbix_config_role_templates + zabbix_config_java_server_templates }}"
+  loop: "{{ zabbix_config_role_templates + zabbix_config_service_templates }}"
   loop_control:
     label: "{{ item.name }}"
