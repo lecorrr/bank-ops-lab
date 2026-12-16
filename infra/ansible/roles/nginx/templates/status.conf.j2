@@ -1,0 +1,15 @@
+# Managed by Ansible (bank-ops-lab). Nginx's connection counters for the Zabbix agent, on loopback
+# only. Port 81, because Apache holds 80 on hosts that also run the back office.
+server {
+    listen 127.0.0.1:81;
+    server_name localhost;
+    access_log off;
+
+    location = /basic_status {
+        stub_status;
+    }
+
+    location / {
+        return 404;
+    }
+}

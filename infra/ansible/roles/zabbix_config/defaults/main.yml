@@ -18,6 +18,22 @@ zabbix_config_registrations:
     groups: [bankops/monitoring]
     templates: [Linux by Zabbix agent active, Zabbix server health]
 
+# The lab's templates, one per inventory group. Each wraps Zabbix's own templates and holds the
+# lab's values for their macros; roles/zabbix_config/tasks/agents.yml links it to the group's
+# hosts. Nginx's status page is on port 81 (roles/nginx); Apache's defaults already match.
+zabbix_config_template_group: Templates/bank-ops-lab
+zabbix_config_role_templates:
+  - name: bank-ops-lab edge
+    group: edge
+    link: [Nginx by Zabbix agent active]
+    macros:
+      - {macro: "{$NGINX.STUB_STATUS.HOST}", value: 127.0.0.1}
+      - {macro: "{$NGINX.STUB_STATUS.PORT}", value: "81"}
+  - name: bank-ops-lab back office
+    group: tomcat
+    link: [Apache by Zabbix agent active]
+    macros: []
+
 # Alerts: everything from Warning up goes to the on-call group, by mail to Mailpit and, once a
 # bot token is in place, by Telegram.
 zabbix_config_smtp:

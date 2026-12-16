@@ -61,8 +61,9 @@ the production profile. In CI the Python suites also run against real RabbitMQ a
 
 ## Roadmap
 
-- 0.2: monitoring. Done: Zabbix 7.0 LTS with agents on every host and alerting. Next: templates
-  for each service, ELK fed by the JSON logs every part already writes, and Grafana
+- 0.2: monitoring. Done: Zabbix 7.0 LTS with agents on every host, alerting, Nginx and Apache.
+  Next: WildFly, Tomcat, RabbitMQ, Consul and Oracle, ELK fed by the JSON logs every part already
+  writes, and Grafana
 - 0.3: OKD 4 on a single node, with bo-web deployed there as well
 - 0.4: vendor-style releases rolled from test to prod with a database migration, a smoke test and rollback
 - 0.5: incident drills with runbooks and postmortems

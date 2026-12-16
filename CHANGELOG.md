@@ -9,6 +9,8 @@
 - Alerts from Warning up to an on-call user, by mail to Mailpit and to Telegram after
   `make telegram`.
 - `make monitoring` starts the agents one host at a time and waits until every host reports.
+- Nginx on the edge hosts and Apache on the back office hosts, through lab templates that wrap
+  Zabbix's own; Nginx serves its status page on 127.0.0.1:81.
 
 ## 0.1.0 - 2026-12-16
 

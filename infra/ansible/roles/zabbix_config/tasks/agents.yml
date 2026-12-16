@@ -24,6 +24,81 @@
   loop_control:
     loop_var: zabbix_config_agent_host
 
+# The inventory says which roles a host has, so Ansible links the lab's templates; autoregistration
+# only knows the environment. Links a host already has are kept.
+- name: Read each lab host's templates
+  ansible.builtin.uri:
+    url: "{{ zabbix_api_url }}"
+    method: POST
+    body_format: json
+    headers:
+      Content-Type: application/json-rpc
+      Authorization: Bearer {{ zabbix_config_agents_login.json.result }}
+    body:
+      jsonrpc: "2.0"
+      method: host.get
+      id: 1
+      params:
+        output: [hostid, host]
+        selectParentTemplates: [host]
+        filter: {host: "{{ groups['lab_hosts'] }}"}
+  register: zabbix_config_host_templates
+  failed_when: zabbix_config_host_templates.json.error is defined
+
+- name: Find the lab's templates
+  ansible.builtin.uri:
+    url: "{{ zabbix_api_url }}"
+    method: POST
+    body_format: json
+    headers:
+      Content-Type: application/json-rpc
+      Authorization: Bearer {{ zabbix_config_agents_login.json.result }}
+    body:
+      jsonrpc: "2.0"
+      method: template.get
+      id: 1
+      params:
+        output: [templateid, host]
+        filter: {host: "{{ zabbix_config_role_templates | map(attribute='name') | list }}"}
+  register: zabbix_config_lab_templates
+  failed_when: >-
+    zabbix_config_lab_templates.json.error is defined
+    or zabbix_config_lab_templates.json.result | length != zabbix_config_role_templates | length
+
+- name: Link each lab template to the hosts of its group
+  vars:
+    zabbix_config_template_id: >-
+      {{ (zabbix_config_lab_templates.json.result | selectattr('host', 'equalto', item.name) | first).templateid }}
+    zabbix_config_unlinked: >-
+      {%- set unlinked = [] -%}
+      {%- for host in zabbix_config_host_templates.json.result if host.host in groups[item.group] -%}
+      {%-   if item.name not in host.parentTemplates | map(attribute='host') | list -%}
+      {%-     set _ = unlinked.append({'hostid': host.hostid}) -%}
+      {%-   endif -%}
+      {%- endfor -%}
+      {{ unlinked }}
+  ansible.builtin.uri:
+    url: "{{ zabbix_api_url }}"
+    method: POST
+    body_format: json
+    headers:
+      Content-Type: application/json-rpc
+      Authorization: Bearer {{ zabbix_config_agents_login.json.result }}
+    body:
+      jsonrpc: "2.0"
+      method: host.massadd
+      id: 1
+      params:
+        hosts: "{{ zabbix_config_unlinked }}"
+        templates: [{templateid: "{{ zabbix_config_template_id }}"}]
+  register: zabbix_config_template_linked
+  failed_when: zabbix_config_template_linked.json.error is defined
+  changed_when: true
+  when: zabbix_config_unlinked | length > 0
+  loop: "{{ zabbix_config_role_templates }}"
+  loop_control:
+    label: "{{ item.name }}"
+
 # Availability comes from the agents' heartbeats, sent once a minute: a host reports about a
 # minute after its agent starts, and about three minutes after if Zabbix had to retry it.
 - name: Wait until every lab host reports to Zabbix

@@ -62,6 +62,12 @@ active mode only. On first contact an agent sends its host metadata, for example
 `bankops/prod`, `bankops/test` or `bankops/monitoring` and link its templates. Problems from
 Warning up are sent to the on-call user and stay quiet while a host is in maintenance.
 
+Each inventory group with a service of its own has a lab template: `bank-ops-lab edge` wraps
+Zabbix's Nginx template and `bank-ops-lab back office` its Apache template, holding the lab's
+values for their macros. Zabbix's templates stay untouched and upgrade cleanly. Ansible links the
+lab templates after registration, because autoregistration knows a host's environment and the
+inventory knows its roles.
+
 The playbook starts the agents one host at a time, each once the host before it has
 registered. On a new database, six agents registering in the same second made two Zabbix
 trappers insert the same first row into its id table; PostgreSQL aborted the loser's
@@ -95,7 +101,7 @@ published on the desktop's loopback only.
 | Apache | Tomcat over AJP on 127.0.0.1 |
 | back office | Oracle as `bo_backoffice` |
 | b2-relay, b2-worker | Oracle as `bo_b2`, RabbitMQ as `b2`, Consul KV (one key), cbs-sim |
-| Zabbix agent 2 (every host) | the Zabbix server on mon01, TLS with the pre-shared key |
+| Zabbix agent 2 (every host) | the Zabbix server on mon01, TLS with the pre-shared key; the local Nginx and Apache status pages |
 | Zabbix server | its PostgreSQL on mon01, Mailpit over SMTP, the Telegram Bot API |
 | Zabbix frontend | its PostgreSQL on mon01 |
 | Ansible | everything, through SSH, the management APIs and `podman exec` |
