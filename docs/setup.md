@@ -76,8 +76,9 @@ mon01 runs Zabbix 7.0 LTS: the server, its PostgreSQL database and the frontend 
 http://127.0.0.1:8090. Every host, mon01 included, runs Zabbix agent 2 in active mode: the agent
 connects to the server over TLS with a pre-shared key and listens on no port. On first contact
 it registers itself, and its host metadata (environment and roles) decides its host group and
-templates, so a new host needs no work in the frontend. `make monitoring` ends by waiting until
-every host reports.
+templates, so a new host needs no work in the frontend. The Java servers and the RabbitMQ
+clusters and nodes are hosts of their own, which Ansible creates. `make monitoring` ends by
+waiting until every host reports and Zabbix has read every service.
 
 Problems from Warning up go to the on-call user, by mail to Mailpit (the lab's stand-in mail
 server, http://127.0.0.1:18025) and to Telegram once a bot is connected:
@@ -182,6 +183,9 @@ rm -rf ~/.local/share/bank-ops-lab
   reach Oracle, so check `systemctl --user status oracle` first; WildFly's log has the rest:
   `podman exec app01 tail -n 50 /opt/wildfly/standalone/log/server.log`. For the back office:
   `podman exec bo01 journalctl -u tomcat -n 50`.
+- **`make monitoring` fails at "Require Zabbix to read every service".** The message names each
+  host and Zabbix's error for it. A 401 from RabbitMQ means the `zabbix` user is missing or has
+  another password: `make middleware` creates it from `secrets/<env>-rabbitmq-zabbix`.
 - **A Java server has no values in Zabbix.** The Java gateway's log names the JMX error:
   `podman exec mon01 tail /var/log/zabbix/zabbix_java_gateway.log`.
 - **A host does not report to Zabbix.** The agent's log says why:

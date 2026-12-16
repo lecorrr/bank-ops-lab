@@ -41,6 +41,29 @@
       register: rabbitmq_cluster_permissions
       changed_when: rabbitmq_cluster_permissions.status == 201
 
+    - name: Create the monitoring user
+      ansible.builtin.uri:
+        url: "{{ rabbitmq_cluster_api }}/users/{{ zabbix_rabbitmq_user }}"
+        method: PUT
+        body:
+          password: "{{ lookup('ansible.builtin.file', lab_secret_prefix ~ rabbitmq_cluster_env ~ '-rabbitmq-zabbix') }}"
+          tags: monitoring
+        status_code: [201, 204]
+      register: rabbitmq_cluster_monitoring_user
+      changed_when: rabbitmq_cluster_monitoring_user.status == 201
+      no_log: true
+
+    # The management API shows a user the queues of the vhosts it has permissions in. Empty
+    # patterns give it the vhost and nothing in it: it cannot declare, publish or consume.
+    - name: Give the monitoring user the vhost and no rights in it
+      ansible.builtin.uri:
+        url: "{{ rabbitmq_cluster_api }}/permissions/{{ rabbitmq_vhost }}/{{ zabbix_rabbitmq_user }}"
+        method: PUT
+        body: {configure: "^$", write: "^$", read: "^$"}
+        status_code: [201, 204]
+      register: rabbitmq_cluster_monitoring_permissions
+      changed_when: rabbitmq_cluster_monitoring_permissions.status == 201
+
     - name: Declare the exchanges
       ansible.builtin.uri:
         url: "{{ rabbitmq_cluster_api }}/exchanges/{{ rabbitmq_vhost }}/{{ item }}"

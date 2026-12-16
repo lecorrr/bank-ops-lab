@@ -20,6 +20,7 @@ lab_secrets_per_env:
   - {name: db-b2, kind: password}
   - {name: rabbitmq-admin, kind: password}
   - {name: rabbitmq-b2, kind: password}
+  - {name: rabbitmq-zabbix, kind: password}
   - {name: rabbitmq-cookie, kind: password}
   - {name: consul-gossip, kind: gossip}
   - {name: consul-management, kind: uuid}

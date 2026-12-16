@@ -13,6 +13,10 @@ zabbix_jmx_user: zabbix
 zabbix_java_gateway_port: 10052
 tomcat_jmx_port: 9010
 
+# RabbitMQ: the Zabbix server reads each node's management API as this user, tagged monitoring,
+# with the password in secrets/<env>-rabbitmq-zabbix.
+zabbix_rabbitmq_user: zabbix
+
 # The mail server stand-in that receives Zabbix alerts; its web inbox is on loopback. Not on
 # 8025, Mailpit's default, which development stacks often hold with their own Mailpit or MailHog.
 mailpit_ui_port: 18025

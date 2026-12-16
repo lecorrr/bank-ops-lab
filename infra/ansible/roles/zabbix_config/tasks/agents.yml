@@ -337,6 +337,75 @@
       podman exec mon01 tail /var/log/zabbix/zabbix_java_gateway.log
     quiet: true
 
+# A service read over HTTP counts as read while its probe item has a value and no error. The
+# Zabbix server picks up a new host within seconds and polls it at most a minute later.
+- name: Find the service hosts that have a probe
+  vars:
+    zabbix_config_probe_templates: "{{ zabbix_config_service_templates | selectattr('probe', 'defined') | map(attribute='name') | list }}"
+  ansible.builtin.uri:
+    url: "{{ zabbix_api_url }}"
+    method: POST
+    body_format: json
+    headers:
+      Content-Type: application/json-rpc
+      Authorization: Bearer {{ zabbix_config_agents_login.json.result }}
+    body:
+      jsonrpc: "2.0"
+      method: host.get
+      id: 1
+      params:
+        output: [hostid, host]
+        filter:
+          host: >-
+            {{ zabbix_config_service_hosts | selectattr('template', 'in', zabbix_config_probe_templates)
+               | map(attribute='host') | list }}
+  register: zabbix_config_probe_hosts
+  failed_when: zabbix_config_probe_hosts.json.error is defined
+
+- name: Wait until Zabbix reads every service over HTTP
+  ansible.builtin.uri:
+    url: "{{ zabbix_api_url }}"
+    method: POST
+    body_format: json
+    headers:
+      Content-Type: application/json-rpc
+      Authorization: Bearer {{ zabbix_config_agents_login.json.result }}
+    body:
+      jsonrpc: "2.0"
+      method: item.get
+      id: 1
+      params:
+        output: [key_, lastclock, state, error]
+        selectHosts: [host]
+        hostids: "{{ zabbix_config_probe_hosts.json.result | map(attribute='hostid') | list }}"
+        filter: {key_: "{{ zabbix_config_service_templates | selectattr('probe', 'defined') | map(attribute='probe') | list }}"}
+  register: zabbix_config_probes
+  until: >-
+    zabbix_config_probes.json.result | default([]) | rejectattr('lastclock', 'equalto', '0')
+    | selectattr('state', 'equalto', '0') | list | length == zabbix_config_probe_hosts.json.result | length
+  retries: 36
+  delay: 5
+  failed_when: false
+
+- name: Require Zabbix to read every service
+  vars:
+    zabbix_config_unread: >-
+      {%- set unread = [] -%}
+      {%- for item in zabbix_config_probes.json.result | default([]) if item.lastclock == '0' or item.state != '0' -%}
+      {%-   set _ = unread.append(item.hosts[0].host ~ ' (' ~ (item.error or 'no value yet') ~ ')') -%}
+      {%- endfor -%}
+      {%- set found = zabbix_config_probes.json.result | default([]) | map(attribute='hosts') | flatten | map(attribute='host') | list -%}
+      {%- for host in zabbix_config_probe_hosts.json.result if host.host not in found -%}
+      {%-   set _ = unread.append(host.host ~ ' (no probe item)') -%}
+      {%- endfor -%}
+      {{ unread | sort }}
+  ansible.builtin.assert:
+    that: zabbix_config_unread | length == 0
+    fail_msg: >-
+      Zabbix could not read after 3 minutes: {{ zabbix_config_unread | join('; ') }}. The error is
+      the one Zabbix shows for the host's probe item under Monitoring, Latest data.
+    quiet: true
+
 - name: Close the session
   ansible.builtin.uri:
     url: "{{ zabbix_api_url }}"

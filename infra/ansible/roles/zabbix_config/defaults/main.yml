@@ -43,14 +43,31 @@ zabbix_config_role_templates:
 # Zabbix hosts for what is not a lab machine, each linked to the lab template of its kind. A
 # Java server needs a JMX endpoint of its own: a Zabbix host has one, and test01 already uses its
 # own for Tomcat. So each WildFly server is a host named after its machine ("app01 WildFly");
-# WildFly answers JMX on its management port, over its remoting protocol. macros say where a
-# service host's service is; secret_macros become secret host macros, valued from a file in the
-# secrets directory.
+# WildFly answers JMX on its management port, over its remoting protocol. The RabbitMQ nodes run
+# on the desktop, and the Zabbix server reads their management API over the lab networks. macros
+# say where a service host's service is; secret_macros become secret host macros, valued from a
+# file in the secrets directory. probe is the item whose first value shows that Zabbix reads the
+# service.
 zabbix_config_service_templates:
   - name: bank-ops-lab WildFly
     link: [WildFly Server by JMX]
     macros:
       - {macro: "{$WILDFLY.USER}", value: "{{ zabbix_jmx_user }}"}
+  - name: bank-ops-lab RabbitMQ cluster
+    link: [RabbitMQ cluster by HTTP]
+    macros:
+      - {macro: "{$RABBITMQ.API.USER}", value: "{{ zabbix_rabbitmq_user }}"}
+      # The lab's own exchanges, not RabbitMQ's amq.* defaults.
+      - {macro: "{$RABBITMQ.LLD.FILTER.EXCHANGE.MATCHES}", value: '^bo\.'}
+    probe: rabbitmq.get_overview
+  - name: bank-ops-lab RabbitMQ node
+    link: [RabbitMQ node by HTTP]
+    macros:
+      - {macro: "{$RABBITMQ.API.USER}", value: "{{ zabbix_rabbitmq_user }}"}
+      # B2 drains every queue of the lab within seconds, so a queue that holds messages for five
+      # minutes means B2 is stuck, and a message in the dead-letter queue waits for a person.
+      - {macro: "{$RABBITMQ.MESSAGES.MAX.WARN}", value: "0"}
+    probe: rabbitmq.get_nodes
 zabbix_config_wildfly_hosts: >-
   {%- set hosts = [] -%}
   {%- for machine in groups['wildfly'] -%}
@@ -59,7 +76,25 @@ zabbix_config_wildfly_hosts: >-
                              'secret_macros': [{'macro': '{$WILDFLY.PASSWORD}', 'secret': 'zabbix-jmx'}]}) -%}
   {%- endfor -%}
   {{ hosts }}
-zabbix_config_service_hosts: "{{ zabbix_config_wildfly_hosts }}"
+# One host per cluster, read through its first node (the lab has no load balancer in front of the
+# management API), and one per node. RabbitMQ names its nodes rabbit@<host name>.
+zabbix_config_rabbitmq_hosts: >-
+  {%- set hosts = [] -%}
+  {%- for env_name, env in bo_environments.items() -%}
+  {%-   set password = {'macro': '{$RABBITMQ.API.PASSWORD}', 'secret': env_name ~ '-rabbitmq-zabbix'} -%}
+  {%-   set _ = hosts.append({'host': 'rabbitmq-' ~ env_name, 'name': 'RabbitMQ ' ~ env_name, 'env': env_name,
+                             'template': 'bank-ops-lab RabbitMQ cluster',
+                             'macros': [{'macro': '{$RABBITMQ.API.CLUSTER_HOST}', 'value': env.rabbit_nodes[0]}],
+                             'secret_macros': [password]}) -%}
+  {%-   for node in env.rabbit_nodes -%}
+  {%-     set _ = hosts.append({'host': node, 'name': node, 'env': env_name, 'template': 'bank-ops-lab RabbitMQ node',
+                               'macros': [{'macro': '{$RABBITMQ.API.HOST}', 'value': node},
+                                          {'macro': '{$RABBITMQ.NODE.NAME}', 'value': node}],
+                               'secret_macros': [password]}) -%}
+  {%-   endfor -%}
+  {%- endfor -%}
+  {{ hosts }}
+zabbix_config_service_hosts: "{{ zabbix_config_wildfly_hosts + zabbix_config_rabbitmq_hosts }}"
 # Every Zabbix host with a JMX interface: the machines of groups whose lab template has jmx_port,
 # and the service hosts that have one.
 zabbix_config_jmx_hosts: >-
