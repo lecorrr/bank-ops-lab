@@ -50,7 +50,9 @@
     hostname: "{{ item }}"
     image: "{{ lab_host_image_name }}:{{ lab_host_image_tag }}"
     state: started
-    network: ["{{ bo_environments[hostvars[item].bo_env].network }}"]
+    network: >-
+      {{ hostvars[item].lab_networks if hostvars[item].lab_networks is defined
+         else [bo_environments[hostvars[item].bo_env].network] }}
     publish: "{{ ['127.0.0.1:' ~ hostvars[item].ansible_port ~ ':22'] + hostvars[item].lab_publish }}"
     volume:
       - "{{ lab_state_dir }}/ssh/authorized_keys:/etc/ssh/authorized_keys/ansible:ro"
