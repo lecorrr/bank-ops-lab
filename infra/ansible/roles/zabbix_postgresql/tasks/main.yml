@@ -1,0 +1,49 @@
+# PostgreSQL for the Zabbix server, on mon01 itself. Only two roles ever connect: the local
+# postgres superuser, and zabbix with its password.
+- name: Install PostgreSQL {{ zabbix_postgresql_stream }}
+  ansible.builtin.dnf:
+    name: "@postgresql:{{ zabbix_postgresql_stream }}/server"
+    state: present
+
+- name: Create the database cluster
+  ansible.builtin.command: postgresql-setup --initdb
+  args:
+    creates: /var/lib/pgsql/data/PG_VERSION
+
+- name: Allow the postgres superuser and the zabbix role only
+  ansible.builtin.template:
+    src: pg_hba.conf.j2
+    dest: /var/lib/pgsql/data/pg_hba.conf
+    owner: postgres
+    group: postgres
+    mode: "0600"
+  notify: Reload postgresql
+
+- name: Start PostgreSQL
+  ansible.builtin.systemd_service:
+    name: postgresql
+    enabled: true
+    state: started
+
+- name: Apply the access rules before the zabbix role first connects
+  ansible.builtin.meta: flush_handlers
+
+- name: Check whether the zabbix role exists
+  become: true
+  become_user: postgres
+  ansible.builtin.command: psql -AtX -c "SELECT count(*) FROM pg_roles WHERE rolname = 'zabbix'"
+  register: zabbix_postgresql_role
+  changed_when: false
+
+# The password goes in on stdin, so it never shows in a process list or the log.
+- name: Create the zabbix role and its database
+  become: true
+  become_user: postgres
+  ansible.builtin.command:
+    cmd: psql -X -q -v ON_ERROR_STOP=1
+    stdin: |
+      CREATE ROLE zabbix LOGIN PASSWORD '{{ lookup('ansible.builtin.file', lab_secret_prefix ~ 'zabbix-db') }}';
+      CREATE DATABASE zabbix OWNER zabbix ENCODING 'UTF8' TEMPLATE template0;
+  when: zabbix_postgresql_role.stdout == '0'
+  changed_when: true
+  no_log: true

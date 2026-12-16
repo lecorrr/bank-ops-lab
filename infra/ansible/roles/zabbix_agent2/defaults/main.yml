@@ -1,0 +1,21 @@
+# Host metadata the agent sends when it registers; the autoregistration actions in zabbix_config
+# match on env= and role: to pick host groups and templates.
+# Sorted: intersect returns a set, whose order changes between runs.
+zabbix_agent2_roles: "{{ group_names | intersect(['edge', 'wildfly', 'tomcat', 'monitoring']) | sort }}"
+zabbix_agent2_metadata: >-
+  bankops env={{ bo_env | default('lab') }}{% for role in zabbix_agent2_roles %} role:{{ role }}{% endfor %}
+
+# Every setting the agent gets on top of the package's configuration file.
+zabbix_agent2_settings:
+  # Empty: passive checks are off and the agent opens no port; it only connects out.
+  Server: ""
+  ServerActive: "{{ '127.0.0.1' if inventory_hostname == zabbix_server_host else zabbix_server_host }}"
+  Hostname: "{{ inventory_hostname }}"
+  HostMetadata: "{{ zabbix_agent2_metadata }}"
+  TLSConnect: psk
+  TLSAccept: psk
+  TLSPSKIdentity: "{{ zabbix_psk_identity }}"
+  TLSPSKFile: /etc/zabbix/zabbix_agent2.psk
+  LogFile: /var/log/zabbix/zabbix_agent2.log
+  # The agent rotates its own log at this size in MB and keeps one older file.
+  LogFileSize: 4

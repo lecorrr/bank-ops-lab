@@ -9,7 +9,7 @@ lab_prereqs_host_ports: >-
   {%- endfor -%}
   {{ ports }}
 lab_prereqs_middleware_ports: >-
-  {%- set ports = [{'owner': 'oracle', 'port': 1521}] -%}
+  {%- set ports = [{'owner': 'oracle', 'port': 1521}, {'owner': 'mailpit', 'port': mailpit_ui_port}] -%}
   {%- for name, env in bo_environments.items() -%}
   {%-   set _ = ports.append({'owner': env.rabbit_nodes[0], 'port': env.rabbit_amqp_port}) -%}
   {%-   set _ = ports.append({'owner': env.rabbit_nodes[0], 'port': env.rabbit_api_port}) -%}

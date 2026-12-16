@@ -10,3 +10,6 @@
 
 - name: Applications
   ansible.builtin.import_playbook: apps.yml
+
+- name: Monitoring
+  ansible.builtin.import_playbook: monitoring.yml

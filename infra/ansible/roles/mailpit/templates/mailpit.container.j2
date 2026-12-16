@@ -1,0 +1,33 @@
+# Managed by Ansible (bank-ops-lab). The lab's mail server: SMTP on 1025 for mon01 under the name
+# "mailpit", the web inbox on loopback port {{ mailpit_ui_port }}.
+[Unit]
+Description=bank-ops-lab mail server (Mailpit)
+
+[Container]
+ContainerName=mailpit
+HostName=mailpit
+Image={{ mailpit_image }}
+{% for env in bo_environments.values() %}
+Network={{ env.network }}
+{% endfor %}
+PublishPort=127.0.0.1:{{ mailpit_ui_port }}:8025
+Volume=bankops-mailpit-data:/data
+Environment=MP_DATABASE=/data/mailpit.db
+Environment=MP_MAX_MESSAGES=1000
+Tmpfs=/tmp
+HealthCmd=/mailpit readyz
+HealthInterval=15s
+HealthTimeout=5s
+HealthStartPeriod=30s
+Notify=healthy
+ReadOnly=true
+NoNewPrivileges=true
+DropCapability=ALL
+PodmanArgs=--memory=128m
+
+[Service]
+TimeoutStartSec=120
+Restart=on-failure
+
+[Install]
+WantedBy=default.target

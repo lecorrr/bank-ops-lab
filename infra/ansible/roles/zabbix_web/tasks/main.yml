@@ -1,0 +1,90 @@
+# The Zabbix frontend: PHP-FPM behind Nginx on port 80 of mon01, published to the desktop on
+# loopback. PHP comes from the AppStream module stream that Zabbix recommends for 7.0.
+- name: Install PHP {{ zabbix_php_stream }}
+  ansible.builtin.dnf:
+    name: "@php:{{ zabbix_php_stream }}/common"
+    state: present
+
+- name: Install the frontend for PostgreSQL and Nginx
+  ansible.builtin.dnf:
+    name:
+      - zabbix-web-pgsql-{{ zabbix_version }}
+      - zabbix-nginx-conf-{{ zabbix_version }}
+    state: present
+
+- name: Ask the package where the frontend lives  # noqa: command-instead-of-module (no module lists a package's files)
+  ansible.builtin.command: rpm -ql zabbix-web
+  register: zabbix_web_files
+  changed_when: false
+
+- name: Give the frontend its database settings
+  ansible.builtin.template:
+    src: zabbix.conf.php.j2
+    dest: /etc/zabbix/web/zabbix.conf.php
+    owner: root
+    group: apache
+    mode: "0640"
+  no_log: true
+  diff: false
+
+- name: Run only the Zabbix pool in PHP-FPM
+  ansible.builtin.file:
+    path: /etc/php-fpm.d/www.conf
+    state: absent
+  notify: Restart php-fpm
+
+- name: Write the PHP-FPM pool of the frontend
+  ansible.builtin.template:
+    src: php-fpm-zabbix.conf.j2
+    dest: /etc/php-fpm.d/zabbix.conf
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart php-fpm
+
+- name: Write the Nginx main configuration
+  ansible.builtin.template:
+    src: nginx.conf.j2
+    dest: /etc/nginx/nginx.conf
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Reload nginx
+
+- name: Serve the frontend on port 80
+  vars:
+    zabbix_web_root: "{{ zabbix_web_files.stdout_lines | select('search', '/api_jsonrpc\\.php$') | first | dirname }}"
+  ansible.builtin.template:
+    src: zabbix-nginx.conf.j2
+    dest: /etc/nginx/conf.d/zabbix.conf
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Reload nginx
+
+- name: Check the Nginx configuration
+  ansible.builtin.command: nginx -t
+  changed_when: false
+
+- name: Start PHP-FPM and Nginx
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    enabled: true
+    state: started
+  loop: [php-fpm, nginx]
+
+- name: Apply changed settings now
+  ansible.builtin.meta: flush_handlers
+
+- name: Wait until the frontend's API answers
+  ansible.builtin.uri:
+    url: http://127.0.0.1/api_jsonrpc.php
+    method: POST
+    headers:
+      Content-Type: application/json-rpc
+    body_format: json
+    body: {jsonrpc: "2.0", method: apiinfo.version, params: {}, id: 1}
+  register: zabbix_web_api
+  until: zabbix_web_api.json.result | default('') == zabbix_version
+  retries: 24
+  delay: 5

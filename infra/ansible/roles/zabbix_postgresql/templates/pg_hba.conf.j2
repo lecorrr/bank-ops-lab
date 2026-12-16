@@ -1,0 +1,6 @@
+# Managed by Ansible (bank-ops-lab). The Zabbix server and frontend connect over IPv4 loopback as
+# zabbix, with its password; the socket line for zabbix is for psql by hand.
+# TYPE  DATABASE  USER      ADDRESS        METHOD
+local   all       postgres                 peer
+local   zabbix    zabbix                   scram-sha-256
+host    zabbix    zabbix    127.0.0.1/32   scram-sha-256

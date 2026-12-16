@@ -1,0 +1,323 @@
+# Zabbix's own settings, applied through its API from the desktop: the Admin password, agent
+# autoregistration over PSK, the actions that turn a registering agent into a host, and where
+# alerts go. It runs before the agents start, so the first agent already finds all of it.
+# Plain API calls do what the community.zabbix modules cannot do idempotently; the modules do
+# the rest.
+
+- name: Check whether Telegram alerts are set up
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop:
+    - "{{ zabbix_config_telegram_token_file }}"
+    - "{{ zabbix_config_telegram_chat_file }}"
+  register: zabbix_config_telegram_files
+
+# make telegram writes both files, so one without the other is a setup that went wrong.
+- name: Require the Telegram token and chat id together, in their formats
+  vars:
+    zabbix_config_telegram_found: "{{ zabbix_config_telegram_files.results | selectattr('stat.exists') | list | length }}"
+  ansible.builtin.assert:
+    that:
+      - zabbix_config_telegram_found | int in [0, 2]
+      - zabbix_config_telegram_found | int == 0 or
+        lookup('ansible.builtin.file', zabbix_config_telegram_token_file) is match('[0-9]+:[A-Za-z0-9_-]{30,}$')
+      - zabbix_config_telegram_found | int == 0 or
+        lookup('ansible.builtin.file', zabbix_config_telegram_chat_file) is match('-?[0-9]+$')
+    fail_msg: >-
+      Telegram alerts need {{ zabbix_config_telegram_token_file }} and {{ zabbix_config_telegram_chat_file }}
+      as make telegram writes them. Run it again, or remove both files to send alerts to Mailpit only.
+    quiet: true
+
+- name: Open an API session
+  module_defaults:
+    ansible.builtin.uri:
+      url: "{{ zabbix_api_url }}"
+      method: POST
+      body_format: json
+      headers:
+        Content-Type: application/json-rpc
+  block:
+    - name: Log in with the lab's Admin password
+      ansible.builtin.uri:
+        body:
+          jsonrpc: "2.0"
+          method: user.login
+          id: 1
+          params: {username: Admin, password: "{{ zabbix_config_admin_password }}"}
+      register: zabbix_config_login
+      no_log: true
+
+    # A new frontend still has Zabbix's default password, so it is replaced before anything else.
+    - name: Replace the default Admin password
+      when: zabbix_config_login.json.result is not defined
+      block:
+        - name: Log in with the default password
+          ansible.builtin.uri:
+            body:
+              jsonrpc: "2.0"
+              method: user.login
+              id: 1
+              params: {username: Admin, password: zabbix, userData: true}
+          register: zabbix_config_default_login
+          no_log: true
+
+        - name: Require one of the two passwords to work
+          ansible.builtin.assert:
+            that: zabbix_config_default_login.json.result.sessionid is defined
+            fail_msg: >-
+              Admin logs in neither with secrets/zabbix-admin nor with Zabbix's default password.
+              Set it back to the one in secrets/zabbix-admin in the frontend, or recreate mon01.
+            quiet: true
+
+        - name: Set the lab's Admin password
+          ansible.builtin.uri:
+            headers:
+              Content-Type: application/json-rpc
+              Authorization: Bearer {{ zabbix_config_default_login.json.result.sessionid }}
+            body:
+              jsonrpc: "2.0"
+              method: user.update
+              id: 1
+              params:
+                userid: "{{ zabbix_config_default_login.json.result.userid }}"
+                current_passwd: zabbix
+                passwd: "{{ zabbix_config_admin_password }}"
+          register: zabbix_config_password
+          failed_when: zabbix_config_password.json.error is defined
+          changed_when: true
+          no_log: true
+
+        - name: Log in with the new password
+          ansible.builtin.uri:
+            body:
+              jsonrpc: "2.0"
+              method: user.login
+              id: 1
+              params: {username: Admin, password: "{{ zabbix_config_admin_password }}"}
+          register: zabbix_config_relogin
+          failed_when: zabbix_config_relogin.json.result is not defined
+          no_log: true
+
+    # A skipped task still registers its result, hence the second name above.
+    - name: Keep the session
+      ansible.builtin.set_fact:
+        zabbix_config_token: >-
+          {{ zabbix_config_login.json.result if zabbix_config_login.json.result is defined
+             else zabbix_config_relogin.json.result }}
+      no_log: true
+
+- name: Configure through the API
+  module_defaults:
+    ansible.builtin.uri:
+      url: "{{ zabbix_api_url }}"
+      method: POST
+      body_format: json
+      headers:
+        Content-Type: application/json-rpc
+        Authorization: Bearer {{ zabbix_config_token }}
+  block:
+    # The default host stands for a passive agent on the server. Here mon01 registers like any
+    # other host instead.
+    - name: Find the default Zabbix server host
+      ansible.builtin.uri:
+        body:
+          jsonrpc: "2.0"
+          method: host.get
+          id: 1
+          params: {output: [hostid], filter: {host: [Zabbix server]}}
+      register: zabbix_config_default_host
+      failed_when: zabbix_config_default_host.json.error is defined
+
+    - name: Remove the default Zabbix server host
+      ansible.builtin.uri:
+        body:
+          jsonrpc: "2.0"
+          method: host.delete
+          id: 1
+          params: "{{ zabbix_config_default_host.json.result | map(attribute='hostid') | list }}"
+      register: zabbix_config_default_host_removed
+      failed_when: zabbix_config_default_host_removed.json.error is defined
+      changed_when: true
+      when: zabbix_config_default_host.json.result | length > 0
+
+    # The API never returns the key, so it is written once, when PSK is not switched on yet. The
+    # key file itself never changes after it is generated.
+    - name: Read the autoregistration settings
+      ansible.builtin.uri:
+        body:
+          jsonrpc: "2.0"
+          method: autoregistration.get
+          id: 1
+          params: {output: extend}
+      register: zabbix_config_autoregistration
+      failed_when: zabbix_config_autoregistration.json.error is defined
+
+    - name: Register only agents that hold the pre-shared key
+      ansible.builtin.uri:
+        body:
+          jsonrpc: "2.0"
+          method: autoregistration.update
+          id: 1
+          params:
+            tls_accept: 2
+            tls_psk_identity: "{{ zabbix_psk_identity }}"
+            tls_psk: "{{ lookup('ansible.builtin.file', lab_secret_prefix ~ 'zabbix-psk') }}"
+      register: zabbix_config_autoregistration_set
+      failed_when: zabbix_config_autoregistration_set.json.error is defined
+      changed_when: true
+      when: zabbix_config_autoregistration.json.result.tls_accept | string != '2'
+      no_log: true
+
+    - name: Read the Telegram media type
+      ansible.builtin.uri:
+        body:
+          jsonrpc: "2.0"
+          method: mediatype.get
+          id: 1
+          params: {output: [mediatypeid, status, parameters], filter: {name: Telegram}}
+      register: zabbix_config_telegram_type
+      failed_when: zabbix_config_telegram_type.json.error is defined or zabbix_config_telegram_type.json.result | length != 1
+      when: zabbix_config_telegram_files.results | selectattr('stat.exists') | list | length == 2
+
+    # The media type ships disabled with placeholders; only the token and the parse mode change.
+    - name: Give the Telegram media type the bot token
+      vars:
+        zabbix_config_telegram_current: "{{ zabbix_config_telegram_type.json.result[0] }}"
+        zabbix_config_telegram_values:
+          api_token: "{{ lookup('ansible.builtin.file', zabbix_config_telegram_token_file) }}"
+          api_parse_mode: markdown
+        zabbix_config_telegram_parameters: >-
+          {%- set merged = [] -%}
+          {%- for parameter in zabbix_config_telegram_current.parameters -%}
+          {%-   set _ = merged.append({'name': parameter.name,
+                                       'value': zabbix_config_telegram_values.get(parameter.name, parameter.value)}) -%}
+          {%- endfor -%}
+          {{ merged }}
+      ansible.builtin.uri:
+        body:
+          jsonrpc: "2.0"
+          method: mediatype.update
+          id: 1
+          params:
+            mediatypeid: "{{ zabbix_config_telegram_current.mediatypeid }}"
+            status: 0
+            parameters: "{{ zabbix_config_telegram_parameters }}"
+      register: zabbix_config_telegram_set
+      failed_when: zabbix_config_telegram_set.json.error is defined
+      changed_when: true
+      when:
+        - zabbix_config_telegram_type is not skipped
+        - zabbix_config_telegram_current.status | string != '0'
+          or zabbix_config_telegram_current.parameters != zabbix_config_telegram_parameters
+      no_log: true
+
+# The modules talk to the frontend through the httpapi connection, set for this block only.
+- name: Configure with the community.zabbix modules
+  vars:
+    ansible_connection: httpapi
+    ansible_network_os: community.zabbix.zabbix
+    ansible_httpapi_port: "{{ zabbix_frontend_port }}"
+    ansible_httpapi_use_ssl: false
+    ansible_zabbix_url_path: ""
+    ansible_user: Admin
+    ansible_httpapi_pass: "{{ zabbix_config_admin_password }}"
+  block:
+    - name: Create the host groups
+      community.zabbix.zabbix_group:
+        host_groups: "{{ zabbix_config_host_groups }}"
+        state: present
+
+    - name: Turn registering agents into hosts
+      community.zabbix.zabbix_action:
+        name: "{{ item.name }}"
+        event_source: auto_registration
+        status: enabled
+        esc_period: 1h
+        conditions:
+          - type: host_metadata
+            operator: like
+            value: "{{ item.metadata }}"
+        operations:
+          - type: add_host
+          - type: add_to_host_group
+            host_groups: "{{ item.groups }}"
+          - type: link_to_template
+            templates: "{{ item.templates }}"
+        state: present
+      loop: "{{ zabbix_config_registrations }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: Send mail through Mailpit
+      community.zabbix.zabbix_mediatype:
+        name: Email
+        type: email
+        smtp_server: "{{ zabbix_config_smtp.server }}"
+        smtp_server_port: "{{ zabbix_config_smtp.port }}"
+        smtp_helo: "{{ zabbix_config_smtp.helo }}"
+        smtp_email: "{{ zabbix_config_smtp.sender }}"
+        status: enabled
+        state: present
+
+    # Users are only notified about hosts they can read. The group cannot log in.
+    - name: Create the on-call group, which reads every lab host group
+      vars:
+        zabbix_config_read_rights: >-
+          {{ zabbix_config_host_groups | map('community.general.dict_kv', 'host_group')
+             | map('combine', {'permission': 'read-only'}) | list }}
+      community.zabbix.zabbix_usergroup:
+        name: On-call
+        gui_access: disable
+        hostgroup_rights: "{{ zabbix_config_read_rights }}"
+        state: present
+
+    - name: Create the on-call user who receives the alerts
+      vars:
+        zabbix_config_mail_media:
+          - mediatype: Email
+            sendto: ["{{ zabbix_alert_email }}"]
+            severity: "{{ zabbix_config_alert_severity }}"
+        zabbix_config_telegram_media:
+          - mediatype: Telegram
+            sendto: "{{ lookup('ansible.builtin.file', zabbix_config_telegram_chat_file) if zabbix_config_telegram_type is not skipped else '' }}"
+            severity: "{{ zabbix_config_alert_severity }}"
+      community.zabbix.zabbix_user:
+        username: oncall
+        name: On-call
+        surname: bank-ops-lab
+        usrgrps: [On-call]
+        role_name: User role
+        passwd: "{{ lookup('ansible.builtin.file', lab_secret_prefix ~ 'zabbix-oncall') }}"
+        user_medias: >-
+          {{ zabbix_config_mail_media + (zabbix_config_telegram_media if zabbix_config_telegram_type is not skipped else []) }}
+        state: present
+
+    - name: Send Warning and worse to the on-call group
+      community.zabbix.zabbix_action:
+        name: Notify on-call
+        event_source: trigger
+        status: enabled
+        esc_period: 1h
+        pause_in_maintenance: true
+        conditions:
+          - type: trigger_severity
+            operator: ">="
+            value: warning
+        operations:
+          - type: send_message
+            send_to_groups: [On-call]
+            media_type: all
+        recovery_operations:
+          - type: notify_all_involved
+        state: present
+
+- name: Close the API session
+  ansible.builtin.uri:
+    url: "{{ zabbix_api_url }}"
+    method: POST
+    body_format: json
+    headers:
+      Content-Type: application/json-rpc
+      Authorization: Bearer {{ zabbix_config_token }}
+    body: {jsonrpc: "2.0", method: user.logout, id: 1, params: []}
+  changed_when: false

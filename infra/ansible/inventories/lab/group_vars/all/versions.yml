@@ -9,9 +9,16 @@ oracle_image: docker.io/gvenzl/oracle-free:23.26.4-slim
 flyway_image: docker.io/flyway/flyway:13.14.0
 rabbitmq_image: docker.io/library/rabbitmq:4.4.1-management
 consul_image: docker.io/hashicorp/consul:2.1.1
+mailpit_image: docker.io/axllent/mailpit:v1.35.1
 
 consul_version: 2.1.1
 java_package: java-21-openjdk-headless
+
+# Zabbix from its own repository; PostgreSQL and PHP from Oracle Linux AppStream module streams.
+zabbix_version: 7.0.32
+zabbix_series: "{{ zabbix_version.split('.')[:2] | join('.') }}"
+zabbix_postgresql_stream: "16"
+zabbix_php_stream: "8.3"
 
 wildfly_version: 42.0.1.Final
 tomcat_version: 10.1.63

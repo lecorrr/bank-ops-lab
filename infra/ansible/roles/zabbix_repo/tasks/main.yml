@@ -1,0 +1,27 @@
+# The two repositories the zabbix-release package would add, written out so the version series is
+# pinned here: Zabbix's own packages for Oracle Linux 9, and "non-supported", which carries fping.
+# Each is checked against the key Zabbix signs it with.
+- name: Trust the Zabbix package signing keys
+  ansible.builtin.rpm_key:
+    key: https://repo.zabbix.com/{{ item }}
+    state: present
+  loop: [RPM-GPG-KEY-ZABBIX-B5333005, RPM-GPG-KEY-ZABBIX-08EFA7DD]
+
+- name: Add the Zabbix package repositories
+  ansible.builtin.yum_repository:
+    name: "{{ item.name }}"
+    description: "{{ item.description }}"
+    baseurl: "{{ item.baseurl }}"
+    gpgcheck: true
+    gpgkey: "{{ item.gpgkey }}"
+  loop:
+    - name: zabbix
+      description: Zabbix {{ zabbix_series }} - $basearch
+      baseurl: https://repo.zabbix.com/zabbix/{{ zabbix_series }}/oracle/9/$basearch/
+      gpgkey: https://repo.zabbix.com/RPM-GPG-KEY-ZABBIX-B5333005
+    - name: zabbix-non-supported
+      description: Zabbix non-supported - $basearch
+      baseurl: https://repo.zabbix.com/non-supported/rhel/9/$basearch/
+      gpgkey: https://repo.zabbix.com/RPM-GPG-KEY-ZABBIX-08EFA7DD
+  loop_control:
+    label: "{{ item.name }}"

@@ -1,0 +1,67 @@
+- name: Install the Zabbix server for PostgreSQL
+  ansible.builtin.dnf:
+    name:
+      - zabbix-server-pgsql-{{ zabbix_version }}
+      - zabbix-sql-scripts-{{ zabbix_version }}
+    state: present
+
+- name: Ask the package where its PostgreSQL schema is  # noqa: command-instead-of-module (no module lists a package's files)
+  ansible.builtin.command: rpm -ql zabbix-sql-scripts
+  register: zabbix_server_sql_files
+  changed_when: false
+
+- name: Check whether the schema is loaded
+  become: true
+  become_user: postgres
+  ansible.builtin.command: psql -AtX -d zabbix -c "SELECT to_regclass('public.dbversion') IS NOT NULL"
+  register: zabbix_server_schema
+  changed_when: false
+
+# Loaded as the zabbix role, so the server and the frontend own every table they use.
+- name: Load the schema and the initial data
+  vars:
+    zabbix_server_schema_file: >-
+      {{ zabbix_server_sql_files.stdout_lines | select('search', '/postgresql/server\.sql\.gz$') | first }}
+  become: true
+  become_user: postgres
+  ansible.builtin.shell:
+    cmd: >-
+      set -o pipefail;
+      { echo 'SET ROLE zabbix;'; zcat {{ zabbix_server_schema_file }}; }
+      | psql -X -q -v ON_ERROR_STOP=1 -d zabbix
+    executable: /bin/bash
+  when: zabbix_server_schema.stdout != 't'
+  changed_when: true
+
+- name: Configure the server
+  ansible.builtin.lineinfile:
+    path: /etc/zabbix/zabbix_server.conf
+    regexp: "^#? ?{{ item.key }}="
+    line: "{{ item.key }}={{ item.value }}"
+  loop: "{{ zabbix_server_settings | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}"
+  notify: Restart zabbix-server
+
+- name: Give the server its database password
+  ansible.builtin.lineinfile:
+    path: /etc/zabbix/zabbix_server.conf
+    regexp: "^#? ?DBPassword="
+    line: DBPassword={{ lookup('ansible.builtin.file', lab_secret_prefix ~ 'zabbix-db') }}
+  no_log: true
+  diff: false
+  notify: Restart zabbix-server
+
+- name: Start the server
+  ansible.builtin.systemd_service:
+    name: zabbix-server
+    enabled: true
+    state: started
+
+- name: Restart the server now if its settings changed
+  ansible.builtin.meta: flush_handlers
+
+- name: Wait until the server accepts agent connections
+  ansible.builtin.wait_for:
+    port: 10051
+    timeout: 120

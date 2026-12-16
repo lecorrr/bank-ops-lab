@@ -1,0 +1,36 @@
+zabbix_config_admin_password: "{{ lookup('ansible.builtin.file', lab_secret_prefix ~ 'zabbix-admin') }}"
+
+zabbix_config_host_groups: [bankops/prod, bankops/test, bankops/monitoring]
+
+# What a registering agent becomes, by its host metadata (roles/zabbix_agent2). A host can match
+# several actions; Zabbix applies all of them.
+zabbix_config_registrations:
+  - name: Register prod hosts
+    metadata: env=prod
+    groups: [bankops/prod]
+    templates: [Linux by Zabbix agent active]
+  - name: Register test hosts
+    metadata: env=test
+    groups: [bankops/test]
+    templates: [Linux by Zabbix agent active]
+  - name: Register the monitoring host
+    metadata: role:monitoring
+    groups: [bankops/monitoring]
+    templates: [Linux by Zabbix agent active, Zabbix server health]
+
+# Alerts: everything from Warning up goes to the on-call group, by mail to Mailpit and, once a
+# bot token is in place, by Telegram.
+zabbix_config_smtp:
+  server: mailpit
+  port: 1025
+  helo: bankops.lab
+  sender: zabbix@bankops.lab
+zabbix_config_telegram_token_file: "{{ lab_secret_prefix }}telegram-bot-token"
+zabbix_config_telegram_chat_file: "{{ lab_secret_prefix }}telegram-chat-id"
+zabbix_config_alert_severity:
+  not_classified: false
+  information: false
+  warning: true
+  average: true
+  high: true
+  disaster: true

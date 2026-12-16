@@ -1,0 +1,64 @@
+# The monitoring stage is done when every lab host has registered and its agent reports in.
+- name: Log in to read the hosts
+  ansible.builtin.uri:
+    url: "{{ zabbix_api_url }}"
+    method: POST
+    body_format: json
+    headers:
+      Content-Type: application/json-rpc
+    body:
+      jsonrpc: "2.0"
+      method: user.login
+      id: 1
+      params: {username: Admin, password: "{{ zabbix_config_admin_password }}"}
+  register: zabbix_config_verify_login
+  failed_when: zabbix_config_verify_login.json.result is not defined
+  no_log: true
+
+- name: Wait until every lab host reports to Zabbix
+  ansible.builtin.uri:
+    url: "{{ zabbix_api_url }}"
+    method: POST
+    body_format: json
+    headers:
+      Content-Type: application/json-rpc
+      Authorization: Bearer {{ zabbix_config_verify_login.json.result }}
+    body:
+      jsonrpc: "2.0"
+      method: host.get
+      id: 1
+      params:
+        output: [host, active_available]
+        filter: {host: "{{ groups['lab_hosts'] }}"}
+  register: zabbix_config_hosts
+  until: >-
+    zabbix_config_hosts.json.result | default([]) | selectattr('active_available', 'equalto', '1')
+    | list | length == groups['lab_hosts'] | length
+  retries: 36
+  delay: 5
+  failed_when: false
+
+- name: Require every lab host to report
+  vars:
+    zabbix_config_reporting: >-
+      {{ zabbix_config_hosts.json.result | default([]) | selectattr('active_available', 'equalto', '1')
+         | map(attribute='host') | list }}
+    zabbix_config_silent: "{{ groups['lab_hosts'] | difference(zabbix_config_reporting) | sort }}"
+  ansible.builtin.assert:
+    that: zabbix_config_silent | length == 0
+    fail_msg: >-
+      Not reporting to Zabbix after 3 minutes: {{ zabbix_config_silent | join(', ') }}. Read
+      podman exec <host> tail /var/log/zabbix/zabbix_agent2.log, then
+      podman exec mon01 tail /var/log/zabbix/zabbix_server.log
+    quiet: true
+
+- name: Close the session
+  ansible.builtin.uri:
+    url: "{{ zabbix_api_url }}"
+    method: POST
+    body_format: json
+    headers:
+      Content-Type: application/json-rpc
+      Authorization: Bearer {{ zabbix_config_verify_login.json.result }}
+    body: {jsonrpc: "2.0", method: user.logout, id: 1, params: []}
+  changed_when: false

@@ -1,0 +1,12 @@
+# Zabbix: server, database and frontend on mon01, agent 2 on every lab host. The agents make
+# active checks only and register themselves over TLS with a pre-shared key; their host metadata
+# decides the host groups and templates (roles/zabbix_config).
+zabbix_server_host: mon01
+zabbix_psk_identity: bankops-lab
+# The frontend as the desktop sees it, published by mon01 on loopback.
+zabbix_frontend_port: 8090
+zabbix_api_url: http://127.0.0.1:{{ zabbix_frontend_port }}/api_jsonrpc.php
+
+# The mail server stand-in that receives Zabbix alerts; its web inbox is on loopback.
+mailpit_ui_port: 8025
+zabbix_alert_email: oncall@bankops.lab

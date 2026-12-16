@@ -1,0 +1,8 @@
+# Every setting the server gets on top of the package's configuration file.
+zabbix_server_settings:
+  # The default, localhost, can resolve to ::1, which pg_hba.conf does not allow, and libpq gives
+  # up after a refused login instead of trying 127.0.0.1 next.
+  DBHost: 127.0.0.1
+  LogFile: /var/log/zabbix/zabbix_server.log
+  # The server rotates its own log at this size in MB and keeps one older file.
+  LogFileSize: 16

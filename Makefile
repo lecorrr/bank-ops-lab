@@ -6,7 +6,7 @@ SHELL := /bin/bash
 ENV ?= prod
 PLAYBOOK := cd infra/ansible && uv run --locked ansible-playbook
 
-.PHONY: help check lint-ansible build site lab middleware hosts apps smoke
+.PHONY: help check lint-ansible build site lab middleware hosts apps monitoring smoke
 
 help: ## List the targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-13s %s\n", $$1, $$2}'
@@ -24,7 +24,7 @@ lint-ansible: ## ansible-lint and a syntax check of every playbook
 build: ## Build the two WARs that the apps playbook deploys
 	cd apps && ./mvnw -B -ntp -DskipITs package
 
-site: build ## The whole lab: desktop, middleware, hosts and applications
+site: build ## The whole lab: desktop, middleware, hosts, applications and monitoring
 	$(PLAYBOOK) playbooks/site.yml
 
 lab: ## Stage 1: prerequisites, secrets, lab CA, downloads, the Oracle Linux hosts
@@ -38,6 +38,9 @@ hosts: ## Stage 3: WildFly, Tomcat, Apache, Nginx, Traefik and Consul agents on 
 
 apps: build ## Stage 4: rules, B2 services, bo-web (rolling) and the back office
 	$(PLAYBOOK) playbooks/apps.yml
+
+monitoring: ## Stage 5: Zabbix on mon01, Mailpit, agents on every host
+	$(PLAYBOOK) playbooks/monitoring.yml
 
 smoke: ## A payment end to end through the edge: make smoke ENV=prod|test
 	uv run tools/smoke.py --env $(ENV)

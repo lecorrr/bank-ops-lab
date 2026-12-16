@@ -1,0 +1,19 @@
+# Mailpit stands in for the bank's mail server: Zabbix sends its alerts here, and the inbox is a
+# web page on loopback. Like cbs-sim it is a stand-in, so it runs as a Quadlet unit on the desktop.
+- name: Install the Mailpit unit
+  ansible.builtin.template:
+    src: mailpit.container.j2
+    dest: "{{ lab_quadlet_dir }}/mailpit.container"
+    mode: "0600"
+  register: mailpit_unit
+
+- name: Let systemd generate the unit
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+    scope: user
+
+- name: Start Mailpit
+  ansible.builtin.systemd_service:
+    name: mailpit.service
+    state: "{{ 'restarted' if mailpit_unit.changed else 'started' }}"
+    scope: user

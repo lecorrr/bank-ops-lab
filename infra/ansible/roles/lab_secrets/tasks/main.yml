@@ -5,9 +5,12 @@
     mode: "0700"
 
 - name: Generate the secrets shared by both environments
+  vars:
+    lab_secrets_length: "{{ 64 if item.kind == 'psk' else 24 }}"
+    lab_secrets_chars: "{{ ['0123456789abcdef'] if item.kind == 'psk' else ['ascii_letters', 'digits'] }}"
   ansible.builtin.copy:
     dest: "{{ lab_secret_dir }}/{{ item.name }}"
-    content: "{{ lookup('ansible.builtin.password', '/dev/null', length=24, chars=['ascii_letters', 'digits']) }}"
+    content: "{{ lookup('ansible.builtin.password', '/dev/null', length=lab_secrets_length | int, chars=lab_secrets_chars) }}"
     mode: "0600"
     force: false
   no_log: true

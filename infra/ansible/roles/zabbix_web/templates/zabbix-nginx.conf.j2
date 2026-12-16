@@ -1,0 +1,62 @@
+# Managed by Ansible (bank-ops-lab). The Zabbix frontend, following the zabbix-nginx-conf
+# package; the desktop reaches it on loopback port {{ zabbix_frontend_port }}.
+server {
+    listen 80 default_server;
+    server_name _;
+
+    root {{ zabbix_web_root }};
+    index index.php;
+
+    location = /favicon.ico {
+        log_not_found off;
+    }
+
+    location / {
+        try_files $uri $uri/ =404;
+    }
+
+    location /assets {
+        access_log off;
+        expires 10d;
+    }
+
+    location ~ /\.ht {
+        deny all;
+    }
+
+    location ~ /(api\/|conf[^\.]|include|locale) {
+        deny all;
+        return 404;
+    }
+
+    location /vendor {
+        deny all;
+        return 404;
+    }
+
+    location ~ [^/]\.php(/|$) {
+        fastcgi_pass unix:/run/php-fpm/zabbix.sock;
+        fastcgi_split_path_info ^(.+\.php)(/.+)$;
+        fastcgi_index index.php;
+
+        fastcgi_param DOCUMENT_ROOT {{ zabbix_web_root }};
+        fastcgi_param SCRIPT_FILENAME {{ zabbix_web_root }}$fastcgi_script_name;
+        fastcgi_param PATH_TRANSLATED {{ zabbix_web_root }}$fastcgi_script_name;
+
+        include fastcgi_params;
+        fastcgi_param QUERY_STRING $query_string;
+        fastcgi_param REQUEST_METHOD $request_method;
+        fastcgi_param CONTENT_TYPE $content_type;
+        fastcgi_param CONTENT_LENGTH $content_length;
+
+        fastcgi_intercept_errors on;
+        fastcgi_ignore_client_abort off;
+        fastcgi_connect_timeout 60;
+        fastcgi_send_timeout 180;
+        fastcgi_read_timeout 180;
+        fastcgi_buffer_size 128k;
+        fastcgi_buffers 4 256k;
+        fastcgi_busy_buffers_size 256k;
+        fastcgi_temp_file_write_size 256k;
+    }
+}

@@ -1,0 +1,34 @@
+# Zabbix: server, database and frontend on mon01, Mailpit for its mail, the configuration
+# through the API, then an agent on every lab host. Zabbix is configured before the agents
+# start, so each agent registers into finished settings.
+- name: Run the Zabbix server, its database and its frontend on mon01
+  hosts: monitoring
+  become: true
+  roles:
+    - zabbix_repo
+    - zabbix_postgresql
+    - zabbix_server
+    - zabbix_web
+
+- name: Run Mailpit and configure Zabbix through its API
+  hosts: controller
+  gather_facts: false
+  roles:
+    - mailpit
+    - zabbix_config
+
+- name: Put Zabbix agent 2 on every lab host
+  hosts: lab_hosts
+  become: true
+  roles:
+    - zabbix_repo
+    - zabbix_agent2
+
+- name: Check that every lab host reports to Zabbix
+  hosts: controller
+  gather_facts: false
+  tasks:
+    - name: Wait for the agents
+      ansible.builtin.include_role:
+        name: zabbix_config
+        tasks_from: verify
