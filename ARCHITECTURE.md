@@ -47,6 +47,21 @@ Transient failures (database, broker, simulator unavailable) are retried in plac
 backoff. Malformed or permanently failing messages are rejected; after five deliveries RabbitMQ
 dead-letters them to `b2.dead-letter`.
 
+## Monitoring
+
+```
+ every host: Zabbix agent 2 --TLS, PSK, port 10051--> mon01: Zabbix server --> PostgreSQL 16
+                                                         |  frontend (Nginx, PHP-FPM) on :80
+                                                         +--SMTP--> Mailpit (desktop)
+                                                         +--HTTPS--> Telegram Bot API
+```
+
+mon01 belongs to neither environment: it sits on both networks and watches both. Agents run in
+active mode only. On first contact an agent sends its host metadata, for example
+`bankops env=prod role:wildfly`, and autoregistration actions match on it to put the host in
+`bankops/prod`, `bankops/test` or `bankops/monitoring` and link its templates. Problems from
+Warning up are sent to the on-call user and stay quiet while a host is in maintenance.
+
 ## Environments and ports
 
 prod and test share one Oracle instance (one PDB each) and nothing else. Every port is
@@ -62,6 +77,8 @@ published on the desktop's loopback only.
 | cbs-sim, fault injection | 18080 | 18081 |
 | Oracle listener | 1521 (both PDBs) | |
 | SSH to the hosts | 2201 to 2204 | 2205 |
+| Zabbix frontend on mon01, SSH to mon01 | 8090, 2206 (both environments) | |
+| Mailpit web inbox | 8025 (both environments) | |
 
 ## Who may call whom
 
@@ -73,6 +90,9 @@ published on the desktop's loopback only.
 | Apache | Tomcat over AJP on 127.0.0.1 |
 | back office | Oracle as `bo_backoffice` |
 | b2-relay, b2-worker | Oracle as `bo_b2`, RabbitMQ as `b2`, Consul KV (one key), cbs-sim |
+| Zabbix agent 2 (every host) | the Zabbix server on mon01, TLS with the pre-shared key |
+| Zabbix server | its PostgreSQL on mon01, Mailpit over SMTP, the Telegram Bot API |
+| Zabbix frontend | its PostgreSQL on mon01 |
 | Ansible | everything, through SSH, the management APIs and `podman exec` |
 
 The database grants mirror this: `bo_web` reads clients and accounts and inserts submissions,
@@ -100,6 +120,12 @@ no application can write a status the workflow does not allow.
 - **Deploys drain first.** bo-web rolls one node at a time: Consul maintenance mode, deploy,
   readiness, back into the pool. The back office has one node, so its deploy is a short planned
   outage.
+- **Agents only connect out.** Zabbix agent 2 runs with an empty `Server`, so no host opens a
+  port for monitoring, and every agent connection is TLS with a pre-shared key. A new host needs
+  no work in Zabbix: autoregistration places it by its metadata.
+- **Zabbix is configured through its API.** Host groups, actions, media types and users come
+  from the zabbix_config role, so a rebuilt mon01 comes back the same. Mailpit stands in for
+  the bank's mail relay, the way cbs-sim stands in for core banking.
 - **Secrets are generated per machine.** The lab_secrets role writes them to
   `~/.local/share/bank-ops-lab/secrets` (mode 0600) and nothing secret enters the repository or
   a command line: passwords reach Oracle on stdin, containers get Podman secrets, files on the
@@ -122,12 +148,15 @@ payments, and the services between them.
 | A service floods or poisons the queues | Least-privilege RabbitMQ user; delivery limit and dead-lettering |
 | A forged rule set | Only the rules token may write the key; the worker validates every version |
 | Secrets leak through the repository or logs | Generated per machine, never committed; `no_log` on every task that handles them |
+| A rogue agent registers a host or sends false data | Agents need the pre-shared key; autoregistration accepts PSK connections only |
+| Monitoring opens a way into the hosts | Agents listen on no port, and agent 2 refuses `system.run` by default |
 
 **Known gaps, accepted for a lab:** hops inside the Podman networks are plain HTTP, AMQP and
 Oracle Net (Consul gossip is encrypted); the Traefik dashboard has no login, so it is published
 on loopback only; downloads are checked against their publishers' SHA-256 files over TLS, not
 against signatures; the Podman secret driver stores secrets unencrypted under the user's home;
-the lab CA key lives on the desktop.
+the lab CA key lives on the desktop; the Zabbix frontend is plain HTTP, published on loopback
+only, and all agents share one pre-shared key.
 
 **Did we do a good job?** The Oracle integration test checks the grants (`ORA-41900`, a missing
 privilege, for what a user must not do, and that the attempt changed nothing), the API tests
@@ -138,6 +167,8 @@ path. A review by someone else is still owed.
 
 Memory limits per container, in MB: Oracle 3072; RabbitMQ 4 x 512; Consul servers 4 x 256;
 edge01 768 (dnf needs it, the edge itself much less), app01 and app02 1024 each, bo01 1024,
-test01 3072 (both application servers); B2 relays and workers 4 x 256; cbs-sim 2 x 192. About
-14.5 GB of limits and 8 to 9 GB in actual use, which leaves room for the single-node OKD of 0.3
-(about 14 GB) on a 32 GB desktop if the test environment is stopped.
+test01 3072 (both application servers); B2 relays and workers 4 x 256; cbs-sim 2 x 192; mon01
+1536 (PostgreSQL, the Zabbix server, PHP-FPM and Nginx); Mailpit 128. About 16 GB of limits.
+Before monitoring the lab used 8 to 9 GB; mon01's share is still to be measured. That leaves
+room for the single-node OKD of 0.3 (about 14 GB) on a 32 GB desktop if the test environment is
+stopped.

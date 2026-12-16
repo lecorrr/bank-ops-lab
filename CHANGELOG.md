@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- mon01: Zabbix 7.0 LTS server and frontend on PostgreSQL 16, installed from the Zabbix
+  repository and configured through its API.
+- Zabbix agent 2 on every host: active only, TLS with a pre-shared key, autoregistration by host
+  metadata (environment and roles).
+- Alerts from Warning up to an on-call user, by mail to Mailpit and to Telegram after
+  `make telegram`.
+- `make monitoring` waits until every host reports.
+
 ## 0.1.0 - 2026-12-16
 
 First version: the system, two environments and the automation that builds them.

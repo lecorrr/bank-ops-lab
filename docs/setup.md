@@ -32,9 +32,10 @@ sudo systemctl daemon-reload
 
 ### Ports
 
-The lab publishes loopback ports 1521, 2201 to 2205, 5672, 5673, 8088, 8089, 8443, 8500, 8501,
-9443, 9990 to 9992, 15672, 15673, 18080 and 18081. Docker can keep running; the first playbook
-stops with the port and the command to find its owner if something already listens there.
+The lab publishes loopback ports 1521, 2201 to 2206, 5672, 5673, 8025, 8088, 8089, 8090, 8443,
+8500, 8501, 9443, 9990 to 9992, 15672, 15673, 18080 and 18081. Docker can keep running; the first
+playbook stops with the port and the command to find its owner if something already listens
+there.
 
 ## 2. Build and run
 
@@ -43,10 +44,10 @@ cd ~/projects/bank-ops-lab
 make site
 ```
 
-`make site` builds the WARs and runs the four playbooks in order (`make lab`, `make middleware`,
-`make hosts`, `make apps` run one stage each). The first run downloads about 4 GB and takes 20
-to 40 minutes, most of it Oracle creating its two pluggable databases and dnf on the hosts. Later
-runs change only what changed.
+`make site` builds the WARs and runs the five playbooks in order (`make lab`, `make middleware`,
+`make hosts`, `make apps`, `make monitoring` run one stage each). The first run downloads about
+4 GB and takes 20 to 40 minutes, most of it Oracle creating its two pluggable databases and dnf
+on the hosts. Later runs change only what changed.
 
 Then check both environments end to end:
 
@@ -69,7 +70,27 @@ Prod holds payments submitted outside 08:00 to 20:00 Kyiv time for review, so ou
 hours the smoke test approves the routine payment as `operator1`. Test has no such rule, and
 there the payment goes straight to POSTED.
 
-## 3. Where things are
+## 3. Monitoring
+
+mon01 runs Zabbix 7.0 LTS: the server, its PostgreSQL database and the frontend at
+http://127.0.0.1:8090. Every host, mon01 included, runs Zabbix agent 2 in active mode: the agent
+connects to the server over TLS with a pre-shared key and listens on no port. On first contact
+it registers itself, and its host metadata (environment and roles) decides its host group and
+templates, so a new host needs no work in the frontend. `make monitoring` ends by waiting until
+every host reports.
+
+Problems from Warning up go to the on-call user, by mail to Mailpit (the lab's stand-in mail
+server, http://127.0.0.1:8025) and to Telegram once a bot is connected:
+
+1. In Telegram, create a bot with @BotFather and copy the token it gives you.
+2. Run `make telegram`. It asks for the token without showing it, waits for you to send the bot
+   a message, answers in that chat, and saves the token and the chat id in `secrets/`.
+3. Run `make monitoring` to hand both to Zabbix.
+
+To try delivery without waiting for a real problem, open Alerts > Media types in the frontend
+and use Test next to Email or Telegram.
+
+## 4. Where things are
 
 Generated once per machine, never in the repository:
 
@@ -87,6 +108,8 @@ Generated once per machine, never in the repository:
 | http://127.0.0.1:8500/ui (Consul) | token in `secrets/prod-consul-management` |
 | http://127.0.0.1:8088/dashboard/ (Traefik) | no login, loopback only |
 | http://127.0.0.1:9990 (WildFly on app01) | `admin`, `secrets/prod-wildfly-admin` |
+| http://127.0.0.1:8090 (Zabbix) | `Admin`, `secrets/zabbix-admin` |
+| http://127.0.0.1:8025 (Mailpit, where alert mail arrives) | no login, loopback only |
 
 The test environment uses the `test-` files and the ports in [ARCHITECTURE.md](../ARCHITECTURE.md).
 To trust the CA in Chrome on Linux:
@@ -104,14 +127,15 @@ curl --cacert $S/pki/ca.crt -H "Authorization: Bearer $(cat $S/secrets/prod-clie
      https://bo.localhost:8443/bo-web/api/v1/documents
 ```
 
-## 4. Day to day
+## 5. Day to day
 
 ```bash
-systemctl --user list-units 'oracle*' 'rabbit*' 'consul*' 'cbs-sim-*' 'b2-*'
+systemctl --user list-units 'oracle*' 'rabbit*' 'consul*' 'cbs-sim-*' 'b2-*' mailpit
 journalctl --user -u b2-worker-prod -f           # JSON log lines
 podman ps --format '{{.Names}}\t{{.Status}}'
 podman exec -it app01 journalctl -u wildfly -f   # a service on a host
 podman exec -it edge01 tail -f /var/log/nginx/bankops_access.json
+podman exec -it mon01 tail -f /var/log/zabbix/zabbix_server.log
 ```
 
 After a reboot or a power cut everything comes back by itself: lingering keeps your user
@@ -126,12 +150,12 @@ images only if they changed.
 The hosts are created once and only started afterwards, so a new port or memory limit in the
 inventory needs the host recreated: `podman rm -f app01`, then `make lab hosts apps`.
 
-## 5. Starting over
+## 6. Starting over
 
 ```bash
-systemctl --user stop 'b2-*' 'cbs-sim-*' 'rabbit*' 'consul*' oracle
-podman rm -f edge01 app01 app02 bo01 test01
-rm ~/.config/containers/systemd/{oracle,rabbit*,consul*,cbs-sim-*,b2-*}.container
+systemctl --user stop 'b2-*' 'cbs-sim-*' 'rabbit*' 'consul*' oracle mailpit
+podman rm -f edge01 app01 app02 bo01 test01 mon01
+rm ~/.config/containers/systemd/{oracle,mailpit,rabbit*,consul*,cbs-sim-*,b2-*}.container
 systemctl --user daemon-reload
 podman volume ls -q | grep '^bankops-' | xargs -r podman volume rm
 podman secret ls --format '{{.Name}}' | grep '^bankops-' | xargs -r podman secret rm
@@ -153,3 +177,7 @@ rm -rf ~/.local/share/bank-ops-lab
   older image need `podman rm -f` and a new run.
 - **A host's SSH key changed.** The host was recreated; the lab playbook pins the new key. If
   you recreated it by hand, run `make lab` again.
+- **A host does not report to Zabbix.** The agent's log says why:
+  `podman exec app01 tail /var/log/zabbix/zabbix_agent2.log`. A TLS error there means its key and
+  Zabbix's differ, which happens when `secrets/zabbix-psk` was regenerated while mon01 kept the
+  old one; recreate mon01 with `podman rm -f mon01`, then `make lab hosts monitoring`.

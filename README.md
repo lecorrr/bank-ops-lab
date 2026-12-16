@@ -8,7 +8,8 @@ rest in a back office, and accepted payments are posted to a core banking simula
 The point is the operations side: two environments installed by Ansible on Oracle Linux hosts,
 a WildFly pair behind Traefik and Nginx, Tomcat behind Apache, an Oracle schema with least
 privilege per application, a RabbitMQ cluster with quorum queues, Consul for discovery and
-configuration with ACLs on, and the Python services as Podman Quadlet units.
+configuration with ACLs on, the Python services as Podman Quadlet units, and Zabbix watching
+every host.
 
 ## What runs
 
@@ -22,6 +23,7 @@ configuration with ACLs on, and the Python services as Podman Quadlet units.
 | Oracle Database Free 23.26 | PDB BOPROD | PDB BOTEST |
 | RabbitMQ 4.4, quorum queues and a dead-letter queue | 3 nodes | 1 node |
 | Consul 2.1, ACLs deny by default; rules in the KV store | 3 servers | 1 server |
+| Zabbix 7.0 LTS on PostgreSQL 16, agent 2 on every host; alerts by mail and Telegram | mon01 | mon01 |
 
 The hosts are Oracle Linux 9 containers with systemd and SSH, so Ansible treats them as
 servers. [ARCHITECTURE.md](ARCHITECTURE.md) has the data flow, ports, decisions and the threat
@@ -59,7 +61,8 @@ the production profile. In CI the Python suites also run against real RabbitMQ a
 
 ## Roadmap
 
-- 0.2: monitoring with Zabbix 7.0 LTS, Grafana, and ELK fed by the JSON logs every part already writes
+- 0.2: monitoring. Done: Zabbix 7.0 LTS with agents on every host and alerting. Next: templates
+  for each service, ELK fed by the JSON logs every part already writes, and Grafana
 - 0.3: OKD 4 on a single node, with bo-web deployed there as well
 - 0.4: vendor-style releases rolled from test to prod with a database migration, a smoke test and rollback
 - 0.5: incident drills with runbooks and postmortems
