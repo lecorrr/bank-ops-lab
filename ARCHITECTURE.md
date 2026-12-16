@@ -62,6 +62,11 @@ active mode only. On first contact an agent sends its host metadata, for example
 `bankops/prod`, `bankops/test` or `bankops/monitoring` and link its templates. Problems from
 Warning up are sent to the on-call user and stay quiet while a host is in maintenance.
 
+The playbook starts the agents one host at a time, each once the host before it has
+registered. On a new database, six agents registering in the same second made two Zabbix
+trappers insert the same first row into its id table; PostgreSQL aborted the loser's
+transaction, and Zabbix retried that host only two minutes later.
+
 ## Environments and ports
 
 prod and test share one Oracle instance (one PDB each) and nothing else. Every port is

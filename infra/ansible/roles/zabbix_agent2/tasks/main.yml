@@ -26,8 +26,10 @@
     label: "{{ item.key }}"
   notify: Restart zabbix-agent2
 
-- name: Start the agent
+# The first start is left to the monitoring playbook, which starts the agents one host at a time
+# (roles/zabbix_config/tasks/agents.yml).
+- name: Start the agent at boot
   ansible.builtin.systemd_service:
     name: zabbix-agent2
     enabled: true
-    state: started
+  register: zabbix_agent2_service

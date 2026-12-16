@@ -1,5 +1,8 @@
-# The monitoring stage is done when every lab host has registered and its agent reports in.
-- name: Log in to read the hosts
+# Starts the agents one host at a time, then waits until every lab host reports. On a new
+# database, Zabbix on PostgreSQL loses a registration when agents register in the same second:
+# two of them race to insert the first row of its id table, the loser's transaction is aborted,
+# and Zabbix retries that host only two minutes later. One registration at a time avoids it.
+- name: Log in to follow the agents
   ansible.builtin.uri:
     url: "{{ zabbix_api_url }}"
     method: POST
@@ -11,10 +14,18 @@
       method: user.login
       id: 1
       params: {username: Admin, password: "{{ zabbix_config_admin_password }}"}
-  register: zabbix_config_verify_login
-  failed_when: zabbix_config_verify_login.json.result is not defined
+  register: zabbix_config_agents_login
+  failed_when: zabbix_config_agents_login.json.result is not defined
   no_log: true
 
+- name: Start each agent once the host before it has registered
+  ansible.builtin.include_tasks: start_agent.yml
+  loop: "{{ groups['lab_hosts'] }}"
+  loop_control:
+    loop_var: zabbix_config_agent_host
+
+# Availability comes from the agents' heartbeats, sent once a minute: a host reports about a
+# minute after its agent starts, and about three minutes after if Zabbix had to retry it.
 - name: Wait until every lab host reports to Zabbix
   ansible.builtin.uri:
     url: "{{ zabbix_api_url }}"
@@ -22,7 +33,7 @@
     body_format: json
     headers:
       Content-Type: application/json-rpc
-      Authorization: Bearer {{ zabbix_config_verify_login.json.result }}
+      Authorization: Bearer {{ zabbix_config_agents_login.json.result }}
     body:
       jsonrpc: "2.0"
       method: host.get
@@ -34,7 +45,7 @@
   until: >-
     zabbix_config_hosts.json.result | default([]) | selectattr('active_available', 'equalto', '1')
     | list | length == groups['lab_hosts'] | length
-  retries: 36
+  retries: 48
   delay: 5
   failed_when: false
 
@@ -47,7 +58,7 @@
   ansible.builtin.assert:
     that: zabbix_config_silent | length == 0
     fail_msg: >-
-      Not reporting to Zabbix after 3 minutes: {{ zabbix_config_silent | join(', ') }}. Read
+      Not reporting to Zabbix after 4 minutes: {{ zabbix_config_silent | join(', ') }}. Read
       podman exec <host> tail /var/log/zabbix/zabbix_agent2.log, then
       podman exec mon01 tail /var/log/zabbix/zabbix_server.log
     quiet: true
@@ -59,6 +70,6 @@
     body_format: json
     headers:
       Content-Type: application/json-rpc
-      Authorization: Bearer {{ zabbix_config_verify_login.json.result }}
+      Authorization: Bearer {{ zabbix_config_agents_login.json.result }}
     body: {jsonrpc: "2.0", method: user.logout, id: 1, params: []}
   changed_when: false

@@ -1,4 +1,6 @@
+# A stopped agent stays stopped here: the monitoring playbook starts it in its turn.
 - name: Restart zabbix-agent2
   ansible.builtin.systemd_service:
     name: zabbix-agent2
     state: restarted
+  when: zabbix_agent2_service.status.ActiveState == 'active'

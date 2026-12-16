@@ -1,0 +1,39 @@
+# One lab host's turn in agents.yml: start its agent if it is stopped, then wait until Zabbix has
+# registered the host before the next agent starts. A host registered on an earlier run passes the
+# wait at once.
+- name: Start the agent on {{ zabbix_config_agent_host }}
+  delegate_to: "{{ zabbix_config_agent_host }}"
+  become: true
+  ansible.builtin.systemd_service:
+    name: zabbix-agent2
+    state: started
+
+# The agent registers on its first contact. A registration Zabbix had to retry shows up about two
+# minutes later, which the wait still covers.
+- name: Wait until Zabbix has registered {{ zabbix_config_agent_host }}
+  ansible.builtin.uri:
+    url: "{{ zabbix_api_url }}"
+    method: POST
+    body_format: json
+    headers:
+      Content-Type: application/json-rpc
+      Authorization: Bearer {{ zabbix_config_agents_login.json.result }}
+    body:
+      jsonrpc: "2.0"
+      method: host.get
+      id: 1
+      params: {output: [hostid], filter: {host: ["{{ zabbix_config_agent_host }}"]}}
+  register: zabbix_config_agent_host_found
+  until: zabbix_config_agent_host_found.json.result | default([]) | length == 1
+  retries: 90
+  delay: 2
+  failed_when: false
+
+- name: Require Zabbix to have registered {{ zabbix_config_agent_host }}
+  ansible.builtin.assert:
+    that: zabbix_config_agent_host_found.json.result | default([]) | length == 1
+    fail_msg: >-
+      Zabbix did not register {{ zabbix_config_agent_host }} within 3 minutes of starting its
+      agent. Read podman exec {{ zabbix_config_agent_host }} tail /var/log/zabbix/zabbix_agent2.log,
+      then podman exec mon01 tail /var/log/zabbix/zabbix_server.log
+    quiet: true

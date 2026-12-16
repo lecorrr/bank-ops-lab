@@ -8,7 +8,7 @@
   metadata (environment and roles).
 - Alerts from Warning up to an on-call user, by mail to Mailpit and to Telegram after
   `make telegram`.
-- `make monitoring` waits until every host reports.
+- `make monitoring` starts the agents one host at a time and waits until every host reports.
 
 ## 0.1.0 - 2026-12-16
 
