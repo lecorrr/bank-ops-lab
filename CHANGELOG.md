@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.0 - 2026-12-11
+## 0.1.0 - 2026-12-16
 
 First version: the system, two environments and the automation that builds them.
 
