@@ -20,10 +20,20 @@
     mode: "0640"
   register: bo_backoffice_release
 
+# What Tomcat serves is the WAR in webapps, not the release file, so the decision compares them.
+- name: Read the WAR that Tomcat serves
+  ansible.builtin.stat:
+    path: "{{ tomcat_base }}/webapps/backoffice.war"
+    checksum_algorithm: sha1
+  register: bo_backoffice_served
+
 # The back office runs on one node, so a deploy is a short planned outage: drain, stop Tomcat,
 # replace the WAR, start, wait for readiness, undrain.
-- name: Deploy the release  # noqa: no-handler (an ordered rollout, not a reaction)
-  when: bo_backoffice_release.changed
+- name: Deploy the release
+  when: >-
+    bo_backoffice_release.changed
+    or not bo_backoffice_served.stat.exists
+    or bo_backoffice_served.stat.checksum != bo_backoffice_release.checksum
   environment:
     CONSUL_HTTP_TOKEN: "{{ lookup('ansible.builtin.file', lab_secret_prefix ~ bo_env ~ '-consul-bo-backoffice-secret') }}"
   block:
@@ -75,3 +85,13 @@
     - name: Put the back office back into the load balancer
       ansible.builtin.command: consul maint -disable -service=bo-backoffice
       changed_when: true
+
+# Whether or not this run deployed, the back office has to serve: a run that ends with it down
+# fails here instead of reporting ok.
+- name: Check that the back office answers ready through Apache
+  ansible.builtin.uri:
+    url: http://127.0.0.1/backoffice/health/ready
+  register: bo_backoffice_ready_now
+  until: bo_backoffice_ready_now.status == 200
+  retries: 6
+  delay: 5

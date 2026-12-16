@@ -139,11 +139,15 @@ no application can write a status the workflow does not allow.
   `standalone.xml` and applies the script offline whenever it changes, so the script is the whole
   configuration and never a diff. The script also removes the stock H2 datasource and switches
   on role-based access control: admin and the CLI on the host keep every right, the Zabbix user
-  gets the read-only Monitor role. A changed script drops the deployment with the old
-  configuration, so `make apps` follows `make hosts`.
+  gets the read-only Monitor role. WildFly comes back from a changed script with no
+  deployments, and the next `make apps` puts bo-web back.
 - **Deploys drain first.** bo-web rolls one node at a time: Consul maintenance mode, deploy,
   readiness, back into the pool. The back office has one node, so its deploy is a short planned
   outage.
+- **Deploys follow what runs, not what was copied.** A node is deployed when its release changed
+  or when the server is not running it: WildFly does not report bo-web enabled and OK, or the WAR
+  Tomcat serves differs from the release. Every run ends by checking that each node answers
+  ready, so `make apps` cannot report ok while an application is down.
 - **Agents only connect out.** Zabbix agent 2 runs with an empty `Server`, so no host opens a
   port for monitoring, and every agent connection is TLS with a pre-shared key. A new host needs
   no work in Zabbix: autoregistration places it by its metadata.

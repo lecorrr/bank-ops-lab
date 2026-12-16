@@ -16,6 +16,10 @@
 - WildFly over JMX on its management port, each server a Zabbix host of its own. WildFly runs
   role-based access control, with the Zabbix user in the read-only Monitor role, and no longer
   carries the stock H2 datasource.
+- Fixed: `make apps` deployed only when the release file on a node changed, so a server that had
+  lost its application (a rebuilt WildFly configuration, a disabled deployment) stayed down
+  while the run reported ok. It now deploys whatever the server is not running, and ends by
+  checking that every node answers ready.
 
 ## 0.1.0 - 2026-12-16
 

@@ -178,6 +178,10 @@ rm -rf ~/.local/share/bank-ops-lab
   older image need `podman rm -f` and a new run.
 - **A host's SSH key changed.** The host was recreated; the lab playbook pins the new key. If
   you recreated it by hand, run `make lab` again.
+- **`make apps` fails at "Check that bo-web answers ready".** bo-web answers 503 while it cannot
+  reach Oracle, so check `systemctl --user status oracle` first; WildFly's log has the rest:
+  `podman exec app01 tail -n 50 /opt/wildfly/standalone/log/server.log`. For the back office:
+  `podman exec bo01 journalctl -u tomcat -n 50`.
 - **A Java server has no values in Zabbix.** The Java gateway's log names the JMX error:
   `podman exec mon01 tail /var/log/zabbix/zabbix_java_gateway.log`.
 - **A host does not report to Zabbix.** The agent's log says why:

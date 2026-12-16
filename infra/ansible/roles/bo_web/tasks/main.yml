@@ -20,10 +20,30 @@
     mode: "0640"
   register: bo_web_release
 
+# The node having the file does not mean WildFly runs it: a rebuilt configuration (roles/wildfly)
+# starts with no deployments. So the decision asks the server.
+- name: Read what WildFly has deployed
+  ansible.builtin.command:
+    argv:
+      - "{{ wildfly_cli }}"
+      - --connect
+      - --output-json
+      - --command=:read-children-resources(child-type=deployment, include-runtime=true)
+  become: true
+  become_user: wildfly
+  register: bo_web_deployments
+  changed_when: false
+  check_mode: false
+
 # One node at a time (the play runs with serial: 1): drain it, deploy, wait for readiness, and
 # put it back, so the other node serves while this one changes.
-- name: Deploy the release on this node  # noqa: no-handler (an ordered rollout, not a reaction)
-  when: bo_web_release.changed
+- name: Deploy the release on this node
+  vars:
+    bo_web_running: "{{ (bo_web_deployments.stdout | from_json).result['bo-web.war'] | default({}) }}"
+  when: >-
+    bo_web_release.changed
+    or bo_web_running.status | default('') != 'OK'
+    or not bo_web_running.enabled | default(false)
   environment:
     CONSUL_HTTP_TOKEN: "{{ lookup('ansible.builtin.file', lab_secret_prefix ~ bo_env ~ '-consul-bo-web-secret') }}"
   block:
@@ -45,7 +65,10 @@
         argv:
           - "{{ wildfly_cli }}"
           - --connect
-          - --command=deploy /opt/bankops/releases/bo-web-{{ bo_version }}.war --name=bo-web.war --runtime-name=bo-web.war --force
+          # --enabled: a replaced deployment otherwise keeps its old state, disabled included.
+          - >-
+            --command=deployment deploy-file --replace --enabled --name=bo-web.war
+            --runtime-name=bo-web.war /opt/bankops/releases/bo-web-{{ bo_version }}.war
       become: true
       become_user: wildfly
       changed_when: true
@@ -62,3 +85,13 @@
     - name: Put the node back into the load balancer
       ansible.builtin.command: consul maint -disable -service=bo-web
       changed_when: true
+
+# Whether or not this run deployed, the node has to serve: a run that ends with the API down
+# fails here instead of reporting ok.
+- name: Check that bo-web answers ready on this node
+  ansible.builtin.uri:
+    url: http://127.0.0.1:8080/bo-web/health/ready
+  register: bo_web_ready_now
+  until: bo_web_ready_now.status == 200
+  retries: 6
+  delay: 5
