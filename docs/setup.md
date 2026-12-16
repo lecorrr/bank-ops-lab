@@ -32,10 +32,10 @@ sudo systemctl daemon-reload
 
 ### Ports
 
-The lab publishes loopback ports 1521, 2201 to 2206, 5672, 5673, 8025, 8088, 8089, 8090, 8443,
-8500, 8501, 9443, 9990 to 9992, 15672, 15673, 18080 and 18081. Docker can keep running; the first
-playbook stops with the port and the command to find its owner if something already listens
-there.
+The lab publishes loopback ports 1521, 2201 to 2206, 5672, 5673, 8088, 8089, 8090, 8443, 8500,
+8501, 9443, 9990 to 9992, 15672, 15673, 18025, 18080 and 18081. Docker can keep running; the
+first playbook stops with the port and the command to find its owner if something already
+listens there.
 
 ## 2. Build and run
 
@@ -80,7 +80,7 @@ templates, so a new host needs no work in the frontend. `make monitoring` ends b
 every host reports.
 
 Problems from Warning up go to the on-call user, by mail to Mailpit (the lab's stand-in mail
-server, http://127.0.0.1:8025) and to Telegram once a bot is connected:
+server, http://127.0.0.1:18025) and to Telegram once a bot is connected:
 
 1. In Telegram, create a bot with @BotFather and copy the token it gives you.
 2. Run `make telegram`. It asks for the token without showing it, waits for you to send the bot
@@ -109,7 +109,7 @@ Generated once per machine, never in the repository:
 | http://127.0.0.1:8088/dashboard/ (Traefik) | no login, loopback only |
 | http://127.0.0.1:9990 (WildFly on app01) | `admin`, `secrets/prod-wildfly-admin` |
 | http://127.0.0.1:8090 (Zabbix) | `Admin`, `secrets/zabbix-admin` |
-| http://127.0.0.1:8025 (Mailpit, where alert mail arrives) | no login, loopback only |
+| http://127.0.0.1:18025 (Mailpit, where alert mail arrives) | no login, loopback only |
 
 The test environment uses the `test-` files and the ports in [ARCHITECTURE.md](../ARCHITECTURE.md).
 To trust the CA in Chrome on Linux:

@@ -7,6 +7,7 @@ zabbix_psk_identity: bankops-lab
 zabbix_frontend_port: 8090
 zabbix_api_url: http://127.0.0.1:{{ zabbix_frontend_port }}/api_jsonrpc.php
 
-# The mail server stand-in that receives Zabbix alerts; its web inbox is on loopback.
-mailpit_ui_port: 8025
+# The mail server stand-in that receives Zabbix alerts; its web inbox is on loopback. Not on
+# 8025, Mailpit's default, which development stacks often hold with their own Mailpit or MailHog.
+mailpit_ui_port: 18025
 zabbix_alert_email: oncall@bankops.lab

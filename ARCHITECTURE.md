@@ -78,7 +78,7 @@ published on the desktop's loopback only.
 | Oracle listener | 1521 (both PDBs) | |
 | SSH to the hosts | 2201 to 2204 | 2205 |
 | Zabbix frontend on mon01, SSH to mon01 | 8090, 2206 (both environments) | |
-| Mailpit web inbox | 8025 (both environments) | |
+| Mailpit web inbox | 18025 (both environments) | |
 
 ## Who may call whom
 
