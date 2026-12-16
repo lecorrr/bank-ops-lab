@@ -55,6 +55,20 @@ make smoke ENV=prod
 make smoke ENV=test
 ```
 
+A passing run in prod:
+
+```text
+ok   [prod] bo-web and the back office answer through Nginx and Traefik
+ok   [prod] uploaded SMOKE-20261216043732: documents [1, 2]
+ok   [prod] blocked payee: REJECTED by rule:blocked-payees
+ok   [prod] routine payment: MANUAL (Submitted outside business hours), approved as operator1
+ok   [prod] routine payment: POSTED in the core banking simulator as CBS-00000001
+```
+
+Prod holds payments submitted outside 08:00 to 20:00 Kyiv time for review, so outside those
+hours the smoke test approves the routine payment as `operator1`. Test has no such rule, and
+there the payment goes straight to POSTED.
+
 ## 3. Where things are
 
 Generated once per machine, never in the repository:
