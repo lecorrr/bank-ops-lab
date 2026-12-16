@@ -21,6 +21,8 @@ zabbix_config_registrations:
 # The lab's templates, one per inventory group. Each wraps Zabbix's own templates and holds the
 # lab's values for their macros; roles/zabbix_config/tasks/agents.yml links it to the group's
 # hosts. Nginx's status page is on port 81 (roles/nginx); Apache's defaults already match.
+# jmx_port gives the group's hosts a JMX interface; secret_macros become secret host macros,
+# valued from a file in the secrets directory.
 zabbix_config_template_group: Templates/bank-ops-lab
 zabbix_config_role_templates:
   - name: bank-ops-lab edge
@@ -31,8 +33,12 @@ zabbix_config_role_templates:
       - {macro: "{$NGINX.STUB_STATUS.PORT}", value: "81"}
   - name: bank-ops-lab back office
     group: tomcat
-    link: [Apache by Zabbix agent active]
-    macros: []
+    link: [Apache by Zabbix agent active, Apache Tomcat by JMX]
+    macros:
+      - {macro: "{$TOMCAT.USER}", value: "{{ zabbix_jmx_user }}"}
+    jmx_port: "{{ tomcat_jmx_port }}"
+    secret_macros:
+      - {macro: "{$TOMCAT.PASSWORD}", secret: zabbix-jmx}
 
 # Alerts: everything from Warning up goes to the on-call group, by mail to Mailpit and, once a
 # bot token is in place, by Telegram.

@@ -1,0 +1,9 @@
+# Settings on top of the package's /etc/zabbix/zabbix_java_gateway.conf, which its start script
+# reads as shell. Loopback only: the Zabbix server beside it is its only client.
+zabbix_java_gateway_settings:
+  LISTEN_IP: '"127.0.0.1"'
+  LISTEN_PORT: "{{ zabbix_java_gateway_port }}"
+  START_POLLERS: "2"
+  TIMEOUT: "5"
+  # A small heap: a handful of hosts and a few hundred JMX values a minute.
+  JAVA_OPTIONS: '"-Xmx128m"'

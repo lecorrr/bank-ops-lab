@@ -6,3 +6,7 @@ zabbix_server_settings:
   LogFile: /var/log/zabbix/zabbix_server.log
   # The server rotates its own log at this size in MB and keeps one older file.
   LogFileSize: 16
+  # JMX checks go through the Java gateway beside the server (roles/zabbix_java_gateway).
+  JavaGateway: 127.0.0.1
+  JavaGatewayPort: "{{ zabbix_java_gateway_port }}"
+  StartJavaPollers: 2

@@ -177,6 +177,8 @@ rm -rf ~/.local/share/bank-ops-lab
   older image need `podman rm -f` and a new run.
 - **A host's SSH key changed.** The host was recreated; the lab playbook pins the new key. If
   you recreated it by hand, run `make lab` again.
+- **Tomcat has no values in Zabbix.** The Java gateway's log names the JMX error:
+  `podman exec mon01 tail /var/log/zabbix/zabbix_java_gateway.log`.
 - **A host does not report to Zabbix.** The agent's log says why:
   `podman exec app01 tail /var/log/zabbix/zabbix_agent2.log`. A TLS error there means its key and
   Zabbix's differ, which happens when `secrets/zabbix-psk` was regenerated while mon01 kept the

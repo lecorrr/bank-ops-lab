@@ -87,6 +87,28 @@
   diff: false
   notify: Restart tomcat
 
+# JMX for the Zabbix Java gateway, as a read-only user. The JVM refuses a password file that
+# anyone but its owner can read, and with no write access it never rewrites the file with hashes.
+- name: Grant the Zabbix JMX user read-only access
+  ansible.builtin.copy:
+    content: "{{ zabbix_jmx_user }} readonly\n"
+    dest: "{{ tomcat_base }}/conf/jmxremote.access"
+    owner: root
+    group: tomcat
+    mode: "0640"
+  notify: Restart tomcat
+
+- name: Give the Zabbix JMX user its password
+  ansible.builtin.copy:
+    content: "{{ zabbix_jmx_user }} {{ lookup('ansible.builtin.file', lab_secret_prefix ~ 'zabbix-jmx') }}\n"
+    dest: "{{ tomcat_base }}/conf/jmxremote.password"
+    owner: tomcat
+    group: tomcat
+    mode: "0400"
+  no_log: true
+  diff: false
+  notify: Restart tomcat
+
 - name: Install the service unit
   ansible.builtin.template:
     src: tomcat.service.j2

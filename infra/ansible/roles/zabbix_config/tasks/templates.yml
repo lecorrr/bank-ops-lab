@@ -1,0 +1,16 @@
+# The lab's templates, run from agents.yml with the httpapi connection the modules need.
+- name: Create the group of the lab's templates
+  community.zabbix.zabbix_templategroup:
+    template_groups: ["{{ zabbix_config_template_group }}"]
+    state: present
+
+- name: Create the lab's templates
+  community.zabbix.zabbix_template:
+    template_name: "{{ item.name }}"
+    template_groups: ["{{ zabbix_config_template_group }}"]
+    link_templates: "{{ item.link }}"
+    macros: "{{ item.macros }}"
+    state: present
+  loop: "{{ zabbix_config_role_templates }}"
+  loop_control:
+    label: "{{ item.name }}"

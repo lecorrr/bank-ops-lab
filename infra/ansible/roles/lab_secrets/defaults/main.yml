@@ -11,6 +11,7 @@ lab_secrets_global:
   - {name: zabbix-admin, kind: password}
   - {name: zabbix-oncall, kind: password}
   - {name: zabbix-psk, kind: psk}
+  - {name: zabbix-jmx, kind: password}
 
 lab_secrets_per_env:
   - {name: db-owner, kind: password}

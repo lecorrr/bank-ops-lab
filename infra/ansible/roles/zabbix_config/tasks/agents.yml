@@ -24,9 +24,9 @@
   loop_control:
     loop_var: zabbix_config_agent_host
 
-# The inventory says which roles a host has, so Ansible links the lab's templates; autoregistration
-# only knows the environment. Links a host already has are kept.
-- name: Read each lab host's templates
+# What the agents' registration cannot set up comes from the inventory, which knows each host's
+# roles: JMX interfaces, secret macros and the lab's templates.
+- name: Read the lab hosts' interfaces, macros and templates
   ansible.builtin.uri:
     url: "{{ zabbix_api_url }}"
     method: POST
@@ -40,10 +40,97 @@
       id: 1
       params:
         output: [hostid, host]
+        selectInterfaces: [type]
+        selectMacros: [macro]
         selectParentTemplates: [host]
         filter: {host: "{{ groups['lab_hosts'] }}"}
-  register: zabbix_config_host_templates
-  failed_when: zabbix_config_host_templates.json.error is defined
+  register: zabbix_config_lab_hosts
+  failed_when: zabbix_config_lab_hosts.json.error is defined
+
+# The Java gateway on mon01 connects to the host by name. An existing JMX interface is kept.
+- name: Give each JMX host its JMX interface
+  vars:
+    zabbix_config_missing_interfaces: >-
+      {%- set missing = [] -%}
+      {%- for template in zabbix_config_role_templates if template.jmx_port is defined -%}
+      {%-   for host in zabbix_config_lab_hosts.json.result if host.host in groups[template.group] -%}
+      {%-     if host.interfaces | selectattr('type', 'equalto', '4') | list | length == 0 -%}
+      {%-       set _ = missing.append({'hostid': host.hostid, 'dns': host.host, 'port': template.jmx_port | string}) -%}
+      {%-     endif -%}
+      {%-   endfor -%}
+      {%- endfor -%}
+      {{ missing }}
+  ansible.builtin.uri:
+    url: "{{ zabbix_api_url }}"
+    method: POST
+    body_format: json
+    headers:
+      Content-Type: application/json-rpc
+      Authorization: Bearer {{ zabbix_config_agents_login.json.result }}
+    body:
+      jsonrpc: "2.0"
+      method: hostinterface.create
+      id: 1
+      params: {hostid: "{{ item.hostid }}", type: 4, main: 1, useip: 0, ip: "", dns: "{{ item.dns }}", port: "{{ item.port }}"}
+  register: zabbix_config_interface_created
+  failed_when: zabbix_config_interface_created.json.error is defined
+  changed_when: true
+  loop: "{{ zabbix_config_missing_interfaces }}"
+  loop_control:
+    label: "{{ item.dns }}:{{ item.port }}"
+
+# Secret macros hold passwords. The API never returns their values, so each is written once, when
+# it is missing; its secret file never changes after it is generated.
+- name: Give each host the secret macros of its templates
+  vars:
+    zabbix_config_missing_macros: >-
+      {%- set missing = [] -%}
+      {%- for template in zabbix_config_role_templates -%}
+      {%-   for macro in template.secret_macros | default([]) -%}
+      {%-     for host in zabbix_config_lab_hosts.json.result if host.host in groups[template.group] -%}
+      {%-       if macro.macro not in host.macros | map(attribute='macro') | list -%}
+      {%-         set _ = missing.append({'hostid': host.hostid, 'host': host.host, 'macro': macro.macro, 'secret': macro.secret}) -%}
+      {%-       endif -%}
+      {%-     endfor -%}
+      {%-   endfor -%}
+      {%- endfor -%}
+      {{ missing }}
+  ansible.builtin.uri:
+    url: "{{ zabbix_api_url }}"
+    method: POST
+    body_format: json
+    headers:
+      Content-Type: application/json-rpc
+      Authorization: Bearer {{ zabbix_config_agents_login.json.result }}
+    body:
+      jsonrpc: "2.0"
+      method: usermacro.create
+      id: 1
+      params:
+        hostid: "{{ item.hostid }}"
+        macro: "{{ item.macro }}"
+        value: "{{ lookup('ansible.builtin.file', lab_secret_prefix ~ item.secret) }}"
+        type: 1
+  register: zabbix_config_macro_created
+  failed_when: zabbix_config_macro_created.json.error is defined
+  changed_when: true
+  loop: "{{ zabbix_config_missing_macros }}"
+  loop_control:
+    label: "{{ item.host }} {{ item.macro }}"
+  no_log: true
+
+# Only now: Zabbix refuses a template with JMX items on a host without a JMX interface, and a
+# template change reaches every host it is linked to.
+- name: Create the lab's templates
+  ansible.builtin.include_tasks: templates.yml
+  vars:
+    ansible_connection: httpapi
+    ansible_network_os: community.zabbix.zabbix
+    ansible_httpapi_port: "{{ zabbix_frontend_port }}"
+    ansible_httpapi_use_ssl: false
+    ansible_zabbix_url_path: ""
+    ansible_user: Admin
+    ansible_httpapi_pass: "{{ zabbix_config_admin_password }}"
 
 - name: Find the lab's templates
   ansible.builtin.uri:
@@ -71,7 +158,7 @@
       {{ (zabbix_config_lab_templates.json.result | selectattr('host', 'equalto', item.name) | first).templateid }}
     zabbix_config_unlinked: >-
       {%- set unlinked = [] -%}
-      {%- for host in zabbix_config_host_templates.json.result if host.host in groups[item.group] -%}
+      {%- for host in zabbix_config_lab_hosts.json.result if host.host in groups[item.group] -%}
       {%-   if item.name not in host.parentTemplates | map(attribute='host') | list -%}
       {%-     set _ = unlinked.append({'hostid': host.hostid}) -%}
       {%-   endif -%}

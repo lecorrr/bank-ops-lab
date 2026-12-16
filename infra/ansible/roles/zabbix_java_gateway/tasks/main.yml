@@ -1,0 +1,33 @@
+# The Zabbix Java gateway: the Zabbix server asks it for JMX values, and it connects to the Java
+# servers' JMX ports.
+- name: Install the Java gateway and its runtime
+  ansible.builtin.dnf:
+    name:
+      - "{{ java_package }}"
+      - zabbix-java-gateway-{{ zabbix_version }}
+    state: present
+
+- name: Configure the Java gateway
+  ansible.builtin.lineinfile:
+    path: /etc/zabbix/zabbix_java_gateway.conf
+    regexp: "^#? ?{{ item.key }}="
+    line: "{{ item.key }}={{ item.value }}"
+  loop: "{{ zabbix_java_gateway_settings | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}"
+  notify: Restart zabbix-java-gateway
+
+- name: Start the Java gateway
+  ansible.builtin.systemd_service:
+    name: zabbix-java-gateway
+    enabled: true
+    state: started
+
+- name: Restart the Java gateway now if its settings changed
+  ansible.builtin.meta: flush_handlers
+
+- name: Wait until the Java gateway listens
+  ansible.builtin.wait_for:
+    host: 127.0.0.1
+    port: "{{ zabbix_java_gateway_port }}"
+    timeout: 60

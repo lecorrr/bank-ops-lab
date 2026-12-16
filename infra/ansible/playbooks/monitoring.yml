@@ -8,6 +8,7 @@
     - zabbix_repo
     - zabbix_postgresql
     - zabbix_server
+    - zabbix_java_gateway
     - zabbix_web
 
 - name: Run Mailpit and configure Zabbix through its API

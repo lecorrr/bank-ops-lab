@@ -11,6 +11,8 @@
 - `make monitoring` starts the agents one host at a time and waits until every host reports.
 - Nginx on the edge hosts and Apache on the back office hosts, through lab templates that wrap
   Zabbix's own; Nginx serves its status page on 127.0.0.1:81.
+- Tomcat over JMX through the Zabbix Java gateway on mon01, as a read-only user whose password is
+  a secret macro.
 
 ## 0.1.0 - 2026-12-16
 

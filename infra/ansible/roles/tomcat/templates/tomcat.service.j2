@@ -10,7 +10,16 @@ Group=tomcat
 Environment=CATALINA_HOME={{ tomcat_home }}
 Environment=CATALINA_BASE={{ tomcat_base }}
 Environment=CATALINA_TMPDIR={{ tomcat_base }}/temp
-Environment="CATALINA_OPTS=-Xms128m -Xmx{{ tomcat_heap }} -Duser.timezone={{ lab_timezone }}"
+# JMX for the Zabbix Java gateway on mon01: one port for the registry and the connection, a
+# read-only user, and the host's name in the stubs it hands out, so mon01 connects back by name.
+Environment="CATALINA_OPTS=-Xms128m -Xmx{{ tomcat_heap }} -Duser.timezone={{ lab_timezone }} \
+ -Dcom.sun.management.jmxremote.port={{ tomcat_jmx_port }} \
+ -Dcom.sun.management.jmxremote.rmi.port={{ tomcat_jmx_port }} \
+ -Dcom.sun.management.jmxremote.authenticate=true \
+ -Dcom.sun.management.jmxremote.ssl=false \
+ -Dcom.sun.management.jmxremote.password.file={{ tomcat_base }}/conf/jmxremote.password \
+ -Dcom.sun.management.jmxremote.access.file={{ tomcat_base }}/conf/jmxremote.access \
+ -Djava.rmi.server.hostname={{ inventory_hostname }}"
 ExecStart={{ tomcat_home }}/bin/catalina.sh run
 SuccessExitStatus=143
 TimeoutStopSec=30

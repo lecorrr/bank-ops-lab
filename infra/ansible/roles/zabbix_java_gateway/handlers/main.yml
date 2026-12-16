@@ -1,0 +1,4 @@
+- name: Restart zabbix-java-gateway
+  ansible.builtin.systemd_service:
+    name: zabbix-java-gateway
+    state: restarted
