@@ -49,7 +49,8 @@ zabbix_config_role_templates:
 # Consul servers run on the desktop, and the Zabbix server reads their HTTP APIs over the lab
 # networks. macros say where a service host's service is; secret_macros become secret host
 # macros, valued from a file in the secrets directory. probe is the item whose first value shows
-# that Zabbix reads the service.
+# that Zabbix reads the service: it must keep history, as Zabbix records no last value for an
+# item that keeps none, such as the Consul templates' raw API reads.
 zabbix_config_service_templates:
   - name: bank-ops-lab WildFly
     link: [WildFly Server by JMX]
@@ -73,14 +74,14 @@ zabbix_config_service_templates:
   - name: bank-ops-lab Consul cluster
     link: [HashiCorp Consul Cluster by HTTP]
     macros: []
-    probe: consul.get_nodes
+    probe: consul.nodes_total
   - name: bank-ops-lab Consul node
     link: [HashiCorp Consul Node by HTTP]
     macros:
       # The lab's Consul API is plain HTTP inside the lab networks; with verification on, the
       # template's script refuses a plain URL.
       - {macro: "{$HTTP.TLS.VERIFY}", value: none}
-    probe: consul.get_node_info
+    probe: consul.version
 zabbix_config_wildfly_hosts: >-
   {%- set hosts = [] -%}
   {%- for machine in groups['wildfly'] -%}

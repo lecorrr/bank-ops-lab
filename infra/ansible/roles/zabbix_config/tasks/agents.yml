@@ -339,7 +339,8 @@
 
 # Checks run once their host's probe item has a value without an error; for a service host that
 # means Zabbix reads the service. The Zabbix server picks up a new host within seconds, and an
-# agent its new checks, and either runs a check at most a minute later.
+# agent its new checks, and either runs a check at most a minute later. A probe item that keeps
+# no history never shows a value, so the wait stops at once on one.
 - name: Find the hosts that have a probe
   ansible.builtin.uri:
     url: "{{ zabbix_api_url }}"
@@ -368,6 +369,9 @@
       {%-   endif -%}
       {%- endfor -%}
       {{ read }}
+    zabbix_config_probes_historyless: >-
+      {{ zabbix_config_probe_items.json.result | default([]) | selectattr('history', 'equalto', '0')
+         | map(attribute='key_') | unique | list }}
   ansible.builtin.uri:
     url: "{{ zabbix_api_url }}"
     method: POST
@@ -380,15 +384,30 @@
       method: item.get
       id: 1
       params:
-        output: [key_, lastclock, state, error]
+        output: [key_, lastclock, state, error, history]
         selectHosts: [host]
         hostids: "{{ zabbix_config_probe_hosts.json.result | map(attribute='hostid') | list }}"
         filter: {key_: "{{ zabbix_config_probes.values() | unique | list }}"}
   register: zabbix_config_probe_items
-  until: zabbix_config_probes_read | length == zabbix_config_probes | length
+  until: >-
+    zabbix_config_probes_read | length == zabbix_config_probes | length
+    or zabbix_config_probes_historyless | length > 0
   retries: 36
   delay: 5
   failed_when: false
+
+- name: Require probe items that keep history
+  vars:
+    zabbix_config_probes_historyless: >-
+      {{ zabbix_config_probe_items.json.result | default([]) | selectattr('history', 'equalto', '0')
+         | map(attribute='key_') | unique | list }}
+  ansible.builtin.assert:
+    that: zabbix_config_probes_historyless | length == 0
+    fail_msg: >-
+      These probe items keep no history, so they never show a value: {{ zabbix_config_probes_historyless
+      | join(', ') }}. Pick an item of the same read that keeps history (probe in
+      roles/zabbix_config/defaults/main.yml).
+    quiet: true
 
 - name: Require a value from every probe
   vars:
