@@ -39,7 +39,8 @@
   diff: false
   register: filebeat_desktop_tls
 
-# Filebeat refuses settings that others may write; keep-id makes the file's owner its user.
+# Filebeat refuses settings that others may write; keep-id makes the file's owner its user. Its
+# check also loads the output's CA, certificate and key, so it gets the TLS directory too.
 - name: Write Filebeat's settings
   ansible.builtin.template:
     src: filebeat.yml.j2
@@ -47,7 +48,9 @@
     mode: "0600"
     validate: >-
       podman run --rm --network=none --userns=keep-id:uid=1000,gid=1000
-      --volume=%s:/usr/share/filebeat/filebeat.yml:ro {{ filebeat_desktop_image }} test config
+      --volume=%s:/usr/share/filebeat/filebeat.yml:ro
+      --volume={{ filebeat_desktop_dir }}/tls:/usr/share/filebeat/tls:ro
+      {{ filebeat_desktop_image }} test config
   register: filebeat_desktop_settings
 
 - name: Install the shipper's unit
