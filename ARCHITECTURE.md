@@ -290,8 +290,8 @@ the lab CA key lives on the desktop; the Zabbix frontend is plain HTTP, publishe
 only, and all agents share one pre-shared key; JMX is authenticated but not encrypted; the Oracle
 monitoring user has SELECT_CATALOG_ROLE, which reads the whole data dictionary, as Zabbix's
 template needs; Kibana is plain HTTP, published on loopback only, and Zabbix does not verify
-Elasticsearch's certificate; the Logstash and Kibana keystores have no password of their own,
-only file permissions; Zabbix does not watch Logstash and Filebeat yet; the JSON access logs on
+Elasticsearch's certificate; Kibana's keystore and the file that gives Logstash its password are
+protected by file permissions only; Zabbix does not watch Logstash and Filebeat yet; the JSON access logs on
 the edge and back office hosts fall outside the packages' rotation rules, so they only grow.
 
 **Did we do a good job?** The Oracle integration test checks the grants (`ORA-41900`, a missing

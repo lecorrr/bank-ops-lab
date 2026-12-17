@@ -270,9 +270,9 @@ rm -rf ~/.local/share/bank-ops-lab
   `podman exec log01 journalctl -u elasticsearch -n 50`.
 - **`make logging` fails at "Require Kibana to report itself available".** The message ends with
   Kibana's log. Kibana needs Elasticsearch first and takes a few minutes on its first start.
-- **`make logging` fails at "Check the new pipeline with the keystore's secrets".** Logstash
-  could not compile the new pipeline, and the output says where. The running pipeline stays in
-  service, and every run checks the new one again until it passes.
+- **`make logging` fails at "Check the new pipeline".** Logstash could not compile the new
+  pipeline, and the output says where. The running pipeline stays in service, and every run
+  checks the new one again until it passes.
 - **`make logging` fails at "Check that Filebeat reaches Logstash".** The output shows the step
   that failed. A DNS or dial error means Logstash is not up:
   `podman exec log01 journalctl -u logstash -n 50`. A TLS error concerns the certificates:
@@ -280,7 +280,7 @@ rm -rf ~/.local/share/bank-ops-lab
 - **`make logging` fails at "Report that the host's logs do not arrive".** Filebeat reaches
   Logstash, but nothing reaches Elasticsearch; the message ends with Logstash's log. A 401 there
   means `logstash_writer` has another password than `secrets/elasticsearch-logstash`, which
-  `make logging` sets in Elasticsearch and in Logstash's keystore.
+  `make logging` sets in Elasticsearch and in Logstash's environment, `/etc/sysconfig/logstash`.
 - **A Java server has no values in Zabbix.** The Java gateway's log names the JMX error:
   `podman exec mon01 tail /var/log/zabbix/zabbix_java_gateway.log`.
 - **A host does not report to Zabbix.** The agent's log says why:

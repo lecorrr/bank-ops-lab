@@ -2,6 +2,12 @@
 # certificates and a random elastic password unless security is configured already, so the lab
 # marks it configured first; the lab CA's certificate and the password in the secrets directory
 # take their place.
+- name: Check whether Elasticsearch is installed
+  ansible.builtin.stat:
+    path: /usr/share/elasticsearch/bin/elasticsearch
+  register: elasticsearch_installed
+
+# Only before the package: once it is installed, the directory belongs to the package's group.
 - name: Create the configuration directory before the package does
   ansible.builtin.file:
     path: /etc/elasticsearch
@@ -9,6 +15,7 @@
     owner: root
     group: root
     mode: "0750"
+  when: not elasticsearch_installed.stat.exists
 
 - name: Mark security as configured, so the package's automatic setup does not run
   ansible.builtin.copy:

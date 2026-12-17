@@ -56,71 +56,33 @@
   loop: [Xms, Xmx]
   notify: Restart logstash
 
-# The keystore's tool can neither show a value nor overwrite one without asking. So beside the
-# keystore the lab keeps a digest of each value it stored, and replaces only values whose digest
-# differs; a keystore created in this run holds nothing yet. Like Kibana's, the keystore has no
-# password of its own (the tool asks to confirm that): its file permissions protect it.
-- name: Create the keystore
-  ansible.builtin.command:
-    cmd: /usr/share/logstash/bin/logstash-keystore --path.settings /etc/logstash create
-    creates: /etc/logstash/logstash.keystore
-    stdin: "y"
-  register: logstash_keystore_created
-
-- name: Read the digests of the stored secrets
-  ansible.builtin.slurp:
-    src: /etc/logstash/logstash.keystore.digests
-  register: logstash_keystore_digests
-  failed_when: false
-
-- name: Store the secrets whose digest differs
-  vars:
-    logstash_stored_digests: >-
-      {{ {} if logstash_keystore_created is changed or logstash_keystore_digests.content is not defined
-         else logstash_keystore_digests.content | b64decode | from_json }}
-    logstash_secret: "{{ lookup('ansible.builtin.file', lab_secret_prefix ~ item.secret) }}"
-  ansible.builtin.shell:
-    cmd: >-
-      /usr/share/logstash/bin/logstash-keystore --path.settings /etc/logstash remove {{ item.key }} < /dev/null;
-      exec /usr/share/logstash/bin/logstash-keystore --path.settings /etc/logstash add {{ item.key }}
-    stdin: "{{ logstash_secret }}"
-  when: logstash_stored_digests[item.key] | default('') != logstash_secret | hash('sha256')
-  register: logstash_keystore_stored
-  changed_when: true
-  failed_when: logstash_keystore_stored.rc != 0 or ("Added '" ~ item.key ~ "'") not in logstash_keystore_stored.stdout
-  loop: "{{ logstash_secure_settings }}"
-  loop_control:
-    label: "{{ item.key }}"
-  no_log: true
-  notify: Restart logstash
-
-- name: Keep the digests of the stored secrets
-  vars:
-    logstash_digests: >-
-      {%- set digests = {} -%}
-      {%- for setting in logstash_secure_settings -%}
-      {%-   set _ = digests.update({setting.key: lookup('ansible.builtin.file', lab_secret_prefix ~ setting.secret) | hash('sha256')}) -%}
-      {%- endfor -%}
-      {{ digests }}
+# Logstash reads ${ES_PWD} from the environment that systemd gives its unit, out of a file only
+# root can read. Its keystore would serve too, but the keystore's tool can neither show a value nor
+# replace one without asking, and with no password of its own the keystore guards the value no
+# better than this file. A keystore takes precedence over the environment, so none is kept.
+- name: Give Logstash its password for Elasticsearch
   ansible.builtin.copy:
-    content: "{{ logstash_digests | to_nice_json }}\n"
-    dest: /etc/logstash/logstash.keystore.digests
+    content: |
+      # Managed by Ansible (bank-ops-lab). systemd reads it for the logstash unit.
+      ES_PWD={{ logstash_elasticsearch_password }}
+    dest: /etc/sysconfig/logstash
     owner: root
     group: root
     mode: "0600"
   no_log: true
+  diff: false
+  notify: Restart logstash
 
-# Whatever wrote the keystore last, Logstash reads it as its group.
-- name: Keep the keystore readable by Logstash only
+- name: Keep no keystore that would take precedence over the environment
   ansible.builtin.file:
     path: /etc/logstash/logstash.keystore
-    owner: root
-    group: logstash
-    mode: "0640"
+    state: absent
+  notify: Restart logstash
 
 # A pipeline that Logstash cannot load would stop it at its next start. So the lab writes a new
 # one beside the running one, has Logstash compile it (as its own user: Logstash 9 refuses to run
-# as root), and only then puts it in service. Until it passes, every run checks it again.
+# as root), and only then puts it in service. Until it passes, every run checks it again. The
+# check needs ${ES_PWD} defined, not its value.
 - name: Write the lab's pipeline beside the running one
   ansible.builtin.template:
     src: bankops.conf.j2
@@ -136,7 +98,7 @@
   loop: [/etc/logstash/bankops.conf.next, /etc/logstash/conf.d/bankops.conf]
   register: logstash_pipelines
 
-- name: Check the new pipeline with the keystore's secrets
+- name: Check the new pipeline
   ansible.builtin.command:
     argv:
       - /usr/share/logstash/bin/logstash
@@ -148,6 +110,7 @@
       - --path.config
       - /etc/logstash/bankops.conf.next
   environment:
+    ES_PWD: pipeline-check
     LS_JAVA_OPTS: -Xms256m -Xmx256m
   become: true
   become_user: logstash

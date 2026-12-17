@@ -4,9 +4,8 @@ logstash_heap: 512m
 logstash_tls_dir: /etc/logstash/tls
 logstash_elasticsearch_url: https://localhost:9200
 logstash_elasticsearch_user: logstash_writer
-# Secrets the pipeline reads as ${KEY}, kept in Logstash's keystore, each from the secret named.
-logstash_secure_settings:
-  - {key: ES_PWD, secret: elasticsearch-logstash}
+# The password of logstash_writer, which the pipeline reads as ${ES_PWD}.
+logstash_elasticsearch_password: "{{ lookup('ansible.builtin.file', lab_secret_prefix ~ 'elasticsearch-logstash') }}"
 # The persistent queue keeps events Elasticsearch has not taken yet across restarts and outages.
 logstash_queue_max_bytes: 512mb
 # The environment of each host that ships logs, from the inventory. Logstash files a host's logs
