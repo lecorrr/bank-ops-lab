@@ -43,11 +43,11 @@ zabbix_config_role_templates:
 # Zabbix hosts for what is not a lab machine, each linked to the lab template of its kind. A
 # Java server needs a JMX endpoint of its own: a Zabbix host has one, and test01 already uses its
 # own for Tomcat. So each WildFly server is a host named after its machine ("app01 WildFly");
-# WildFly answers JMX on its management port, over its remoting protocol. The RabbitMQ nodes run
-# on the desktop, and the Zabbix server reads their management API over the lab networks. macros
-# say where a service host's service is; secret_macros become secret host macros, valued from a
-# file in the secrets directory. probe is the item whose first value shows that Zabbix reads the
-# service.
+# WildFly answers JMX on its management port, over its remoting protocol. The RabbitMQ nodes and
+# Consul servers run on the desktop, and the Zabbix server reads their HTTP APIs over the lab
+# networks. macros say where a service host's service is; secret_macros become secret host
+# macros, valued from a file in the secrets directory. probe is the item whose first value shows
+# that Zabbix reads the service.
 zabbix_config_service_templates:
   - name: bank-ops-lab WildFly
     link: [WildFly Server by JMX]
@@ -68,6 +68,17 @@ zabbix_config_service_templates:
       # minutes means B2 is stuck, and a message in the dead-letter queue waits for a person.
       - {macro: "{$RABBITMQ.MESSAGES.MAX.WARN}", value: "0"}
     probe: rabbitmq.get_nodes
+  - name: bank-ops-lab Consul cluster
+    link: [HashiCorp Consul Cluster by HTTP]
+    macros: []
+    probe: consul.get_nodes
+  - name: bank-ops-lab Consul node
+    link: [HashiCorp Consul Node by HTTP]
+    macros:
+      # The lab's Consul API is plain HTTP inside the lab networks; with verification on, the
+      # template's script refuses a plain URL.
+      - {macro: "{$HTTP.TLS.VERIFY}", value: none}
+    probe: consul.get_node_info
 zabbix_config_wildfly_hosts: >-
   {%- set hosts = [] -%}
   {%- for machine in groups['wildfly'] -%}
@@ -94,7 +105,25 @@ zabbix_config_rabbitmq_hosts: >-
   {%-   endfor -%}
   {%- endfor -%}
   {{ hosts }}
-zabbix_config_service_hosts: "{{ zabbix_config_wildfly_hosts + zabbix_config_rabbitmq_hosts }}"
+# The same for Consul, whose servers serve the HTTP API on every address. The cluster hosts are
+# consul-cluster-<env>, as the test environment's only server is already called consul-test.
+zabbix_config_consul_hosts: >-
+  {%- set hosts = [] -%}
+  {%- for env_name, env in bo_environments.items() -%}
+  {%-   set token = {'macro': '{$CONSUL.TOKEN}', 'secret': env_name ~ '-consul-zabbix-secret'} -%}
+  {%-   set _ = hosts.append({'host': 'consul-cluster-' ~ env_name, 'name': 'Consul ' ~ env_name, 'env': env_name,
+                             'template': 'bank-ops-lab Consul cluster',
+                             'macros': [{'macro': '{$CONSUL.CLUSTER.URL}', 'value': 'http://' ~ env.consul_servers[0] ~ ':8500'}],
+                             'secret_macros': [token]}) -%}
+  {%-   for node in env.consul_servers -%}
+  {%-     set _ = hosts.append({'host': node, 'name': node, 'env': env_name, 'template': 'bank-ops-lab Consul node',
+                               'macros': [{'macro': '{$CONSUL.NODE.API.URL}', 'value': 'http://' ~ node ~ ':8500'}],
+                               'secret_macros': [token]}) -%}
+  {%-   endfor -%}
+  {%- endfor -%}
+  {{ hosts }}
+zabbix_config_service_hosts: >-
+  {{ zabbix_config_wildfly_hosts + zabbix_config_rabbitmq_hosts + zabbix_config_consul_hosts }}
 # Every Zabbix host with a JMX interface: the machines of groups whose lab template has jmx_port,
 # and the service hosts that have one.
 zabbix_config_jmx_hosts: >-

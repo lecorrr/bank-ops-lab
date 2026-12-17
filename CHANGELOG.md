@@ -19,6 +19,8 @@
 - RabbitMQ: each cluster and each node is a Zabbix host, read over the management API by a
   monitoring user that has no rights in the vhost. A queue that holds messages for five minutes
   raises a warning.
+- Consul: each cluster and each server is a Zabbix host, read with a token that can only read
+  agents, nodes and services. The servers keep a minute of metrics in Prometheus format.
 - Fixed: `make apps` deployed only when the release file on a node changed, so a server that had
   lost its application (a rebuilt WildFly configuration, a disabled deployment) stayed down
   while the run reported ok. It now deploys whatever the server is not running, and ends by

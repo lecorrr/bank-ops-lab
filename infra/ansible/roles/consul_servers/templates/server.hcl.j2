@@ -12,6 +12,13 @@ ui_config {
   enabled = true
 }
 
+# Zabbix reads the agent's metrics in Prometheus format, which Consul serves only while it keeps
+# them for a while; without the host name in their names, as Zabbix's template expects.
+telemetry {
+  prometheus_retention_time = "60s"
+  disable_hostname          = true
+}
+
 acl {
   enabled                  = true
   default_policy           = "deny"

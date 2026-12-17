@@ -94,3 +94,36 @@
   loop_control:
     label: "{{ item.0 }}/{{ item.1.name }}"
   no_log: true
+
+# The catalog leaves out what a token may not read instead of refusing, so a policy that is too
+# narrow would leave Zabbix's discovery empty without an error. So check what the token sees.
+- name: Read the agent, the nodes and the services with Zabbix's token
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ bo_environments[item.0].consul_api_port }}/v1/{{ item.1 }}"
+    headers:
+      X-Consul-Token: "{{ lookup('ansible.builtin.file', lab_secret_prefix ~ item.0 ~ '-consul-zabbix-secret') }}"
+    status_code: [200, 403]
+  loop: "{{ bo_env_names | product(['agent/self', 'catalog/nodes', 'catalog/services']) | list }}"
+  register: consul_servers_zabbix_reads
+  no_log: true
+
+- name: Require Zabbix's token to read the agent and to see every server and the consul service
+  vars:
+    consul_servers_zabbix_blind: >-
+      {%- set blind = [] -%}
+      {%- for read in consul_servers_zabbix_reads.results -%}
+      {%-   set env, path = read.item -%}
+      {%-   set servers = bo_environments[env].consul_servers -%}
+      {%-   if read.status != 200
+             or (path == 'catalog/nodes' and (read.json | map(attribute='Node') | intersect(servers) | length) < servers | length)
+             or (path == 'catalog/services' and 'consul' not in read.json) -%}
+      {%-     set _ = blind.append(env ~ ' ' ~ path ~ ' (HTTP ' ~ read.status ~ ')') -%}
+      {%-   endif -%}
+      {%- endfor -%}
+      {{ blind }}
+  ansible.builtin.assert:
+    that: consul_servers_zabbix_blind | length == 0
+    fail_msg: >-
+      Zabbix's Consul token does not see all it should in: {{ consul_servers_zabbix_blind | join(', ') }}.
+      Its rules are the zabbix policy in consul_servers_policies.
+    quiet: true

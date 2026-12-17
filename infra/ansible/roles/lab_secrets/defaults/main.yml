@@ -31,4 +31,4 @@ lab_secrets_per_env:
 
 # Consul tokens get a fixed SecretID and AccessorID, so agents can be configured before the
 # token exists and Ansible updates each token in place.
-lab_secrets_consul_tokens: [agent, bo-web, bo-backoffice, traefik, b2, rules]
+lab_secrets_consul_tokens: [agent, bo-web, bo-backoffice, traefik, b2, rules, zabbix]

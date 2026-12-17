@@ -53,7 +53,7 @@ dead-letters them to `b2.dead-letter`.
  every host: Zabbix agent 2 --TLS, PSK, port 10051--> mon01: Zabbix server --> PostgreSQL 16
                                                          |  frontend (Nginx, PHP-FPM) on :80
                                                          +--> Java gateway --JMX--> Tomcat, WildFly
-                                                         +--HTTP--> RabbitMQ management API (desktop)
+                                                         +--HTTP--> RabbitMQ and Consul APIs (desktop)
                                                          +--SMTP--> Mailpit (desktop)
                                                          +--HTTPS--> Telegram Bot API
 ```
@@ -90,6 +90,14 @@ message in the dead-letter queue waits for a person. RabbitMQ 4 removed classic 
 and its health check; the template still asks for that check and shows Error for it, which
 raises nothing.
 
+Consul's servers are read the same way, with a token whose policy reads agents, nodes and
+services and nothing else. The catalog leaves out what a token may not read instead of refusing,
+so `make middleware` checks that the token sees every server and the consul service. The servers
+keep a minute of metrics in Prometheus format for Zabbix's node template. A cluster host
+(`Consul prod`) sees every agent through its Serf health check, so a lab host whose agent stops
+shows there as well; the agents on the lab hosts listen on loopback only and have no Zabbix host
+of their own.
+
 The playbook starts the agents one host at a time, each once the host before it has
 registered. On a new database, six agents registering in the same second made two Zabbix
 trappers insert the same first row into its id table; PostgreSQL aborted the loser's
@@ -124,7 +132,7 @@ published on the desktop's loopback only.
 | back office | Oracle as `bo_backoffice` |
 | b2-relay, b2-worker | Oracle as `bo_b2`, RabbitMQ as `b2`, Consul KV (one key), cbs-sim |
 | Zabbix agent 2 (every host) | the Zabbix server on mon01, TLS with the pre-shared key; the local Nginx and Apache status pages |
-| Zabbix server | its PostgreSQL on mon01, Mailpit over SMTP, the Telegram Bot API, the RabbitMQ management API of every node as `zabbix` (monitoring tag, no rights in the vhost) |
+| Zabbix server | its PostgreSQL on mon01, Mailpit over SMTP, the Telegram Bot API, the RabbitMQ management API of every node as `zabbix` (monitoring tag, no rights in the vhost), the HTTP API of every Consul server with a read-only token |
 | Zabbix frontend | its PostgreSQL on mon01 |
 | Zabbix Java gateway (mon01) | Tomcat's JMX port 9010 on bo01 and test01, as the read-only `zabbix` user; WildFly's management port 9990 on app01, app02 and test01, as `zabbix` in WildFly's Monitor role |
 | Ansible | everything, through SSH, the management APIs and `podman exec` |
@@ -190,7 +198,7 @@ payments, and the services between them.
 | A forged rule set | Only the rules token may write the key; the worker validates every version |
 | Secrets leak through the repository or logs | Generated per machine, never committed; `no_log` on every task that handles them |
 | A rogue agent registers a host or sends false data | Agents need the pre-shared key; autoregistration accepts PSK connections only |
-| Monitoring opens a way into the hosts | Agents listen on no port, and agent 2 refuses `system.run` by default; the JMX user is read-only in Tomcat and in WildFly's Monitor role; RabbitMQ's monitoring user cannot declare, publish or consume |
+| Monitoring opens a way into the hosts | Agents listen on no port, and agent 2 refuses `system.run` by default; the JMX user is read-only in Tomcat and in WildFly's Monitor role; RabbitMQ's monitoring user cannot declare, publish or consume; Zabbix's Consul token only reads |
 | Monitoring credentials leak from Zabbix | Passwords are secret macros, which the API and the frontend never show |
 
 **Known gaps, accepted for a lab:** hops inside the Podman networks are plain HTTP, AMQP and

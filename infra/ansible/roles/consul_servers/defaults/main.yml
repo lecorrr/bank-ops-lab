@@ -38,3 +38,9 @@ consul_servers_policies:
     description: Ansible publishes the rule set
     rules: |
       key "{{ consul_rules_key }}" { policy = "write" }
+  - name: zabbix
+    description: Zabbix reads the agents, the catalog and the health checks
+    rules: |
+      agent_prefix "" { policy = "read" }
+      node_prefix "" { policy = "read" }
+      service_prefix "" { policy = "read" }
