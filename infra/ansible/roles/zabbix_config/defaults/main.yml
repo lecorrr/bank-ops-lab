@@ -48,12 +48,12 @@ zabbix_config_role_templates:
 # host named after its machine ("app01 WildFly"); WildFly answers JMX on its management port,
 # over its remoting protocol. The RabbitMQ nodes and Consul servers run on the desktop, and the
 # Zabbix server reads their HTTP APIs over the lab networks. Oracle's checks are agent 2 checks,
-# which mon01's agent runs for the Zabbix server (roles/oracle_checks): its host has an agent
-# interface on mon01's loopback, reached with the pre-shared key. macros say where a service
-# host's service is; secret_macros become secret host macros, valued from a file in the secrets
-# directory. probe is the item whose first value shows that Zabbix reads the service: it must
-# keep history, as Zabbix records no last value for an item that keeps none, such as the Consul
-# templates' raw API reads.
+# which mon01's agent runs for the Zabbix server (roles/oracle_checks): the database's host and
+# each environment's payment workflow host have an agent interface on mon01's loopback, reached
+# with the pre-shared key. macros say where a service host's service is; secret_macros become
+# secret host macros, valued from a file in the secrets directory. probe is the item whose first
+# value shows that Zabbix reads the service: it must keep history, as Zabbix records no last value
+# for an item that keeps none, such as the Consul templates' raw API reads.
 zabbix_config_service_templates:
   - name: bank-ops-lab WildFly
     link: [WildFly Server by JMX]
@@ -102,6 +102,10 @@ zabbix_config_service_templates:
       # none is. The default of three would warn all the time on a database with three groups.
       - {macro: "{$ORACLE.REDO.MIN.WARN}", value: "1"}
     probe: oracle.instance_status
+  - name: bank-ops-lab payment workflow
+    link: [bank-ops-lab payment workflow checks]
+    macros: []
+    probe: bankops.workflow.waiting[OUTBOX]
 zabbix_config_wildfly_hosts: >-
   {%- set hosts = [] -%}
   {%- for machine in groups['wildfly'] -%}
@@ -154,9 +158,19 @@ zabbix_config_oracle_hosts:
     agent: {ip: 127.0.0.1, port: "10050"}
     macros: []
     secret_macros: []
+# Each environment's payment flow, read from its pluggable database through the same agent.
+zabbix_config_workflow_hosts: >-
+  {%- set hosts = [] -%}
+  {%- for env_name in bo_env_names -%}
+  {%-   set session = {'macro': '{$BANKOPS.ORACLE.SESSION}', 'value': zabbix_oracle_pdb_sessions[env_name]} -%}
+  {%-   set _ = hosts.append({'host': 'workflow-' ~ env_name, 'name': 'Payment workflow ' ~ env_name, 'envs': [env_name],
+                             'template': 'bank-ops-lab payment workflow', 'agent': {'ip': '127.0.0.1', 'port': '10050'},
+                             'macros': [session], 'secret_macros': []}) -%}
+  {%- endfor -%}
+  {{ hosts }}
 zabbix_config_service_hosts: >-
   {{ zabbix_config_wildfly_hosts + zabbix_config_rabbitmq_hosts + zabbix_config_consul_hosts
-     + zabbix_config_oracle_hosts }}
+     + zabbix_config_oracle_hosts + zabbix_config_workflow_hosts }}
 # The probe item of each host that has one: lab hosts by the lab template of their group, service
 # hosts by their own. One probe per host.
 zabbix_config_probes: >-

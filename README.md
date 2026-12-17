@@ -62,9 +62,9 @@ the production profile. In CI the Python suites also run against real RabbitMQ a
 ## Roadmap
 
 - 0.2: monitoring. Done: Zabbix 7.0 LTS with agents on every host, alerting, Nginx, Apache, Tomcat,
-  WildFly, RabbitMQ, Consul, Oracle and checks of the API through the edge. Next: the bank's own
-  checks (payments waiting for review, the outbox), ELK fed by the JSON logs every part already
-  writes, and Grafana
+  WildFly, RabbitMQ, Consul, Oracle, checks of the API through the edge, and the payment flow
+  (payments stuck in B2 or waiting for review, the outbox). Next: ELK fed by the JSON logs every
+  part already writes, and Grafana
 - 0.3: OKD 4 on a single node, with bo-web deployed there as well
 - 0.4: vendor-style releases rolled from test to prod with a database migration, a smoke test and rollback
 - 0.5: incident drills with runbooks and postmortems

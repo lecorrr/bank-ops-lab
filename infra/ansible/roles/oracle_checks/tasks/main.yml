@@ -10,7 +10,25 @@
     name: oracle-instantclient-basic
     state: present
 
-- name: Give the agent its session for the database
+- name: Create the directory of the agent's Oracle queries
+  ansible.builtin.file:
+    path: "{{ oracle_checks_queries_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+# The plugin reads its queries when the agent starts.
+- name: Give the agent the payment workflow query
+  ansible.builtin.copy:
+    src: workflow_backlog.sql
+    dest: "{{ oracle_checks_queries_dir }}/workflow_backlog.sql"
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart zabbix-agent2
+
+- name: Give the agent its sessions for the database
   ansible.builtin.template:
     src: bankops-oracle.conf.j2
     dest: "{{ oracle_checks_config }}"
@@ -21,21 +39,15 @@
   diff: false
   notify: Restart zabbix-agent2
 
-# Two of the template's checks, with the same parameters as its keys: the session's name, then an
-# empty user, password and service, which the plugin takes from the session. A test run prints
-# [s|<value>] for a check that worked, and exits 0 either way.
-- name: Run the template's version and tablespace checks through the session
+# A test run reads the configuration as the restarted agent will, prints [s|<value>] for a check
+# that worked, and exits 0 either way.
+- name: Run the checks through the agent's sessions
   ansible.builtin.command:
-    argv:
-      - zabbix_agent2
-      - -c
-      - /etc/zabbix/zabbix_agent2.conf
-      - -t
-      - '{{ item }}["{{ zabbix_oracle_session }}","","",""]'
+    argv: [zabbix_agent2, -c, /etc/zabbix/zabbix_agent2.conf, -t, "{{ item }}"]
   register: oracle_checks_test
   changed_when: false
   failed_when: false
-  loop: [oracle.version, oracle.ts.discovery]
+  loop: "{{ oracle_checks_tests }}"
 
 - name: Require the database to answer the agent's Oracle plugin
   vars:
@@ -43,8 +55,7 @@
   ansible.builtin.assert:
     that: oracle_checks_failed | length == 0
     fail_msg: >-
-      The Oracle plugin got no answer through the session {{ zabbix_oracle_session }}:
-      {{ oracle_checks_failed | map(attribute='stdout') | join(' ') }}
+      The Oracle plugin got no answer for: {{ oracle_checks_failed | map(attribute='stdout') | join(' ') }}
       {{ oracle_checks_failed | map(attribute='stderr') | join(' ') }}
     quiet: true
 
@@ -53,7 +64,7 @@
 - name: Require the tablespaces of every pluggable database
   vars:
     oracle_checks_discovery: >-
-      {{ (oracle_checks_test.results | selectattr('item', 'equalto', 'oracle.ts.discovery') | first).stdout }}
+      {{ (oracle_checks_test.results | selectattr('item', 'match', 'oracle.ts.discovery') | first).stdout }}
     oracle_checks_unseen: >-
       {{ oracle_checks_pdbs | reject('in', oracle_checks_discovery | regex_findall('CON_NAME[^:]*:[^"]*"([^"]+)"')) | list }}
   ansible.builtin.assert:
@@ -63,3 +74,38 @@
       user does not see their rows in CDB_TABLESPACES. db/admin/monitoring_user.sql sets its
       CONTAINER_DATA; check that the pluggable databases are open.
     quiet: true
+
+# Zabbix's payment workflow template looks each stage up by name.
+- name: Require every stage from the workflow query in each pluggable database
+  vars:
+    oracle_checks_incomplete: >-
+      {%- set incomplete = [] -%}
+      {%- for result in oracle_checks_test.results if result.item.startswith('oracle.custom.query') -%}
+      {%-   if result.stdout | regex_findall('STAGE"[^"]*"([A-Z]+)"') | sort != oracle_checks_stages -%}
+      {%-     set _ = incomplete.append(result.stdout) -%}
+      {%-   endif -%}
+      {%- endfor -%}
+      {{ incomplete }}
+  ansible.builtin.assert:
+    that: oracle_checks_incomplete | length == 0
+    fail_msg: >-
+      The workflow query did not return the stages {{ oracle_checks_stages | join(', ') }}:
+      {{ oracle_checks_incomplete | join(' ') }}
+    quiet: true
+
+- name: Show what waits at each stage of the payment flow
+  vars:
+    oracle_checks_backlog: >-
+      {%- set lines = [] -%}
+      {%- for env_name, session in zabbix_oracle_pdb_sessions.items() -%}
+      {%-   set result = oracle_checks_test.results | selectattr('item', 'contains', '"' ~ session ~ '"') | first -%}
+      {%-   set stages = [] -%}
+      {%-   for row in (result.stdout.split('[s|', 1) | last)[:-1] | from_json -%}
+      {%-     set oldest = ' (oldest ' ~ row.OLDEST_SECONDS ~ ' s)' if row.WAITING | int > 0 else '' -%}
+      {%-     set _ = stages.append(row.STAGE ~ ' ' ~ row.WAITING ~ oldest) -%}
+      {%-   endfor -%}
+      {%-   set _ = lines.append(env_name ~ ': ' ~ stages | join(', ')) -%}
+      {%- endfor -%}
+      {{ lines }}
+  ansible.builtin.debug:
+    msg: "{{ oracle_checks_backlog }}"

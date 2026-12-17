@@ -1,8 +1,27 @@
-# The root of the container database, as the common monitoring user; Oracle's plugin takes user
-# names in capitals only.
+# Every session connects to Oracle's listener as the common monitoring user; Oracle's plugin takes
+# user names in capitals only.
 oracle_checks_uri: tcp://oracle:1521
-oracle_checks_service: FREE
 oracle_checks_user: C##ZABBIX_MON
 oracle_checks_config: /etc/zabbix/zabbix_agent2.d/bankops-oracle.conf
+oracle_checks_queries_dir: /etc/zabbix/oracle-queries
+# Session name to service: the container database's root, and each environment's pluggable database.
+oracle_checks_sessions: >-
+  {%- set sessions = {zabbix_oracle_session: 'FREE'} -%}
+  {%- for env_name, env in bo_environments.items() -%}
+  {%-   set _ = sessions.update({zabbix_oracle_pdb_sessions[env_name]: env.oracle_pdb}) -%}
+  {%- endfor -%}
+  {{ sessions }}
 # The pluggable databases whose tablespaces Zabbix must discover.
 oracle_checks_pdbs: "{{ bo_environments.values() | map(attribute='oracle_pdb') | list }}"
+# What a run asks the agent before Zabbix does: two of Zabbix's Oracle template checks, with the
+# same parameters as its keys (the session's name, then an empty user, password and service,
+# which the plugin takes from the session), and the workflow query in each pluggable database.
+oracle_checks_tests: >-
+  {%- set keys = ['oracle.version["' ~ zabbix_oracle_session ~ '","","",""]',
+                  'oracle.ts.discovery["' ~ zabbix_oracle_session ~ '","","",""]'] -%}
+  {%- for session in zabbix_oracle_pdb_sessions.values() -%}
+  {%-   set _ = keys.append('oracle.custom.query["' ~ session ~ '","","","",workflow_backlog]') -%}
+  {%- endfor -%}
+  {{ keys }}
+# The stages the workflow query returns, every one of them on every run.
+oracle_checks_stages: [ACCEPTED, MANUAL, OUTBOX, SUBMITTED]

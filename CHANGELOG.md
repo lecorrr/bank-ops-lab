@@ -30,6 +30,11 @@
   creates. mon01's agent answers its own server's passive checks on loopback. `make monitoring`
   checks that the plugin reaches the database and sees the tablespaces of every pluggable
   database; CI creates the user twice and reads them as it.
+- The bank's own checks: each environment's payment workflow is a Zabbix host, fed by a
+  `workflow_backlog` view (migration V4) with the count and the oldest age of documents waiting
+  for B2's rules, for review and for core banking, and of outbox events waiting for the relay.
+  Five minutes stuck in B2 or in the outbox raises High, an hour in review a Warning; the
+  monitoring user reads that view and no payment.
 - Fixed: the DBA scripts exited with Oracle's error number, which the shell cuts to 0 to 255, so
   an error numbered a multiple of 256 (ORA-01536, for one) exited 0. They exit 1 on any error.
 - Fixed: `make apps` deployed only when the release file on a node changed, so a server that had

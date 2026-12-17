@@ -1,7 +1,8 @@
 -- Creates C##ZABBIX_MON, the common user Zabbix's Oracle plugin monitors the database with, in the
 -- container database (CDB$ROOT). It reads the data dictionary and the dynamic performance views,
 -- across containers for the tablespaces, with the grants Zabbix's plugin documents. It reads no
--- application table.
+-- application table: in each pluggable database, db/admin/app_users.sql, run after this script,
+-- lets it connect and read the workflow's counts and ages (bo_monitor_role).
 --
 -- Run as SYSDBA in CDB$ROOT. The caller defines the password first, on stdin, so it never shows
 -- up in a process list:

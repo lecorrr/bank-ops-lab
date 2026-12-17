@@ -83,24 +83,9 @@ jobs:
           docker logs oracle | tail -50
           exit 1
 
-      - name: Create the users and apply the migrations
-        env:
-          FLYWAY_PASSWORD: ${{ env.ORACLE_OWNER_PASSWORD }}
-        run: |
-          {
-            echo "WHENEVER SQLERROR EXIT FAILURE"
-            echo "CONNECT system/\"$ORACLE_SYS_PASSWORD\"@//localhost:1521/BOTEST"
-            echo "DEFINE owner_password = '$ORACLE_OWNER_PASSWORD'"
-            echo "DEFINE web_password = '$ORACLE_WEB_PASSWORD'"
-            echo "DEFINE backoffice_password = '$ORACLE_BACKOFFICE_PASSWORD'"
-            echo "DEFINE b2_password = '$ORACLE_B2_PASSWORD'"
-            cat db/admin/app_users.sql
-          } | docker exec -i oracle sqlplus -s -l /nolog
-          docker run --rm --network host -e FLYWAY_PASSWORD -v "$PWD/db/migrations:/flyway/sql:ro" "$FLYWAY_IMAGE" \
-            -url=jdbc:oracle:thin:@//127.0.0.1:1521/BOTEST -user=bo_owner -validateMigrationNaming=true migrate
-
-      # Twice, as the lab's stage does on every run; then read the tablespaces of every container
-      # through the root, as Zabbix's tablespace discovery does.
+      # Before the application users, which give it the monitoring role in the PDB. Twice, as the
+      # lab's stage does on every run; then read the tablespaces of every container through the
+      # root, as Zabbix's tablespace discovery does.
       - name: Create the monitoring user and read every container's tablespaces as it
         run: |
           for _ in 1 2; do
@@ -121,6 +106,40 @@ jobs:
           } | docker exec -i oracle sqlplus -s -l /nolog)
           echo "Containers whose tablespaces the monitoring user sees: $(tr -s '[:space:]' ' ' <<< "$containers")"
           grep -qw BOTEST <<< "$containers"
+
+      - name: Create the users and apply the migrations
+        env:
+          FLYWAY_PASSWORD: ${{ env.ORACLE_OWNER_PASSWORD }}
+        run: |
+          {
+            echo "WHENEVER SQLERROR EXIT FAILURE"
+            echo "CONNECT system/\"$ORACLE_SYS_PASSWORD\"@//localhost:1521/BOTEST"
+            echo "DEFINE owner_password = '$ORACLE_OWNER_PASSWORD'"
+            echo "DEFINE web_password = '$ORACLE_WEB_PASSWORD'"
+            echo "DEFINE backoffice_password = '$ORACLE_BACKOFFICE_PASSWORD'"
+            echo "DEFINE b2_password = '$ORACLE_B2_PASSWORD'"
+            cat db/admin/app_users.sql
+          } | docker exec -i oracle sqlplus -s -l /nolog
+          docker run --rm --network host -e FLYWAY_PASSWORD -v "$PWD/db/migrations:/flyway/sql:ro" "$FLYWAY_IMAGE" \
+            -url=jdbc:oracle:thin:@//127.0.0.1:1521/BOTEST -user=bo_owner -validateMigrationNaming=true migrate
+
+      - name: Read the workflow backlog as the monitoring user, and no payment
+        run: |
+          stages=$({
+            echo "WHENEVER OSERROR EXIT FAILURE"
+            echo "WHENEVER SQLERROR EXIT FAILURE"
+            echo "CONNECT c##zabbix_mon/\"$ORACLE_ZABBIX_PASSWORD\"@//localhost:1521/BOTEST"
+            echo "SET HEADING OFF FEEDBACK OFF PAGESIZE 0"
+            echo "SELECT stage FROM bo_owner.workflow_backlog ORDER BY stage;"
+          } | docker exec -i oracle sqlplus -s -l /nolog)
+          read_stages=$(awk 'NF {print $1}' <<< "$stages" | paste -sd ' ')
+          echo "Stages the monitoring user reads: $read_stages"
+          [ "$read_stages" = "ACCEPTED MANUAL OUTBOX SUBMITTED" ]
+          refused=$({
+            echo "CONNECT c##zabbix_mon/\"$ORACLE_ZABBIX_PASSWORD\"@//localhost:1521/BOTEST"
+            echo "SELECT COUNT(*) FROM bo_owner.documents;"
+          } | docker exec -i oracle sqlplus -s -l /nolog)
+          grep -q "ORA-00942" <<< "$refused"
 
       - name: Lint, type-check and test
         env:

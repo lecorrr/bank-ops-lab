@@ -115,6 +115,17 @@ allocated space does not alert, and the redo log warning waits until no group is
 into. Some of the template's queries read the active session history, part of the Diagnostics
 Pack: included in Oracle Database Free, licensed separately on Enterprise Edition.
 
+The bank's own checks come through the same agent. Each pluggable database has a view,
+`workflow_backlog`, with a row per stage: documents waiting for B2's rules (SUBMITTED), for an
+operator (MANUAL) and for core banking (ACCEPTED), and outbox events waiting for the relay, each
+with a count and the age of the oldest. There the monitoring user may read this view and nothing
+else (`bo_monitor_role`). Each environment is a Zabbix host, `Payment workflow prod`, fed by one
+query. A payment or an event that waits five minutes raises a High problem, since B2 moves both on
+within seconds; a payment that waits an hour for review raises a Warning. A stuck relay also holds
+payments in SUBMITTED, so those triggers depend on the outbox one and only the cause is reported.
+If the query returns nothing for ten minutes, an Average problem says so, as the other triggers
+cannot fire without it.
+
 Each edge host's agent asks its own Nginx for the readiness of bo-web and of the back office,
 under the public names and verifying the certificate against the lab CA, as a client would
 (`roles/edge_checks`). The Zabbix server cannot do this itself: it would have to resolve the
@@ -156,7 +167,7 @@ published on the desktop's loopback only.
 | Apache | Tomcat over AJP on 127.0.0.1 |
 | back office | Oracle as `bo_backoffice` |
 | b2-relay, b2-worker | Oracle as `bo_b2`, RabbitMQ as `b2`, Consul KV (one key), cbs-sim |
-| Zabbix agent 2 (every host) | the Zabbix server on mon01, TLS with the pre-shared key; the local Nginx and Apache status pages; on an edge host, its own Nginx on 127.0.0.1:443 under the public names; on mon01, Oracle's container database as `C##ZABBIX_MON` |
+| Zabbix agent 2 (every host) | the Zabbix server on mon01, TLS with the pre-shared key; the local Nginx and Apache status pages; on an edge host, its own Nginx on 127.0.0.1:443 under the public names; on mon01, Oracle as `C##ZABBIX_MON`: the container database, and `workflow_backlog` in each PDB |
 | Zabbix server | its PostgreSQL on mon01, Mailpit over SMTP, the Telegram Bot API, the RabbitMQ management API of every node as `zabbix` (monitoring tag, no rights in the vhost), the HTTP API of every Consul server with a read-only token, mon01's own agent on 127.0.0.1:10050 with the pre-shared key |
 | Zabbix frontend | its PostgreSQL on mon01 |
 | Zabbix Java gateway (mon01) | Tomcat's JMX port 9010 on bo01 and test01, as the read-only `zabbix` user; WildFly's management port 9990 on app01, app02 and test01, as `zabbix` in WildFly's Monitor role |
@@ -164,8 +175,9 @@ published on the desktop's loopback only.
 
 The database grants mirror this: `bo_web` reads clients and accounts and inserts submissions,
 `bo_backoffice` reads documents and executes `bo_review`, `bo_b2` executes `bo_processing` and
-may only set `published_at` on outbox rows. Workflow rules live in PL/SQL with definer rights, so
-no application can write a status the workflow does not allow.
+may only set `published_at` on outbox rows, and `bo_monitor_role` reads `workflow_backlog` only.
+Workflow rules live in PL/SQL with definer rights, so no application can write a status the
+workflow does not allow.
 
 ## Decisions
 
@@ -228,7 +240,7 @@ payments, and the services between them.
 | A forged rule set | Only the rules token may write the key; the worker validates every version |
 | Secrets leak through the repository or logs | Generated per machine, never committed; `no_log` on every task that handles them |
 | A rogue agent registers a host or sends false data | Agents need the pre-shared key; autoregistration accepts PSK connections only |
-| Monitoring opens a way into the hosts | Agents listen on no port, mon01's only on its own loopback, and agent 2 refuses `system.run` by default; the JMX user is read-only in Tomcat and in WildFly's Monitor role; RabbitMQ's monitoring user cannot declare, publish or consume; Zabbix's Consul token only reads; Oracle's monitoring user reads the catalog and performance views, no application table; the edge checks are fixed commands that take nothing from the server |
+| Monitoring opens a way into the hosts | Agents listen on no port, mon01's only on its own loopback, and agent 2 refuses `system.run` by default; the JMX user is read-only in Tomcat and in WildFly's Monitor role; RabbitMQ's monitoring user cannot declare, publish or consume; Zabbix's Consul token only reads; Oracle's monitoring user reads the catalog, the performance views and the workflow's counts and ages, never a payment; the edge checks are fixed commands that take nothing from the server |
 | Monitoring credentials leak from Zabbix | Passwords are secret macros, which the API and the frontend never show; Oracle's monitoring password is only in mon01's agent configuration (mode 0640, group zabbix) |
 
 **Known gaps, accepted for a lab:** hops inside the Podman networks are plain HTTP, AMQP and
@@ -241,7 +253,8 @@ monitoring user has SELECT_CATALOG_ROLE, which reads the whole data dictionary, 
 template needs.
 
 **Did we do a good job?** The Oracle integration test checks the grants (`ORA-41900`, a missing
-privilege, for what a user must not do, and that the attempt changed nothing), the API tests
+privilege, for what a user must not do, and that the attempt changed nothing; the monitoring role
+reads the backlog and cannot see a document), the API tests
 cover 401, 403 and 404 for foreign documents and accounts, and `make smoke` exercises the whole
 path. A review by someone else is still owed.
 

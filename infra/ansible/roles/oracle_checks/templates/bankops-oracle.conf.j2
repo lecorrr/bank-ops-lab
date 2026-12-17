@@ -1,6 +1,9 @@
-# Managed by Ansible (bank-ops-lab): the session Zabbix's Oracle template connects through. Its
-# keys name the session and leave user, password and service empty, so the password stays here.
-Plugins.Oracle.Sessions.{{ zabbix_oracle_session }}.Uri={{ oracle_checks_uri }}
-Plugins.Oracle.Sessions.{{ zabbix_oracle_session }}.User={{ oracle_checks_user }}
-Plugins.Oracle.Sessions.{{ zabbix_oracle_session }}.Password={{ lookup('ansible.builtin.file', lab_secret_prefix ~ 'oracle-zabbix') }}
-Plugins.Oracle.Sessions.{{ zabbix_oracle_session }}.Service={{ oracle_checks_service }}
+# Managed by Ansible (bank-ops-lab): the sessions Zabbix's Oracle checks connect through. Their
+# keys name a session and leave user, password and service empty, so the password stays here.
+Plugins.Oracle.CustomQueriesPath={{ oracle_checks_queries_dir }}
+{% for session, service in oracle_checks_sessions.items() %}
+Plugins.Oracle.Sessions.{{ session }}.Uri={{ oracle_checks_uri }}
+Plugins.Oracle.Sessions.{{ session }}.User={{ oracle_checks_user }}
+Plugins.Oracle.Sessions.{{ session }}.Password={{ lookup('ansible.builtin.file', lab_secret_prefix ~ 'oracle-zabbix') }}
+Plugins.Oracle.Sessions.{{ session }}.Service={{ service }}
+{% endfor %}

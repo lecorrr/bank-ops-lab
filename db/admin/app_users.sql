@@ -1,5 +1,7 @@
 -- Creates the Business Online schema owner, one database user per application and their roles
--- inside one pluggable database (BOPROD or BOTEST).
+-- inside one pluggable database (BOPROD or BOTEST). Where the container database has Zabbix's
+-- common user (db/admin/monitoring_user.sql, run first), the user may also connect here and gets
+-- the monitoring role, which reads the workflow's counts and ages and nothing else.
 --
 -- Run as SYSTEM connected to the PDB. The caller defines the passwords first, on stdin, so they
 -- never show up in a process list:
@@ -21,6 +23,7 @@ DECLARE
     PRAGMA EXCEPTION_INIT(e_profile_exists, -2379);
     PRAGMA EXCEPTION_INIT(e_role_exists, -1921);
     PRAGMA EXCEPTION_INIT(e_user_exists, -1920);
+    l_monitoring_users PLS_INTEGER;
 
     PROCEDURE ensure_role(p_role VARCHAR2) IS
     BEGIN
@@ -52,6 +55,7 @@ BEGIN
     ensure_role('bo_web_role');
     ensure_role('bo_backoffice_role');
     ensure_role('bo_b2_role');
+    ensure_role('bo_monitor_role');
 
     ensure_user('bo_owner', '&&owner_password', 'bo_service');
     EXECUTE IMMEDIATE 'ALTER USER bo_owner QUOTA 2G ON users';
@@ -64,6 +68,12 @@ BEGIN
     EXECUTE IMMEDIATE 'GRANT CREATE SESSION, bo_web_role TO bo_web';
     EXECUTE IMMEDIATE 'GRANT CREATE SESSION, bo_backoffice_role TO bo_backoffice';
     EXECUTE IMMEDIATE 'GRANT CREATE SESSION, bo_b2_role TO bo_b2';
+
+    -- A database without monitoring has no such user; the grant is made on the run after it gets one.
+    SELECT COUNT(*) INTO l_monitoring_users FROM dba_users WHERE username = 'C##ZABBIX_MON';
+    IF l_monitoring_users > 0 THEN
+        EXECUTE IMMEDIATE 'GRANT CREATE SESSION, bo_monitor_role TO c##zabbix_mon';
+    END IF;
 END;
 /
 

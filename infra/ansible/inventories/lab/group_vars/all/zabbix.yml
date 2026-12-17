@@ -17,9 +17,11 @@ tomcat_jmx_port: 9010
 # with the password in secrets/<env>-rabbitmq-zabbix.
 zabbix_rabbitmq_user: zabbix
 
-# Oracle: the named session of mon01's agent that Zabbix's Oracle template connects through
-# (roles/oracle_checks), as C##ZABBIX_MON (db/admin/monitoring_user.sql).
+# Oracle: the named sessions of mon01's agent (roles/oracle_checks), all as C##ZABBIX_MON
+# (db/admin/monitoring_user.sql). Zabbix's Oracle template connects to the container database,
+# and the payment workflow checks to each environment's pluggable database.
 zabbix_oracle_session: bankops_cdb
+zabbix_oracle_pdb_sessions: "{{ dict(bo_env_names | zip(bo_env_names | map('regex_replace', '^', 'bankops_'))) }}"
 
 # The mail server stand-in that receives Zabbix alerts; its web inbox is on loopback. Not on
 # 8025, Mailpit's default, which development stacks often hold with their own Mailpit or MailHog.

@@ -77,11 +77,12 @@ http://127.0.0.1:8090. Every host, mon01 included, runs Zabbix agent 2 in active
 connects to the server over TLS with a pre-shared key and listens on no port. On first contact
 it registers itself, and its host metadata (environment and roles) decides its host group and
 templates, so a new host needs no work in the frontend. The Java servers, the RabbitMQ and Consul
-clusters and nodes, and the Oracle database are hosts of their own, which Ansible creates. Each
-edge host also checks bo-web and the back office through its own Nginx, as a client would.
-mon01's agent runs the Oracle checks, through Oracle Instant Client, and answers its own server
-for them on loopback. `make monitoring` ends by waiting until every host reports and every check
-has a value.
+clusters and nodes, the Oracle database and each environment's payment workflow are hosts of their
+own, which Ansible creates. Each edge host also checks bo-web and the back office through its own
+Nginx, as a client would. mon01's agent runs the Oracle checks, through Oracle Instant Client, and
+answers its own server for them on loopback. `make monitoring` runs those checks once itself and
+prints what waits at each stage of the payment flow, then waits until every host reports and every
+check has a value.
 
 Problems from Warning up go to the on-call user, by mail to Mailpit (the lab's stand-in mail
 server, http://127.0.0.1:18025) and to Telegram once a bot is connected:
@@ -195,9 +196,11 @@ rm -rf ~/.local/share/bank-ops-lab
   unsupported has no check script or CA file: `make monitoring` installs them.
 - **`make monitoring` fails at "Require the database to answer the agent's Oracle plugin".** The
   message carries the plugin's error. ORA-01017 means the monitoring user is missing or has
-  another password: `make middleware` sets it from `secrets/oracle-zabbix`. A connection error
-  means Oracle is down: `systemctl --user status oracle`. If the oracle host itself shows no
-  value, its ZBX icon in the frontend has the error of the agent connection.
+  another password: `make middleware` sets it from `secrets/oracle-zabbix`. ORA-01045 or
+  ORA-00942 from a workflow query means a pluggable database lacks the monitoring grants or the
+  view, which `make middleware` also applies. A connection error means Oracle is down:
+  `systemctl --user status oracle`. If an Oracle or workflow host shows no value, its ZBX icon in
+  the frontend has the error of the agent connection.
 - **A Java server has no values in Zabbix.** The Java gateway's log names the JMX error:
   `podman exec mon01 tail /var/log/zabbix/zabbix_java_gateway.log`.
 - **A host does not report to Zabbix.** The agent's log says why:

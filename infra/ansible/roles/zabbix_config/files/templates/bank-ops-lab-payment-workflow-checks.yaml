@@ -1,0 +1,207 @@
+zabbix_export:
+  version: '7.0'
+  template_groups:
+    - uuid: 278558a655954118a1440be22169c91a
+      name: Templates/bank-ops-lab
+  templates:
+    - uuid: 4b44007bcbb543a0a3589664dbadc23a
+      template: 'bank-ops-lab payment workflow checks'
+      name: 'bank-ops-lab payment workflow checks'
+      description: 'What waits at each stage of the payment flow, and for how long: documents for B2''s rules, for an operator''s review and for core banking, and outbox events for the B2 relay. Counts and ages only, read from one environment''s pluggable database through mon01''s agent; see roles/oracle_checks and db/migrations/V4__workflow_backlog.sql.'
+      groups:
+        - name: Templates/bank-ops-lab
+      items:
+        - uuid: 7e48e8b138d94ab68de672b583d11ec4
+          name: 'Payment workflow: oldest document waiting for core banking'
+          type: DEPENDENT
+          key: 'bankops.workflow.oldest[ACCEPTED]'
+          delay: '0'
+          units: s
+          description: 'How long the oldest accepted document has waited for its posting; 0 when none waits.'
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - '$[?(@.STAGE == "ACCEPTED")].OLDEST_SECONDS.first()'
+          master_item:
+            key: 'oracle.custom.query["{$BANKOPS.ORACLE.SESSION}","","","",workflow_backlog]'
+          tags:
+            - tag: component
+              value: workflow
+          triggers:
+            - uuid: 5ed0900f23d64601b9251bb55ff3f208
+              expression: 'last(/bank-ops-lab payment workflow checks/bankops.workflow.oldest[ACCEPTED])>{$BANKOPS.WORKFLOW.STUCK.MAX}'
+              name: 'Accepted payments wait for core banking for over {$BANKOPS.WORKFLOW.STUCK.MAX}'
+              priority: HIGH
+              description: 'B2 posts an accepted payment to core banking within seconds. Look at this environment''s cbs-sim (systemctl --user status ''cbs-sim-*''), its b2-worker units and RabbitMQ''s b2.accepted queue.'
+              dependencies:
+                - name: 'Outbox events wait for the B2 relay for over {$BANKOPS.WORKFLOW.STUCK.MAX}'
+                  expression: 'last(/bank-ops-lab payment workflow checks/bankops.workflow.oldest[OUTBOX])>{$BANKOPS.WORKFLOW.STUCK.MAX}'
+              tags:
+                - tag: scope
+                  value: availability
+        - uuid: 6c0942cb737848eeb5264923a1ba8fdf
+          name: 'Payment workflow: oldest document waiting for review'
+          type: DEPENDENT
+          key: 'bankops.workflow.oldest[MANUAL]'
+          delay: '0'
+          units: s
+          description: 'How long the oldest document in review has waited for an operator; 0 when none waits.'
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - '$[?(@.STAGE == "MANUAL")].OLDEST_SECONDS.first()'
+          master_item:
+            key: 'oracle.custom.query["{$BANKOPS.ORACLE.SESSION}","","","",workflow_backlog]'
+          tags:
+            - tag: component
+              value: workflow
+          triggers:
+            - uuid: 023cbd109cf04e29a6884ef0a94eb547
+              expression: 'last(/bank-ops-lab payment workflow checks/bankops.workflow.oldest[MANUAL])>{$BANKOPS.REVIEW.WAIT.MAX}'
+              name: 'A payment waits for an operator''s review for over {$BANKOPS.REVIEW.WAIT.MAX}'
+              priority: WARNING
+              description: 'A rule sent the payment to review and no operator has approved or rejected it since. The review queue is in the back office.'
+              tags:
+                - tag: scope
+                  value: notice
+        - uuid: f3441027ee2245d9924a04c39125bd0a
+          name: 'Payment workflow: oldest outbox event waiting for the relay'
+          type: DEPENDENT
+          key: 'bankops.workflow.oldest[OUTBOX]'
+          delay: '0'
+          units: s
+          description: 'How long the oldest unconfirmed outbox event has waited; 0 when none waits.'
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - '$[?(@.STAGE == "OUTBOX")].OLDEST_SECONDS.first()'
+          master_item:
+            key: 'oracle.custom.query["{$BANKOPS.ORACLE.SESSION}","","","",workflow_backlog]'
+          tags:
+            - tag: component
+              value: workflow
+          triggers:
+            - uuid: 89e68db4af1742cab94c71a6de391c78
+              expression: 'last(/bank-ops-lab payment workflow checks/bankops.workflow.oldest[OUTBOX])>{$BANKOPS.WORKFLOW.STUCK.MAX}'
+              name: 'Outbox events wait for the B2 relay for over {$BANKOPS.WORKFLOW.STUCK.MAX}'
+              priority: HIGH
+              description: 'The relay publishes an event within a second of its commit, and marks it published once RabbitMQ confirms it. Look at this environment''s b2-relay units (systemctl --user status ''b2-relay-*'') and at RabbitMQ.'
+              tags:
+                - tag: scope
+                  value: availability
+        - uuid: ad25f62e580c412eb285bcd88a24bc0c
+          name: 'Payment workflow: oldest document waiting for B2''s rules'
+          type: DEPENDENT
+          key: 'bankops.workflow.oldest[SUBMITTED]'
+          delay: '0'
+          units: s
+          description: 'How long the oldest undecided document has waited since its upload; 0 when none waits.'
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - '$[?(@.STAGE == "SUBMITTED")].OLDEST_SECONDS.first()'
+          master_item:
+            key: 'oracle.custom.query["{$BANKOPS.ORACLE.SESSION}","","","",workflow_backlog]'
+          tags:
+            - tag: component
+              value: workflow
+          triggers:
+            - uuid: dc166b014bd1445e9f470e341070e27b
+              expression: 'last(/bank-ops-lab payment workflow checks/bankops.workflow.oldest[SUBMITTED])>{$BANKOPS.WORKFLOW.STUCK.MAX}'
+              name: 'Payments wait for B2''s rules for over {$BANKOPS.WORKFLOW.STUCK.MAX}'
+              priority: HIGH
+              description: 'B2''s worker decides a document within seconds of its upload. Look at this environment''s b2-worker units (systemctl --user status ''b2-worker-*'') and at RabbitMQ''s b2.submitted queue.'
+              dependencies:
+                - name: 'Outbox events wait for the B2 relay for over {$BANKOPS.WORKFLOW.STUCK.MAX}'
+                  expression: 'last(/bank-ops-lab payment workflow checks/bankops.workflow.oldest[OUTBOX])>{$BANKOPS.WORKFLOW.STUCK.MAX}'
+              tags:
+                - tag: scope
+                  value: availability
+        - uuid: c1123c919db648318aa746e5a46505c7
+          name: 'Payment workflow: documents waiting for core banking'
+          type: DEPENDENT
+          key: 'bankops.workflow.waiting[ACCEPTED]'
+          delay: '0'
+          description: 'Accepted documents that B2 has not posted to core banking yet.'
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - '$[?(@.STAGE == "ACCEPTED")].WAITING.first()'
+          master_item:
+            key: 'oracle.custom.query["{$BANKOPS.ORACLE.SESSION}","","","",workflow_backlog]'
+          tags:
+            - tag: component
+              value: workflow
+        - uuid: 51a0ab1033ad4b96b3c66b208f6a020e
+          name: 'Payment workflow: documents waiting for review'
+          type: DEPENDENT
+          key: 'bankops.workflow.waiting[MANUAL]'
+          delay: '0'
+          description: 'Documents a rule sent to review that no operator has approved or rejected yet.'
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - '$[?(@.STAGE == "MANUAL")].WAITING.first()'
+          master_item:
+            key: 'oracle.custom.query["{$BANKOPS.ORACLE.SESSION}","","","",workflow_backlog]'
+          tags:
+            - tag: component
+              value: workflow
+        - uuid: 67dbf5b1690b4d9c9e10c62d8a65c73b
+          name: 'Payment workflow: outbox events waiting for the relay'
+          type: DEPENDENT
+          key: 'bankops.workflow.waiting[OUTBOX]'
+          delay: '0'
+          description: 'Outbox events that RabbitMQ has not confirmed to the B2 relay yet.'
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - '$[?(@.STAGE == "OUTBOX")].WAITING.first()'
+          master_item:
+            key: 'oracle.custom.query["{$BANKOPS.ORACLE.SESSION}","","","",workflow_backlog]'
+          tags:
+            - tag: component
+              value: workflow
+          triggers:
+            - uuid: 0d137e1734514760afb755c400a60e4b
+              expression: 'nodata(/bank-ops-lab payment workflow checks/bankops.workflow.waiting[OUTBOX],10m)=1'
+              name: 'Zabbix gets no payment workflow figures'
+              priority: AVERAGE
+              description: 'The workflow query has returned nothing for 10 minutes, so the other workflow triggers cannot fire. The error of the item "Payment workflow: backlog per stage" names the cause; make monitoring runs the query itself and says what fails.'
+              tags:
+                - tag: scope
+                  value: availability
+        - uuid: b2564ffa7f11439abb18062c7f3da2a4
+          name: 'Payment workflow: documents waiting for B2''s rules'
+          type: DEPENDENT
+          key: 'bankops.workflow.waiting[SUBMITTED]'
+          delay: '0'
+          description: 'Uploaded documents that B2''s worker has not decided yet.'
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - '$[?(@.STAGE == "SUBMITTED")].WAITING.first()'
+          master_item:
+            key: 'oracle.custom.query["{$BANKOPS.ORACLE.SESSION}","","","",workflow_backlog]'
+          tags:
+            - tag: component
+              value: workflow
+        - uuid: 10ce3d7b914741859a9ff501342bb116
+          name: 'Payment workflow: backlog per stage'
+          key: 'oracle.custom.query["{$BANKOPS.ORACLE.SESSION}","","","",workflow_backlog]'
+          history: '0'
+          value_type: TEXT
+          trends: '0'
+          description: 'The workflow query (roles/oracle_checks): one row per stage with STAGE, WAITING and OLDEST_SECONDS, the age of the oldest from when it reached the stage. Read by mon01''s agent through the session in {$BANKOPS.ORACLE.SESSION}.'
+          tags:
+            - tag: component
+              value: workflow
+      macros:
+        - macro: '{$BANKOPS.ORACLE.SESSION}'
+          description: 'The session of mon01''s agent for this environment''s pluggable database (roles/oracle_checks); set on each host.'
+        - macro: '{$BANKOPS.REVIEW.WAIT.MAX}'
+          value: 1h
+          description: 'Warn when a payment has waited this long for an operator''s review.'
+        - macro: '{$BANKOPS.WORKFLOW.STUCK.MAX}'
+          value: 5m
+          description: 'B2 moves a payment on within seconds; a payment or an outbox event that waits this long means a stuck part.'

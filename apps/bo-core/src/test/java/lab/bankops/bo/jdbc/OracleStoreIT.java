@@ -17,7 +17,9 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import javax.sql.DataSource;
 import lab.bankops.bo.domain.Amount;
 import lab.bankops.bo.domain.DocumentStatus;
@@ -57,6 +59,7 @@ class OracleStoreIT {
     private static final String WEB_PASSWORD = "ItWeb1";
     private static final String BACKOFFICE_PASSWORD = "ItBackoffice1";
     private static final String B2_PASSWORD = "ItB2";
+    private static final String MONITOR_PASSWORD = "ItMonitor1";
 
     private static final String OWN_ACCOUNT = "UA593999990000000002600100001";
     private static final String OTHER_CLIENTS_ACCOUNT = "UA543999990000000002600200001";
@@ -65,10 +68,15 @@ class OracleStoreIT {
     private static GenericContainer<?> oracle;
     /** ORA-01031 before Oracle 23ai; since then a missing object privilege is ORA-41900. */
     private static final List<Integer> MISSING_PRIVILEGE = List.of(1031, 41900);
+    /** A table the user holds no privilege on is one it cannot see. */
+    private static final int NOT_VISIBLE = 942;
 
+    private static DataSource owner;
     private static DataSource web;
     private static DataSource backoffice;
     private static DataSource b2;
+    /** Holds bo_monitor_role, as Zabbix's monitoring user does in the lab's databases. */
+    private static DataSource monitor;
     private static long clientId;
 
     @BeforeAll
@@ -87,13 +95,18 @@ class OracleStoreIT {
                 .load()
                 .migrate();
 
-        DataSource owner = new SchemaDataSource(jdbcUrl(), "bo_owner", OWNER_PASSWORD);
+        owner = new SchemaDataSource(jdbcUrl(), "bo_owner", OWNER_PASSWORD);
         clientId = seedClient(owner, "40000001", OWN_ACCOUNT, "it-token-1");
         seedClient(owner, "40000002", OTHER_CLIENTS_ACCOUNT, "it-token-2");
 
         web = new SchemaDataSource(jdbcUrl(), "bo_web", WEB_PASSWORD);
         backoffice = new SchemaDataSource(jdbcUrl(), "bo_backoffice", BACKOFFICE_PASSWORD);
         b2 = new SchemaDataSource(jdbcUrl(), "bo_b2", B2_PASSWORD);
+
+        DataSource system = new SchemaDataSource(jdbcUrl(), "system", SYSTEM_PASSWORD);
+        execute(system, "CREATE USER it_monitor IDENTIFIED BY \"" + MONITOR_PASSWORD + "\"");
+        execute(system, "GRANT CREATE SESSION, bo_monitor_role TO it_monitor");
+        monitor = new SchemaDataSource(jdbcUrl(), "it_monitor", MONITOR_PASSWORD);
     }
 
     @AfterAll
@@ -230,6 +243,38 @@ class OracleStoreIT {
 
         assertThat(new JdbcDocuments(web).find(documentId).orElseThrow().status()).isEqualTo(DocumentStatus.SUBMITTED);
         assertThat(new JdbcDocuments(backoffice).history(documentId)).hasSize(1);
+    }
+
+    @Test
+    void theMonitoringRoleReadsTheBacklogOfEachStageAndNoPayment() throws Exception {
+        long waiting = submit("MSG-BACKLOG", "E2E-1", "600000.00").documents().get(0).id();
+        decide(waiting, "MANUAL", "large-amount");
+        execute(owner, "UPDATE documents SET updated_at = SYSTIMESTAMP - INTERVAL '10' MINUTE WHERE id = " + waiting);
+
+        Map<String, Stage> backlog = backlog();
+
+        assertThat(backlog).containsOnlyKeys("SUBMITTED", "MANUAL", "ACCEPTED", "OUTBOX");
+        assertThat(backlog.get("MANUAL").waiting()).isPositive();
+        assertThat(backlog.get("MANUAL").oldestSeconds()).isBetween(600L, 660L);
+        // The upload's own event waits for the relay, which does not run here.
+        assertThat(backlog.get("OUTBOX").waiting()).isPositive();
+        SQLException refused = assertThrows(SQLException.class,
+                () -> execute(monitor, "SELECT COUNT(*) FROM documents"));
+        assertThat(refused.getErrorCode()).as(refused.getMessage()).isEqualTo(NOT_VISIBLE);
+    }
+
+    private record Stage(long waiting, long oldestSeconds) {}
+
+    private static Map<String, Stage> backlog() throws SQLException {
+        try (Connection connection = monitor.getConnection();
+                Statement statement = connection.createStatement();
+                ResultSet rows = statement.executeQuery("SELECT stage, waiting, oldest_seconds FROM workflow_backlog")) {
+            Map<String, Stage> stages = new HashMap<>();
+            while (rows.next()) {
+                stages.put(rows.getString(1), new Stage(rows.getLong(2), rows.getLong(3)));
+            }
+            return stages;
+        }
     }
 
     private static SubmissionResult submit(String msgId, String endToEndId, String amount) throws Exception {
