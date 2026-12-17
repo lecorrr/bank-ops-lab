@@ -1,0 +1,33 @@
+# Managed by Ansible (bank-ops-lab). Filebeat for the desktop services: reads what they wrote to
+# your journal and ships it to Logstash on log01. Like log01 it sits on both environment networks.
+[Unit]
+Description=bank-ops-lab Filebeat for the desktop services
+
+[Container]
+ContainerName={{ filebeat_desktop_container }}
+HostName={{ filebeat_desktop_host }}
+Image={{ filebeat_desktop_image }}
+{% for env in bo_environments.values() %}
+Network={{ env.network }}
+{% endfor %}
+# Filebeat runs as uid 1000 in the image; keep-id makes that uid your own user, who may read your
+# journal and the files below.
+UserNS=keep-id:uid=1000,gid=1000
+Volume=/var/log/journal:/var/log/journal:ro
+Volume=/etc/machine-id:/etc/machine-id:ro
+Volume={{ filebeat_desktop_dir }}/filebeat.yml:/usr/share/filebeat/filebeat.yml:ro
+Volume={{ filebeat_desktop_dir }}/tls:/usr/share/filebeat/tls:ro
+Volume={{ filebeat_desktop_dir }}/data:/usr/share/filebeat/data
+ReadOnly=true
+NoNewPrivileges=true
+DropCapability=ALL
+PodmanArgs=--memory=256m
+
+[Service]
+# The first start pulls the image.
+TimeoutStartSec=300
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=default.target

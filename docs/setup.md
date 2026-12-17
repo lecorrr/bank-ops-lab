@@ -108,9 +108,10 @@ and use Test next to Email or Telegram.
 ## 4. Logs
 
 log01 runs Elasticsearch, Kibana and Logstash, and every environment host runs Filebeat, which
-sends the host's logs to Logstash. Kibana is at http://127.0.0.1:15601, as `elastic` with the
-password in `secrets/elasticsearch-elastic`; in Discover, pick the data view **bank-ops-lab prod
-logs** or **bank-ops-lab test logs**.
+sends the host's logs to Logstash. The desktop's services log to your journal, and the
+`filebeat-desktop` container sends their logs under the host name `desktop`. Kibana is at
+http://127.0.0.1:15601, as `elastic` with the password in `secrets/elasticsearch-elastic`; in
+Discover, pick the data view **bank-ops-lab prod logs** or **bank-ops-lab test logs**.
 
 | Dataset | What | Hosts |
 |---|---|---|
@@ -119,7 +120,10 @@ logs** or **bank-ops-lab test logs**.
 | `bankops.wildfly` | WildFly and bo-web | app01, app02, test01 |
 | `bankops.apache` | Apache access log; `user.name` is the operator | bo01, test01 |
 | `bankops.tomcat` | Tomcat and the back office | bo01, test01 |
-| `bankops.consul` | the Consul agent | every environment host |
+| `bankops.consul` | the Consul agent, and the Consul servers | every environment host, desktop |
+| `bankops.b2` | B2's relay and worker | desktop |
+| `bankops.cbssim` | the core banking simulator | desktop |
+| `bankops.rabbitmq` | the RabbitMQ nodes | desktop |
 
 Each dataset has a data stream per environment, `logs-<dataset>-<environment>`, kept for about a
 week. Nginx gives every request an ID and returns it in `X-Request-Id`; Traefik and Apache log it
@@ -133,6 +137,7 @@ curl -s -o /dev/null -D - --cacert $S/pki/ca.crt https://bo.localhost:8443/bo-we
 ```text
 http.request.id : "<the ID>"
 service.name : wildfly and log.level : ERROR
+host.name : desktop and systemd.user_unit : b2-worker-prod.service
 ```
 
 The node's API is published too, over HTTPS with the lab CA's certificate:
@@ -143,7 +148,8 @@ curl --cacert $S/pki/ca.crt -u "elastic:$(cat $S/secrets/elasticsearch-elastic)"
 ```
 
 Zabbix raises a problem when logs stop arriving: Filebeat's problems show on the host that holds
-the logs, Logstash's on log01, and each problem's description names the log to read first.
+the logs (the desktop's on the host **Desktop Filebeat**), Logstash's on log01, and each
+problem's description names the log to read first.
 
 ## 5. Where things are
 
@@ -197,6 +203,16 @@ podman exec -it mon01 tail -f /var/log/zabbix/zabbix_server.log
 podman exec -it log01 tail -f /var/log/elasticsearch/bankops-logs.log
 podman exec -it log01 tail -f /var/log/logstash/logstash-plain.log
 podman exec -it edge01 journalctl -u filebeat -n 20
+```
+
+Run a host's Java tools, such as `logstash-plugin` or `elasticsearch-keystore`, through
+`systemd-run`. A process that `podman exec` starts stays in your terminal's cgroup, so the JVM
+warns that the container's limits have moved, and Logstash's launcher mistakes that warning for
+JVM options and fails with "Could not find or load main class". `systemd-run` starts it in the
+host's own systemd:
+
+```bash
+podman exec log01 systemd-run --pipe --wait --quiet /usr/share/logstash/bin/logstash-plugin list
 ```
 
 After a reboot or a power cut everything comes back by itself: lingering keeps your user
@@ -287,6 +303,12 @@ rm -rf ~/.local/share/bank-ops-lab
   Logstash, but nothing reaches Elasticsearch; the message ends with Logstash's log. A 401 there
   means `logstash_writer` has another password than `secrets/elasticsearch-logstash`, which
   `make logging` sets in Elasticsearch and in Logstash's environment, `/etc/sysconfig/logstash`.
+- **`make logging` fails at "Report that the desktop's logs do not arrive".** The message ends
+  with the shipper's own log, also in `journalctl --user -u filebeat-desktop`. A journalctl error
+  about the journal's files means the image's journalctl cannot read them: compare
+  `journalctl --version` with `podman run --rm --entrypoint journalctl
+  docker.elastic.co/beats/filebeat:9.6.0 --version`. A TLS or connection error means it does not
+  reach Logstash: `podman exec filebeat-desktop filebeat test output`.
 - **A Java server has no values in Zabbix.** The Java gateway's log names the JMX error:
   `podman exec mon01 tail /var/log/zabbix/zabbix_java_gateway.log`.
 - **A host does not report to Zabbix.** The agent's log says why:

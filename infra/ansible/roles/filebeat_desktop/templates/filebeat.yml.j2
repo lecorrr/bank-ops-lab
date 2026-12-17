@@ -1,0 +1,36 @@
+# Managed by Ansible (bank-ops-lab). Ships the logs of the desktop's services, which podman writes
+# to your journal, to Logstash. The desktop runs services of both environments, so each input
+# names the environment of its services, and Logstash checks the name. On first start Filebeat
+# reads the journal from the beginning; afterwards it resumes where it stopped.
+filebeat.inputs:
+{% for source in filebeat_desktop_sources %}
+  - type: journald
+    id: {{ source.dataset | replace('.', '-') }}-{{ source.environment }}
+    include_matches.match: {{ source.units | map('regex_replace', '^(.*)$', '_SYSTEMD_USER_UNIT=\\1.service') | list | to_json }}
+{% if source.multiline is defined %}
+    parsers:
+      - multiline:
+          type: pattern
+          pattern: {{ source.multiline | to_json }}
+          negate: true
+          match: after
+{% endif %}
+    fields_under_root: true
+    fields:
+      data_stream:
+        dataset: {{ source.dataset }}
+        namespace: {{ source.environment }}
+{% endfor %}
+
+output.logstash:
+  hosts: [{{ filebeat_desktop_logstash | to_json }}]
+  ssl.enabled: true
+  ssl.certificate_authorities: ["/usr/share/filebeat/tls/lab-ca.crt"]
+  ssl.certificate: "/usr/share/filebeat/tls/client.crt"
+  ssl.key: "/usr/share/filebeat/tls/client.key"
+
+# Filebeat's counters, which the Zabbix server reads over the lab networks (host Desktop
+# Filebeat, template bank-ops-lab Filebeat by HTTP checks).
+http.enabled: true
+http.host: 0.0.0.0
+http.port: 5066

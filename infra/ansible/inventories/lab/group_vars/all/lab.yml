@@ -52,3 +52,12 @@ bo_env_names: "{{ bo_environments.keys() | list }}"
 # Consul KV key that holds the B2 rule set, in each environment's own Consul cluster.
 consul_rules_key: bankops/b2/rules
 rabbitmq_vhost: bo
+
+# Each environment runs one B2 service of each role, from the same image.
+b2_roles: [relay, worker]
+
+# The Filebeat container that ships the desktop services' logs. Like log01 it sits on both
+# environment networks, where the Zabbix server reads its counters under its container name. Its
+# client certificate names it desktop, which Logstash takes as the host of its events.
+filebeat_desktop_container: filebeat-desktop
+filebeat_desktop_host: desktop

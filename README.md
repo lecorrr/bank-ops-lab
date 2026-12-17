@@ -26,6 +26,7 @@ every host, and Filebeat, Logstash, Elasticsearch and Kibana for the logs.
 | Zabbix 7.0 LTS on PostgreSQL 16, agent 2 on every host; alerts by mail and Telegram | mon01 | mon01 |
 | Elasticsearch 9.6 (one node, TLS from the lab CA), Kibana and Logstash | log01 | log01 |
 | Filebeat, shipping each host's logs to Logstash over mutual TLS | edge01, app01, app02, bo01 | test01 |
+| Filebeat for the desktop services' logs, from the journal | filebeat-desktop | filebeat-desktop |
 
 The hosts are Oracle Linux 9 containers with systemd and SSH, so Ansible treats them as
 servers. [ARCHITECTURE.md](ARCHITECTURE.md) has the data flow, ports, decisions and the threat
@@ -66,8 +67,8 @@ the production profile. In CI the Python suites also run against real RabbitMQ a
 - 0.2: monitoring. Done: Zabbix 7.0 LTS with agents on every host, alerting, Nginx, Apache, Tomcat,
   WildFly, RabbitMQ, Consul, Oracle, checks of the API through the edge, and the payment flow
   (payments stuck in B2 or waiting for review, the outbox), and the logs of every environment host
-  in Elasticsearch through Filebeat and Logstash, which Zabbix watches for logs that stop
-  arriving. Next: the desktop services' logs, then Grafana
+  and of the desktop services in Elasticsearch through Filebeat and Logstash, which Zabbix
+  watches for logs that stop arriving. Next: Grafana
 - 0.3: OKD 4 on a single node, with bo-web deployed there as well
 - 0.4: vendor-style releases rolled from test to prod with a database migration, a smoke test and rollback
 - 0.5: incident drills with runbooks and postmortems

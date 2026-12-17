@@ -1,0 +1,107 @@
+# Filebeat for the services that run on the desktop as Quadlet units. It reads their logs from
+# your journal and ships them like the hosts' Filebeat, from a container on the lab networks, as
+# only containers there reach log01.
+- name: Check for the shipper's client certificate
+  ansible.builtin.stat:
+    path: "{{ lab_state_dir }}/pki/filebeat-{{ filebeat_desktop_host }}.crt"
+  register: filebeat_desktop_cert
+
+- name: Require the shipper's client certificate
+  ansible.builtin.assert:
+    that: filebeat_desktop_cert.stat.exists
+    fail_msg: >-
+      The lab CA has not issued the desktop shipper's certificate yet: run make lab, then make
+      logging again.
+    quiet: true
+
+- name: Create the shipper's directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0700"
+  loop:
+    - "{{ filebeat_desktop_dir }}"
+    - "{{ filebeat_desktop_dir }}/tls"
+    - "{{ filebeat_desktop_dir }}/data"
+
+- name: Install its client certificate, its key and the lab CA
+  ansible.builtin.copy:
+    src: "{{ lab_state_dir }}/pki/{{ item.src }}"
+    dest: "{{ filebeat_desktop_dir }}/tls/{{ item.dest }}"
+    remote_src: true
+    mode: "0600"
+  loop:
+    - {src: "filebeat-{{ filebeat_desktop_host }}.key", dest: client.key}
+    - {src: "filebeat-{{ filebeat_desktop_host }}.crt", dest: client.crt}
+    - {src: ca.crt, dest: lab-ca.crt}
+  loop_control:
+    label: "{{ item.dest }}"
+  diff: false
+  register: filebeat_desktop_tls
+
+# Filebeat refuses settings that others may write; keep-id makes the file's owner its user.
+- name: Write Filebeat's settings
+  ansible.builtin.template:
+    src: filebeat.yml.j2
+    dest: "{{ filebeat_desktop_dir }}/filebeat.yml"
+    mode: "0600"
+    validate: >-
+      podman run --rm --network=none --userns=keep-id:uid=1000,gid=1000
+      --volume=%s:/usr/share/filebeat/filebeat.yml:ro {{ filebeat_desktop_image }} test config
+  register: filebeat_desktop_settings
+
+- name: Install the shipper's unit
+  ansible.builtin.template:
+    src: filebeat-desktop.container.j2
+    dest: "{{ lab_quadlet_dir }}/{{ filebeat_desktop_container }}.container"
+    mode: "0600"
+  register: filebeat_desktop_unit
+
+- name: Let systemd generate the unit
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+    scope: user
+
+- name: Start the shipper
+  ansible.builtin.systemd_service:
+    name: "{{ filebeat_desktop_container }}.service"
+    state: >-
+      {{ 'restarted' if (filebeat_desktop_unit.changed or filebeat_desktop_settings.changed or filebeat_desktop_tls.changed)
+         else 'started' }}
+    scope: user
+
+# On first start the shipper sends what the journal holds of each service, so the desktop's logs
+# show up in Elasticsearch soon after it starts.
+- name: Wait until the desktop's logs reach Elasticsearch
+  block:
+    - name: Count the desktop's documents in the lab's data streams
+      ansible.builtin.uri:
+        url: "{{ filebeat_desktop_elasticsearch_url }}/logs-bankops.*-*/_count"
+        method: POST
+        body_format: json
+        body:
+          query:
+            term:
+              host.name: "{{ filebeat_desktop_host }}"
+        url_username: elastic
+        url_password: "{{ lookup('ansible.builtin.file', lab_secret_prefix ~ 'elasticsearch-elastic') }}"
+        force_basic_auth: true
+        ca_path: "{{ lab_state_dir }}/pki/ca.crt"
+        use_proxy: false
+      register: filebeat_desktop_arrived
+      until: filebeat_desktop_arrived.json.count | default(0) > 0
+      retries: 30
+      delay: 10
+  rescue:
+    - name: Read the shipper's log
+      ansible.builtin.command: journalctl --user -u {{ filebeat_desktop_container }}.service -n 15 --no-pager -o cat
+      register: filebeat_desktop_log
+      changed_when: false
+      failed_when: false
+
+    - name: Report that the desktop's logs do not arrive
+      ansible.builtin.fail:
+        msg: >-
+          No log of the desktop services reached Elasticsearch in 5 minutes. The shipper's log
+          ends with:
+          {{ filebeat_desktop_log.stdout_lines | default([]) | map('truncate', 300) | join(' | ') }}

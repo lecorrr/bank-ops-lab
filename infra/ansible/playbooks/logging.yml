@@ -1,5 +1,5 @@
 # Logs: Elasticsearch, Kibana and Logstash on log01, which collects both environments' logs, and
-# Filebeat on every environment host, which sends them.
+# Filebeat on every environment host and in a container on the desktop, which send them.
 - name: Run Elasticsearch, Kibana and Logstash on log01
   hosts: logging
   become: true
@@ -16,3 +16,8 @@
   roles:
     - elastic_repo
     - filebeat
+
+- name: Ship the desktop services' logs to Logstash
+  hosts: controller
+  roles:
+    - filebeat_desktop

@@ -1,0 +1,85 @@
+zabbix_export:
+  version: '7.0'
+  template_groups:
+    - uuid: 278558a655954118a1440be22169c91a
+      name: Templates/bank-ops-lab
+  templates:
+    - uuid: b6966e2ebcf94e8ba82edb6503cacb6d
+      template: 'bank-ops-lab Filebeat by HTTP checks'
+      name: 'bank-ops-lab Filebeat by HTTP checks'
+      description: 'Whether a Filebeat that no Zabbix agent runs beside delivers its logs to Logstash: its counters, which the Zabbix server reads from Filebeat''s HTTP endpoint. The desktop''s shipper uses it; see roles/filebeat_desktop.'
+      groups:
+        - name: Templates/bank-ops-lab
+      items:
+        - uuid: b36aaf4e4d6346edbfb03e43e77c087f
+          name: 'Filebeat: events delivered'
+          type: DEPENDENT
+          key: bankops.filebeat.events.acked
+          delay: '0'
+          history: 7d
+          value_type: FLOAT
+          units: events/s
+          description: 'Events Logstash acknowledged, per second.'
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.libbeat.output.events.acked
+            - type: CHANGE_PER_SECOND
+              parameters:
+                - ''
+          master_item:
+            key: bankops.filebeat.stats
+          tags:
+            - tag: component
+              value: logging
+        - uuid: 4822db58bc34499c9f71c9c7d931950e
+          name: 'Filebeat: events waiting to be sent'
+          type: DEPENDENT
+          key: bankops.filebeat.events.pending
+          delay: '0'
+          history: 7d
+          description: 'Events read from the logs that Logstash has not acknowledged yet.'
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.libbeat.pipeline.events.active
+          master_item:
+            key: bankops.filebeat.stats
+          tags:
+            - tag: component
+              value: logging
+          triggers:
+            - uuid: d09d4ddbcfc8476f8a71cf14c72e99a7
+              expression: 'nodata(/bank-ops-lab Filebeat by HTTP checks/bankops.filebeat.events.pending,5m)=1'
+              name: 'Filebeat does not answer'
+              priority: AVERAGE
+              description: 'Filebeat''s HTTP endpoint has not answered for 5 minutes, so Filebeat is down and its logs stay where they are. On the desktop: journalctl --user -u filebeat-desktop -n 30'
+              tags:
+                - tag: scope
+                  value: availability
+        - uuid: 41e0c90da8a84ea9a7546192440b24aa
+          name: 'Filebeat: statistics'
+          type: HTTP_AGENT
+          key: bankops.filebeat.stats
+          history: '0'
+          value_type: TEXT
+          trends: '0'
+          description: 'Filebeat''s counters. The items below take their values from it.'
+          timeout: 10s
+          url: '{$BANKOPS.FILEBEAT.URL}/stats'
+          tags:
+            - tag: component
+              value: logging
+      macros:
+        - macro: '{$BANKOPS.FILEBEAT.URL}'
+          value: 'http://localhost:5066'
+          description: 'Filebeat''s HTTP endpoint, as the Zabbix server reaches it.'
+  triggers:
+    - uuid: bfbcb6b39eb9480496ef50b1d20d7e9d
+      expression: 'min(/bank-ops-lab Filebeat by HTTP checks/bankops.filebeat.events.pending,10m)>0 and max(/bank-ops-lab Filebeat by HTTP checks/bankops.filebeat.events.acked,10m)=0'
+      name: 'Filebeat cannot deliver its logs'
+      priority: AVERAGE
+      description: 'Logs have waited in Filebeat for 10 minutes and Logstash has acknowledged none. Filebeat says why; on the desktop: journalctl --user -u filebeat-desktop -n 30. A TLS error concerns the client certificate (make lab issues it, make logging installs it); otherwise look at Logstash''s problems.'
+      tags:
+        - tag: scope
+          value: availability

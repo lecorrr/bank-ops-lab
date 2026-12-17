@@ -162,20 +162,30 @@ logstash_writer, a user that may only add documents, to the data streams
 taken yet across restarts, and a changed pipeline goes into service only after Logstash has
 compiled it.
 
+The services on the desktop write to your journal, where podman puts what each Quadlet container
+prints: B2's relays and workers, RabbitMQ and the Consul servers one JSON object per record, the
+simulator plain lines. A Filebeat container, `filebeat-desktop`, ships them. It sits on both
+environment networks like log01, as only containers there reach Logstash, and runs as your own
+user with the journal mounted read-only, so it reads only what you may read. Each of its inputs
+covers one service of one environment and names that environment, since the desktop runs both.
+Logstash accepts the name only from the client whose certificate says desktop, and only if it is
+one of the lab's environments.
+
 Elasticsearch's own template for `logs-*-*` reads the component template `logs@custom`, which
 the lab uses for its lifecycle policy: a new backing index each day or at 1 GB, deleted a week
 after it rolled over, and no replica until a second node could hold one. Nginx gives every
 request an ID, which Traefik and Apache log as well, so one search in Kibana follows a request
 through the edge and into the back office; bo-web does not log it yet.
 
-A log that never arrives raises nothing in Kibana, so Zabbix watches the delivery itself. Filebeat
-and Logstash keep counters on loopback, which each host's agent reads (`bank-ops-lab Filebeat`
-and `bank-ops-lab Logstash`). A problem is raised when a host holds logs that Logstash has not
-acknowledged for ten minutes, when Logstash takes logs but has delivered none for ten minutes,
-when it has received nothing for fifteen (the edge checks alone add access log lines every
-minute), when Elasticsearch refuses a document, which Logstash then drops, and when Filebeat or
-Logstash stops answering. While Elasticsearch is away, the logs wait in Logstash's persistent
-queue, whose size Zabbix records as well.
+A log that never arrives raises nothing in Kibana, so Zabbix watches the delivery itself.
+Filebeat and Logstash keep counters on loopback, which each host's agent reads
+(`bank-ops-lab Filebeat` and `bank-ops-lab Logstash`); the Zabbix server reads the desktop
+shipper's over the lab networks (`bank-ops-lab desktop Filebeat`). A problem is raised when a
+host holds logs that Logstash has not acknowledged for ten minutes, when Logstash takes logs
+but has delivered none for ten minutes, when it has received nothing for fifteen (the edge
+checks alone add access log lines every minute), when Elasticsearch refuses a document, which
+Logstash then drops, and when Filebeat or Logstash stops answering. While Elasticsearch is away,
+the logs wait in Logstash's persistent queue, whose size Zabbix records as well.
 
 ## Environments and ports
 
@@ -195,6 +205,7 @@ published on the desktop's loopback only.
 | Zabbix frontend on mon01, SSH to mon01 | 8090, 2206 (both environments) | |
 | Kibana, Elasticsearch API and SSH on log01 | 15601, 19200, 2207 (both environments) | |
 | Logstash's Beats input on log01 | 5044, on both environment networks, not published | |
+| Counters of the desktop's Filebeat | 5066, on both environment networks, not published | |
 | Mailpit web inbox | 18025 (both environments) | |
 
 ## Who may call whom
@@ -208,10 +219,10 @@ published on the desktop's loopback only.
 | back office | Oracle as `bo_backoffice` |
 | b2-relay, b2-worker | Oracle as `bo_b2`, RabbitMQ as `b2`, Consul KV (one key), cbs-sim |
 | Zabbix agent 2 (every host) | the Zabbix server on mon01, TLS with the pre-shared key; the local Nginx and Apache status pages; Filebeat's counters on 127.0.0.1:5066; on an edge host, its own Nginx on 127.0.0.1:443 under the public names; on mon01, Oracle as `C##ZABBIX_MON`: the container database, and `workflow_backlog` in each PDB; on log01, Logstash's API on 127.0.0.1:9600 |
-| Zabbix server | its PostgreSQL on mon01, Mailpit over SMTP, the Telegram Bot API, the RabbitMQ management API of every node as `zabbix` (monitoring tag, no rights in the vhost), the HTTP API of every Consul server with a read-only token, mon01's own agent on 127.0.0.1:10050 with the pre-shared key, Elasticsearch's API on log01 as zabbix (cluster monitor only), Kibana's status page |
+| Zabbix server | its PostgreSQL on mon01, Mailpit over SMTP, the Telegram Bot API, the RabbitMQ management API of every node as `zabbix` (monitoring tag, no rights in the vhost), the HTTP API of every Consul server with a read-only token, mon01's own agent on 127.0.0.1:10050 with the pre-shared key, Elasticsearch's API on log01 as zabbix (cluster monitor only), Kibana's status page, the desktop shipper's counters |
 | Zabbix frontend | its PostgreSQL on mon01 |
 | Kibana (log01) | Elasticsearch on the same host as kibana_system, verifying its certificate against the lab CA |
-| Filebeat (every environment host) | Logstash's Beats input on log01, with the host's client certificate |
+| Filebeat (every environment host, and the desktop's shipper) | Logstash's Beats input on log01, with its client certificate |
 | Logstash (log01) | Elasticsearch on the same host as logstash_writer, which may only add documents to `logs-bankops.*-*` |
 | Zabbix Java gateway (mon01) | Tomcat's JMX port 9010 on bo01 and test01, as the read-only `zabbix` user; WildFly's management port 9990 on app01, app02 and test01, as `zabbix` in WildFly's Monitor role |
 | Ansible | everything, through SSH, the management APIs and `podman exec` |
@@ -263,6 +274,9 @@ workflow does not allow.
 - **Logs are parsed in one place.** Filebeat only reads and ships; Logstash on log01 knows each
   source's format and maps it to ECS. A changed log format is one change to the pipeline, and
   a shipper on a host needs nothing but its inputs and its certificate.
+- **The desktop's logs stay in the journal.** The services keep podman's journal logging, so
+  `journalctl --user` shows them as before, and the shipper reads the same journal instead of
+  each service writing a file for it.
 - **Secrets are generated per machine.** The lab_secrets role writes them to
   `~/.local/share/bank-ops-lab/secrets` (mode 0600) and nothing secret enters the repository or
   a command line: passwords reach Oracle on stdin, containers get Podman secrets, files on the
@@ -286,10 +300,10 @@ payments, and the services between them.
 | A forged rule set | Only the rules token may write the key; the worker validates every version |
 | Secrets leak through the repository or logs | Generated per machine, never committed; `no_log` on every task that handles them |
 | A rogue agent registers a host or sends false data | Agents need the pre-shared key; autoregistration accepts PSK connections only |
-| Monitoring opens a way into the hosts | Agents listen on no port, mon01's only on its own loopback, and agent 2 refuses `system.run` by default; the JMX user is read-only in Tomcat and in WildFly's Monitor role; RabbitMQ's monitoring user cannot declare, publish or consume; Zabbix's Consul token only reads; Oracle's monitoring user reads the catalog, the performance views and the workflow's counts and ages, never a payment; the edge checks are fixed commands that take nothing from the server; Filebeat's and Logstash's counters are on loopback only |
+| Monitoring opens a way into the hosts | Agents listen on no port, mon01's only on its own loopback, and agent 2 refuses `system.run` by default; the JMX user is read-only in Tomcat and in WildFly's Monitor role; RabbitMQ's monitoring user cannot declare, publish or consume; Zabbix's Consul token only reads; Oracle's monitoring user reads the catalog, the performance views and the workflow's counts and ages, never a payment; the edge checks are fixed commands that take nothing from the server; Filebeat's and Logstash's counters are on loopback only, except the desktop shipper's, which only report |
 | Monitoring credentials leak from Zabbix | Passwords are secret macros, which the API and the frontend never show; Oracle's monitoring password is only in mon01's agent configuration (mode 0640, group zabbix) |
 | Someone reads or changes the logs | Every Elasticsearch caller logs in over TLS; Kibana and the API are published on loopback only; Zabbix's user may only monitor the cluster, Logstash's only add documents to the lab's data streams; the superuser's password is only in the secrets directory and the node's keystore |
-| A host sends logs under another host's name, or into the other environment | Logstash accepts only clients with a certificate from the lab CA, takes the host's name from the certificate and its environment from the inventory, and tags events whose reported name differed |
+| A host sends logs under another host's name, or into the other environment | Logstash accepts only clients with a certificate from the lab CA, takes the host's name from the certificate and its environment from the inventory, and tags events whose reported name differed; only the desktop's shipper names the environment, and only the lab's are accepted |
 
 **Known gaps, accepted for a lab:** hops inside the Podman networks are plain HTTP, AMQP and
 Oracle Net (Consul gossip is encrypted); the Traefik dashboard has no login, so it is published
@@ -301,7 +315,9 @@ monitoring user has SELECT_CATALOG_ROLE, which reads the whole data dictionary, 
 template needs; Kibana is plain HTTP, published on loopback only, and Zabbix does not verify
 Elasticsearch's certificate; Kibana's keystore and the file that gives Logstash its password are
 protected by file permissions only; the JSON access logs on the edge and back office hosts fall
-outside the packages' rotation rules, so they only grow.
+outside the packages' rotation rules, so they only grow; the desktop's shipper could read all of
+your journal, not only the lab's services; Oracle's alert log stays in its container and
+Mailpit's log in the journal, unshipped.
 
 **Did we do a good job?** The Oracle integration test checks the grants (`ORA-41900`, a missing
 privilege, for what a user must not do, and that the attempt changed nothing; the monitoring role
@@ -315,7 +331,7 @@ Memory limits per container, in MB: Oracle 3072; RabbitMQ 4 x 512; Consul server
 edge01 768 (dnf needs it, the edge itself much less), app01 and app02 1024 each, bo01 1024,
 test01 3072 (both application servers); B2 relays and workers 4 x 256; cbs-sim 2 x 192; mon01
 2048 (PostgreSQL, the Zabbix server and its Java gateway, PHP-FPM and Nginx); log01 5120
-(Elasticsearch with a 1 GB heap, Kibana with 1 GB, Logstash with 512 MB); Mailpit 128. About
-21.5 GB of limits. Before monitoring the lab used 8 to 9 GB; with Zabbix running, mon01 uses
-about 470 MB and Mailpit 15 MB. That leaves room for the single-node OKD of 0.3 (about 14 GB) on
-a 32 GB desktop if the test environment is stopped.
+(Elasticsearch with a 1 GB heap, Kibana with 1 GB, Logstash with 512 MB); Mailpit 128; the
+desktop's Filebeat 256. About 22 GB of limits. Before monitoring the lab used 8 to 9 GB; with
+Zabbix running, mon01 uses about 470 MB and Mailpit 15 MB. That leaves room for the single-node
+OKD of 0.3 (about 14 GB) on a 32 GB desktop if the test environment is stopped.

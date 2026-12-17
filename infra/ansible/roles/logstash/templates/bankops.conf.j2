@@ -1,7 +1,7 @@
-# Managed by Ansible (bank-ops-lab). The lab's logs: Filebeat on each environment host sends them
-# over mutual TLS. Logstash names the host from its certificate and the environment from the
-# inventory, turns each source's lines into ECS fields and adds them to the data stream
-# logs-<dataset>-<environment>.
+# Managed by Ansible (bank-ops-lab). The lab's logs: Filebeat on each environment host, and the
+# one on the desktop, send them over mutual TLS. Logstash names the host from its certificate and
+# the environment from the inventory, turns each source's lines into ECS fields and adds them to
+# the data stream logs-<dataset>-<environment>.
 
 input {
   beats {
@@ -32,18 +32,26 @@ filter {
     mutate { id => "host-name" replace => { "[host][name]" => "%{[@metadata][client]}" } }
   }
 
-  # The environment comes from the inventory, and the dataset must be one of the lab's.
-  translate {
-    id => "environment"
-    source => "[host][name]"
-    target => "[data_stream][namespace]"
-    dictionary => {
-{% for host, environment in logstash_host_environments.items() | sort %}
-      "{{ host }}" => "{{ environment }}"
-{% endfor %}
+  # The environment comes from the inventory, and the dataset must be one of the lab's. The
+  # desktop runs services of both environments, so its shipper names each event's environment,
+  # which must be one of the lab's too.
+  if [host][name] == "{{ filebeat_desktop_host }}" {
+    if [data_stream][namespace] !~ /^({{ bo_env_names | join('|') }})$/ {
+      mutate { id => "desktop-environment-unknown" replace => { "[data_stream][namespace]" => "unknown" } }
     }
-    fallback => "unknown"
-    override => true
+  } else {
+    translate {
+      id => "environment"
+      source => "[host][name]"
+      target => "[data_stream][namespace]"
+      dictionary => {
+{% for host, environment in logstash_host_environments.items() | sort %}
+        "{{ host }}" => "{{ environment }}"
+{% endfor %}
+      }
+      fallback => "unknown"
+      override => true
+    }
   }
   if [data_stream][dataset] !~ /^bankops\.[a-z]+$/ {
     mutate { id => "dataset-unknown" replace => { "[data_stream][dataset]" => "bankops.unknown" } }
@@ -161,7 +169,51 @@ filter {
     }
   }
 
-  # Consul agents: one JSON object per record.
+  # B2's relay and worker on the desktop: one JSON object per record.
+  if [data_stream][dataset] == "bankops.b2" {
+    json { id => "b2-json" source => "message" target => "[@metadata][b2]" skip_on_invalid_json => true }
+    if [@metadata][b2][level] {
+      mutate {
+        id => "b2-ecs"
+        copy => {
+          "[@metadata][b2][level]" => "[log][level]"
+          "[@metadata][b2][logger]" => "[log][logger]"
+          "[@metadata][b2][version]" => "[service][version]"
+          "[@metadata][b2][exception]" => "[error][stack_trace]"
+          "[@metadata][b2][message]" => "message"
+        }
+      }
+    }
+  }
+
+  # The core banking simulator: Python's "time level logger message" lines.
+  if [data_stream][dataset] == "bankops.cbssim" {
+    dissect {
+      id => "cbssim-line"
+      mapping => { "message" => "%{} %{} %{[log][level]} %{[log][logger]} %{[@metadata][cbssim][message]}" }
+      tag_on_failure => []
+    }
+    if [@metadata][cbssim][message] {
+      mutate { id => "cbssim-message" replace => { "message" => "%{[@metadata][cbssim][message]}" } }
+    }
+  }
+
+  # RabbitMQ nodes: one JSON object per record (log.console.formatter = json).
+  if [data_stream][dataset] == "bankops.rabbitmq" {
+    json { id => "rabbitmq-json" source => "message" target => "[@metadata][rabbitmq]" skip_on_invalid_json => true }
+    if [@metadata][rabbitmq][level] {
+      mutate {
+        id => "rabbitmq-ecs"
+        copy => {
+          "[@metadata][rabbitmq][level]" => "[log][level]"
+          "[@metadata][rabbitmq][domain]" => "[log][logger]"
+          "[@metadata][rabbitmq][msg]" => "message"
+        }
+      }
+    }
+  }
+
+  # Consul agents and servers: one JSON object per record.
   if [data_stream][dataset] == "bankops.consul" {
     json { id => "consul-json" source => "message" target => "[@metadata][consul]" skip_on_invalid_json => true }
     if [@metadata][consul][@level] {

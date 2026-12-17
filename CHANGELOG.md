@@ -56,6 +56,10 @@
   Logstash that takes logs and delivers none for ten minutes or receives none for fifteen, any
   document Elasticsearch refuses, and a Filebeat or Logstash that stops answering. A host in
   several inventory groups now gets the lab template of each, with a probe per template.
+- The desktop services' logs reach Elasticsearch too: a Filebeat container, `filebeat-desktop`,
+  reads what B2, the simulator, RabbitMQ and the Consul servers write to your journal and ships
+  it under the host name `desktop`, naming each service's environment, which Logstash checks.
+  Zabbix reads its counters over the lab networks. `make lab` issues its client certificate.
 - After a power cut: `make lab` writes new secrets, keys and certificates to disk at once, stops
   on an empty secret and names it, reissues a server certificate it cannot read, and never
   replaces the CA key. `make telegram` writes its two files to disk before it reports success.

@@ -135,6 +135,11 @@ zabbix_config_service_templates:
     macros:
       - {macro: "{$BANKOPS.KIBANA.URL}", value: "http://{{ groups['logging'][0] }}:5601"}
     probe: bankops.kibana.level
+  - name: bank-ops-lab desktop Filebeat
+    link: [bank-ops-lab Filebeat by HTTP checks]
+    macros:
+      - {macro: "{$BANKOPS.FILEBEAT.URL}", value: "http://{{ filebeat_desktop_container }}:5066"}
+    probe: bankops.filebeat.events.pending
 zabbix_config_wildfly_hosts: >-
   {%- set hosts = [] -%}
   {%- for machine in groups['wildfly'] -%}
@@ -197,8 +202,9 @@ zabbix_config_workflow_hosts: >-
                              'macros': [session], 'secret_macros': []}) -%}
   {%- endfor -%}
   {{ hosts }}
-# The log store and its frontend on log01. The Zabbix server reads Elasticsearch's API as zabbix,
-# a user that may only monitor the cluster (roles/elasticsearch), and Kibana's status page.
+# The log store and its frontend on log01, and the desktop's log shipper. The Zabbix server reads
+# Elasticsearch's API as zabbix, a user that may only monitor the cluster (roles/elasticsearch),
+# Kibana's status page, and the counters of the shipper over the lab networks.
 zabbix_config_logging_hosts:
   - host: elasticsearch
     name: Elasticsearch
@@ -211,6 +217,12 @@ zabbix_config_logging_hosts:
     name: Kibana
     groups: [bankops/monitoring]
     template: bank-ops-lab Kibana
+    macros: []
+    secret_macros: []
+  - host: "{{ filebeat_desktop_container }}"
+    name: Desktop Filebeat
+    groups: [bankops/monitoring]
+    template: bank-ops-lab desktop Filebeat
     macros: []
     secret_macros: []
 zabbix_config_service_hosts: >-
