@@ -1,0 +1,99 @@
+# Filebeat from Elastic's package on each environment host. It sends the host's logs to Logstash
+# over mutual TLS, proving with a certificate from the lab CA which host it ships for.
+- name: Install Filebeat
+  ansible.builtin.dnf:
+    name: filebeat-{{ elastic_version }}
+    enablerepo: elastic
+    state: present
+
+- name: Create the TLS directory
+  ansible.builtin.file:
+    path: "{{ filebeat_tls_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+
+- name: Install the host's client certificate, its key and the lab CA
+  ansible.builtin.copy:
+    src: "{{ lab_state_dir }}/pki/{{ item.src }}"
+    dest: "{{ filebeat_tls_dir }}/{{ item.dest }}"
+    owner: root
+    group: root
+    mode: "{{ item.mode }}"
+  loop:
+    - {src: "filebeat-{{ inventory_hostname }}.key", dest: "{{ inventory_hostname }}.key", mode: "0600"}
+    - {src: "filebeat-{{ inventory_hostname }}.crt", dest: "{{ inventory_hostname }}.crt", mode: "0644"}
+    - {src: ca.crt, dest: lab-ca.crt, mode: "0644"}
+  loop_control:
+    label: "{{ item.dest }}"
+  diff: false
+  notify: Restart filebeat
+
+# Filebeat refuses settings that others could change, hence root's alone.
+- name: Write Filebeat's settings
+  ansible.builtin.template:
+    src: filebeat.yml.j2
+    dest: /etc/filebeat/filebeat.yml
+    owner: root
+    group: root
+    mode: "0600"
+    validate: /usr/bin/filebeat test config -c %s
+  notify: Restart filebeat
+
+- name: Start Filebeat
+  ansible.builtin.systemd_service:
+    name: filebeat
+    enabled: true
+    state: started
+
+- name: Restart Filebeat now if its settings changed
+  ansible.builtin.meta: flush_handlers
+
+# Connecting checks the route to Logstash and both certificates.
+- name: Check that Filebeat reaches Logstash
+  ansible.builtin.command: /usr/bin/filebeat test output
+  register: filebeat_output
+  changed_when: false
+  until: filebeat_output.rc == 0
+  retries: 6
+  delay: 10
+
+# Every source has a backlog to send on first start, and a running host writes some line every
+# minute or two, so each host's logs show up in Elasticsearch soon after Filebeat starts.
+- name: Wait until the host's logs reach Elasticsearch
+  block:
+    - name: Count the host's documents in the lab's data streams
+      ansible.builtin.uri:
+        url: "{{ filebeat_elasticsearch_url }}/logs-bankops.*-*/_count"
+        method: POST
+        body_format: json
+        body:
+          query:
+            term:
+              host.name: "{{ inventory_hostname }}"
+        url_username: elastic
+        url_password: "{{ lookup('ansible.builtin.file', lab_secret_prefix ~ 'elasticsearch-elastic') }}"
+        force_basic_auth: true
+        ca_path: "{{ lab_state_dir }}/pki/ca.crt"
+        use_proxy: false
+      delegate_to: localhost
+      become: false
+      register: filebeat_arrived
+      until: filebeat_arrived.json.count | default(0) > 0
+      retries: 30
+      delay: 10
+  rescue:
+    - name: Read Logstash's log
+      ansible.builtin.command: tail -n 15 /var/log/logstash/logstash-plain.log
+      delegate_to: "{{ groups['logging'][0] }}"
+      register: filebeat_logstash_log
+      changed_when: false
+      failed_when: false
+
+    - name: Report that the host's logs do not arrive
+      ansible.builtin.fail:
+        msg: >-
+          No log of {{ inventory_hostname }} reached Elasticsearch in 5 minutes, although Filebeat
+          reaches Logstash. Logstash's log ends with:
+          {{ filebeat_logstash_log.stdout_lines | default([]) | map('truncate', 300) | join(' | ') }}

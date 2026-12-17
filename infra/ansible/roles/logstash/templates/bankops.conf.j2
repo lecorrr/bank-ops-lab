@@ -1,0 +1,207 @@
+# Managed by Ansible (bank-ops-lab). The lab's logs: Filebeat on each environment host sends them
+# over mutual TLS. Logstash names the host from its certificate and the environment from the
+# inventory, turns each source's lines into ECS fields and adds them to the data stream
+# logs-<dataset>-<environment>.
+
+input {
+  beats {
+    id => "beats"
+    port => {{ logstash_beats_port }}
+    ssl_enabled => true
+    ssl_certificate => "{{ logstash_tls_dir }}/{{ inventory_hostname }}.crt"
+    ssl_key => "{{ logstash_tls_dir }}/{{ inventory_hostname }}.key"
+    ssl_certificate_authorities => ["{{ logstash_tls_dir }}/lab-ca.crt"]
+    ssl_client_authentication => "required"
+    enrich => ["ssl_peer_metadata"]
+  }
+}
+
+filter {
+  # The host is the one named in the client certificate. A shipper that reports another name is
+  # overruled, and its events are tagged.
+  if [@metadata][input][beats][tls][client][subject] {
+    dissect {
+      id => "client-name"
+      mapping => { "[@metadata][input][beats][tls][client][subject]" => "CN=%{[@metadata][client]}" }
+    }
+  }
+  if [@metadata][client] {
+    if [host][name] != [@metadata][client] {
+      mutate { id => "host-name-tag" add_tag => ["host_name_from_certificate"] }
+    }
+    mutate { id => "host-name" replace => { "[host][name]" => "%{[@metadata][client]}" } }
+  }
+
+  # The environment comes from the inventory, and the dataset must be one of the lab's.
+  translate {
+    id => "environment"
+    source => "[host][name]"
+    target => "[data_stream][namespace]"
+    dictionary => {
+{% for host, environment in logstash_host_environments.items() | sort %}
+      "{{ host }}" => "{{ environment }}"
+{% endfor %}
+    }
+    fallback => "unknown"
+    override => true
+  }
+  if [data_stream][dataset] !~ /^bankops\.[a-z]+$/ {
+    mutate { id => "dataset-unknown" replace => { "[data_stream][dataset]" => "bankops.unknown" } }
+  }
+
+  # Nginx on the edges: one JSON object per request, timed when the request ended.
+  if [data_stream][dataset] == "bankops.nginx" {
+    json { id => "nginx-json" source => "message" target => "[@metadata][access]" }
+    date { id => "nginx-time" match => ["[@metadata][access][time]", "ISO8601"] }
+    mutate {
+      id => "nginx-ecs"
+      copy => {
+        "[@metadata][access][request_id]" => "[http][request][id]"
+        "[@metadata][access][remote_addr]" => "[source][ip]"
+        "[@metadata][access][host]" => "[url][domain]"
+        "[@metadata][access][method]" => "[http][request][method]"
+        "[@metadata][access][path]" => "[url][path]"
+        "[@metadata][access][status]" => "[http][response][status_code]"
+        "[@metadata][access][bytes]" => "[http][response][body][bytes]"
+      }
+    }
+    ruby {
+      id => "nginx-duration"
+      code => "seconds = event.get('[@metadata][access][duration_s]'); event.set('[event][duration]', (seconds.to_f * 1e9).round) unless seconds.nil?"
+    }
+  }
+
+  # Apache in front of the back office: one JSON object per request, timed when it started. The
+  # operator who logged in is the user.
+  if [data_stream][dataset] == "bankops.apache" {
+    json { id => "apache-json" source => "message" target => "[@metadata][access]" }
+    date { id => "apache-time" match => ["[@metadata][access][time]", "ISO8601", "yyyy-MM-dd'T'HH:mm:ssZ"] }
+    mutate {
+      id => "apache-ecs"
+      copy => {
+        "[@metadata][access][method]" => "[http][request][method]"
+        "[@metadata][access][path]" => "[url][path]"
+        "[@metadata][access][status]" => "[http][response][status_code]"
+        "[@metadata][access][bytes]" => "[http][response][body][bytes]"
+      }
+    }
+    if [@metadata][access][request_id] and [@metadata][access][request_id] != "-" {
+      mutate { id => "apache-request-id" copy => { "[@metadata][access][request_id]" => "[http][request][id]" } }
+    }
+    if [@metadata][access][remote_user] and [@metadata][access][remote_user] != "-" {
+      mutate { id => "apache-user" copy => { "[@metadata][access][remote_user]" => "[user][name]" } }
+    }
+    ruby {
+      id => "apache-duration"
+      code => "micros = event.get('[@metadata][access][duration_us]'); event.set('[event][duration]', (micros.to_f * 1000).round) unless micros.nil?"
+    }
+  }
+
+  # The services below log to the journal, which timed each line already. Lines that are not in
+  # a service's format, such as systemd's own, stay as they are.
+
+  # Traefik on the edges: its access log, one JSON object per request with the request ID Nginx
+  # gave it, and its own messages.
+  if [data_stream][dataset] == "bankops.traefik" {
+    json { id => "traefik-json" source => "message" target => "[@metadata][traefik]" skip_on_invalid_json => true }
+    if [@metadata][traefik][RequestMethod] {
+      mutate {
+        id => "traefik-access-ecs"
+        copy => {
+          "[@metadata][traefik][request_X-Request-Id]" => "[http][request][id]"
+          "[@metadata][traefik][RequestHost]" => "[url][domain]"
+          "[@metadata][traefik][RequestMethod]" => "[http][request][method]"
+          "[@metadata][traefik][RequestPath]" => "[url][original]"
+          "[@metadata][traefik][DownstreamStatus]" => "[http][response][status_code]"
+          "[@metadata][traefik][DownstreamContentSize]" => "[http][response][body][bytes]"
+          "[@metadata][traefik][Duration]" => "[event][duration]"
+          "[@metadata][traefik][RouterName]" => "[traefik][router]"
+          "[@metadata][traefik][ServiceName]" => "[traefik][service]"
+        }
+      }
+    } else if [@metadata][traefik][level] {
+      mutate {
+        id => "traefik-log-ecs"
+        copy => {
+          "[@metadata][traefik][level]" => "[log][level]"
+          "[@metadata][traefik][message]" => "message"
+          "[@metadata][traefik][error]" => "[error][message]"
+        }
+      }
+    }
+  }
+
+  # WildFly: one JSON object per record.
+  if [data_stream][dataset] == "bankops.wildfly" {
+    json { id => "wildfly-json" source => "message" target => "[@metadata][wildfly]" skip_on_invalid_json => true }
+    if [@metadata][wildfly][level] {
+      mutate {
+        id => "wildfly-ecs"
+        copy => {
+          "[@metadata][wildfly][level]" => "[log][level]"
+          "[@metadata][wildfly][loggerName]" => "[log][logger]"
+          "[@metadata][wildfly][threadName]" => "[process][thread][name]"
+          "[@metadata][wildfly][stackTrace]" => "[error][stack_trace]"
+          "[@metadata][wildfly][message]" => "message"
+        }
+      }
+    }
+  }
+
+  # Tomcat and the back office: Tomcat's one-line format, with any stack trace joined to its
+  # record by Filebeat.
+  if [data_stream][dataset] == "bankops.tomcat" {
+    dissect {
+      id => "tomcat-line"
+      mapping => { "message" => "%{} %{} %{[log][level]} [%{[process][thread][name]}] %{[log][logger]} %{[@metadata][tomcat][message]}" }
+      tag_on_failure => []
+    }
+    if [@metadata][tomcat][message] {
+      mutate { id => "tomcat-message" replace => { "message" => "%{[@metadata][tomcat][message]}" } }
+    }
+  }
+
+  # Consul agents: one JSON object per record.
+  if [data_stream][dataset] == "bankops.consul" {
+    json { id => "consul-json" source => "message" target => "[@metadata][consul]" skip_on_invalid_json => true }
+    if [@metadata][consul][@level] {
+      mutate {
+        id => "consul-ecs"
+        copy => {
+          "[@metadata][consul][@level]" => "[log][level]"
+          "[@metadata][consul][@module]" => "[log][logger]"
+          "[@metadata][consul][@message]" => "message"
+          "[@metadata][consul][error]" => "[error][message]"
+        }
+      }
+    }
+  }
+
+  # Every event: the service and environment, and the dataset where ECS has it too.
+  mutate {
+    id => "service"
+    copy => {
+      "[data_stream][dataset]" => "[service][name]"
+      "[data_stream][namespace]" => "[service][environment]"
+    }
+  }
+  mutate {
+    id => "service-name"
+    gsub => ["[service][name]", "^bankops\.", ""]
+    copy => { "[data_stream][dataset]" => "[event][dataset]" }
+  }
+}
+
+output {
+  elasticsearch {
+    id => "elasticsearch"
+    hosts => ["{{ logstash_elasticsearch_url }}"]
+    ssl_enabled => true
+    ssl_certificate_authorities => ["{{ logstash_tls_dir }}/lab-ca.crt"]
+    ssl_verification_mode => "full"
+    user => "{{ logstash_elasticsearch_user }}"
+    password => "${ES_PWD}"
+    data_stream => "true"
+    data_stream_dataset => "bankops.unknown"
+  }
+}

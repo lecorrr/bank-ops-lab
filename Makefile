@@ -39,7 +39,7 @@ hosts: ## Stage 3: WildFly, Tomcat, Apache, Nginx, Traefik and Consul agents on 
 apps: build ## Stage 4: rules, B2 services, bo-web (rolling) and the back office
 	$(PLAYBOOK) playbooks/apps.yml
 
-logging: ## Stage 5: Elasticsearch and Kibana on log01
+logging: ## Stage 5: Elasticsearch, Kibana and Logstash on log01, Filebeat on the hosts
 	$(PLAYBOOK) playbooks/logging.yml
 
 monitoring: ## Stage 6: Zabbix on mon01, Mailpit, agents on every host

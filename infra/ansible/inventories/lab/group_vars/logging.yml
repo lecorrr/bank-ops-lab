@@ -1,3 +1,5 @@
 # log01 sits on both environment networks: each environment's shippers reach Logstash under the
 # name log01, and the Zabbix server on mon01 reaches its Elasticsearch API.
 lab_networks: "{{ bo_environments.values() | map(attribute='network') | list }}"
+# Logstash's Beats input, which Filebeat on every environment host sends to.
+logstash_beats_port: 5044

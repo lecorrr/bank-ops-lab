@@ -1,0 +1,30 @@
+# One lifecycle policy of the lab's. Elasticsearch adds its defaults to a stored policy, so the
+# lab compares a digest of its own version, kept in the policy's _meta, rather than the policy.
+- name: Read the lifecycle policy {{ elasticsearch_policy.name }}
+  ansible.builtin.uri:
+    url: "{{ elasticsearch_url }}/_ilm/policy/{{ elasticsearch_policy.name }}"
+    url_username: elastic
+    url_password: "{{ elasticsearch_elastic_password }}"
+    force_basic_auth: true
+    ca_path: "{{ elasticsearch_tls_dir }}/lab-ca.crt"
+    status_code: [200, 404]
+  register: elasticsearch_policy_found
+
+- name: Write the lifecycle policy {{ elasticsearch_policy.name }}
+  vars:
+    elasticsearch_policy_digest: "{{ elasticsearch_policy.policy | to_json(sort_keys=true) | hash('sha256') }}"
+    elasticsearch_policy_stored: >-
+      {%- set found = (elasticsearch_policy_found.json | default({})).get(elasticsearch_policy.name) or {} -%}
+      {{ ((found.get('policy') or {}).get('_meta') or {}).get('digest', '') }}
+  ansible.builtin.uri:
+    url: "{{ elasticsearch_url }}/_ilm/policy/{{ elasticsearch_policy.name }}"
+    method: PUT
+    body_format: json
+    body:
+      policy: "{{ elasticsearch_policy.policy | combine({'_meta': {'managed_by': 'bank-ops-lab', 'digest': elasticsearch_policy_digest}}) }}"
+    url_username: elastic
+    url_password: "{{ elasticsearch_elastic_password }}"
+    force_basic_auth: true
+    ca_path: "{{ elasticsearch_tls_dir }}/lab-ca.crt"
+  when: elasticsearch_policy_stored != elasticsearch_policy_digest
+  changed_when: true

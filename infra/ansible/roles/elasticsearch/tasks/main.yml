@@ -165,23 +165,5 @@
       {{ elasticsearch_log.stdout_lines | default([]) | join(' | ') }}
     quiet: true
 
-- name: Set the passwords of the built-in users
-  ansible.builtin.include_tasks: password.yml
-  loop: "{{ elasticsearch_builtin_users }}"
-  loop_control:
-    loop_var: elasticsearch_user
-    label: "{{ elasticsearch_user.name }}"
-
-- name: Create the lab's roles
-  ansible.builtin.include_tasks: role.yml
-  loop: "{{ elasticsearch_roles }}"
-  loop_control:
-    loop_var: elasticsearch_role
-    label: "{{ elasticsearch_role.name }}"
-
-- name: Create the lab's users
-  ansible.builtin.include_tasks: user.yml
-  loop: "{{ elasticsearch_users }}"
-  loop_control:
-    loop_var: elasticsearch_user
-    label: "{{ elasticsearch_user.name }}"
+- name: Set up the node through its API
+  ansible.builtin.include_tasks: api.yml

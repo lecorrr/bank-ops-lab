@@ -1,0 +1,32 @@
+# Managed by Ansible (bank-ops-lab). Ships this host's logs to Logstash, which names the host
+# from its certificate and decides where the logs go. On first start Filebeat reads each file and
+# the journal from the beginning; afterwards it resumes where it stopped.
+filebeat.inputs:
+{% for source in filebeat_sources if source.group in group_names %}
+  - type: {{ 'filestream' if source.path is defined else 'journald' }}
+    id: {{ source.dataset | replace('.', '-') }}
+{% if source.path is defined %}
+    paths: [{{ source.path | to_json }}]
+{% else %}
+    include_matches.match: [{{ ('_SYSTEMD_UNIT=' ~ source.unit) | to_json }}]
+{% endif %}
+{% if source.multiline is defined %}
+    parsers:
+      - multiline:
+          type: pattern
+          pattern: {{ source.multiline | to_json }}
+          negate: true
+          match: after
+{% endif %}
+    fields_under_root: true
+    fields:
+      data_stream:
+        dataset: {{ source.dataset }}
+{% endfor %}
+
+output.logstash:
+  hosts: [{{ filebeat_logstash | to_json }}]
+  ssl.enabled: true
+  ssl.certificate_authorities: ["{{ filebeat_tls_dir }}/lab-ca.crt"]
+  ssl.certificate: "{{ filebeat_tls_dir }}/{{ inventory_hostname }}.crt"
+  ssl.key: "{{ filebeat_tls_dir }}/{{ inventory_hostname }}.key"

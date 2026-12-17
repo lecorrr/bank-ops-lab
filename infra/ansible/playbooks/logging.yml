@@ -1,5 +1,6 @@
-# Logs: Elasticsearch and Kibana on log01, which collects both environments' logs.
-- name: Run Elasticsearch and Kibana on log01
+# Logs: Elasticsearch, Kibana and Logstash on log01, which collects both environments' logs, and
+# Filebeat on every environment host, which sends them.
+- name: Run Elasticsearch, Kibana and Logstash on log01
   hosts: logging
   become: true
   roles:
@@ -7,3 +8,11 @@
     - elastic_repo
     - elasticsearch
     - kibana
+    - logstash
+
+- name: Ship every environment host's logs to Logstash
+  hosts: filebeat
+  become: true
+  roles:
+    - elastic_repo
+    - filebeat

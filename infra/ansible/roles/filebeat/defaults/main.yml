@@ -1,0 +1,15 @@
+filebeat_tls_dir: /etc/filebeat/tls
+filebeat_logstash: "{{ groups['logging'][0] }}:{{ hostvars[groups['logging'][0]].logstash_beats_port }}"
+# Elasticsearch as published on the desktop, where the play checks that the host's logs arrive.
+filebeat_elasticsearch_url: >-
+  https://127.0.0.1:{{ (hostvars[groups['logging'][0]].lab_publish | select('match', '.*:9200$') | first).split(':')[1] }}
+# The logs each kind of host ships, with the dataset Logstash files them under: a file, or what a
+# systemd unit's service wrote to the journal. A source applies to the hosts in its group;
+# multiline joins each line that does not start a record to the record before it.
+filebeat_sources:
+  - {group: edge, dataset: bankops.nginx, path: /var/log/nginx/bankops_access.json}
+  - {group: edge, dataset: bankops.traefik, unit: traefik.service}
+  - {group: wildfly, dataset: bankops.wildfly, unit: wildfly.service}
+  - {group: tomcat, dataset: bankops.apache, path: /var/log/httpd/backoffice_access.json}
+  - {group: tomcat, dataset: bankops.tomcat, unit: tomcat.service, multiline: '^\d{2}-[A-Z][a-z]{2}-\d{4} '}
+  - {group: filebeat, dataset: bankops.consul, unit: consul.service}

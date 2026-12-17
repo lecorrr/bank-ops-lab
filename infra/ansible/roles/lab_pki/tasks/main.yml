@@ -1,4 +1,4 @@
-# A lab certificate authority and the server certificates it issues (lab_pki_certificates).
+# A lab certificate authority and the certificates it issues (lab_pki_certificates).
 # Import ca.crt into the browser, or pass it to curl with --cacert, to trust
 # https://bo.localhost:8443.
 - name: Create the PKI directory
@@ -56,8 +56,8 @@
     selfsigned_not_after: "+1825d"
     mode: "0644"
 
-# Unlike the CA key, a server key that cannot be read is replaced, and its certificate reissued.
-- name: Create the server keys
+# Unlike the CA key, a key that cannot be read is replaced, and its certificate reissued.
+- name: Create the keys
   community.crypto.openssl_privatekey:
     path: "{{ lab_state_dir }}/pki/{{ item.name }}.key"
     type: ECC
@@ -68,13 +68,13 @@
   loop_control:
     label: "{{ item.name }}"
 
-- name: Create the server certificate requests
+- name: Create the certificate requests
   community.crypto.openssl_csr_pipe:
     privatekey_path: "{{ lab_state_dir }}/pki/{{ item.name }}.key"
     common_name: "{{ item.common_name }}"
     subject_alt_name: "{{ item.sans }}"
     key_usage: [digitalSignature]
-    extended_key_usage: [serverAuth]
+    extended_key_usage: ["{{ item.usage | default('serverAuth') }}"]
   loop: "{{ lab_pki_certificates }}"
   loop_control:
     label: "{{ item.name }}"
@@ -84,7 +84,7 @@
 # The certificate module ignores the dates of an existing certificate, so it would keep one until
 # it expires. Those in their last days are reissued. A certificate this task cannot read, such
 # as one a power cut left empty, is reissued by the next task, so it does not stop the run.
-- name: Find server certificates near their end
+- name: Find certificates near their end
   community.crypto.x509_certificate_info:
     path: "{{ lab_state_dir }}/pki/{{ item.name }}.crt"
     valid_at:
@@ -96,7 +96,7 @@
   when: (lab_state_dir ~ '/pki/' ~ item.name ~ '.crt') is file
   failed_when: false
 
-- name: Issue the server certificates
+- name: Issue the certificates
   vars:
     lab_pki_expiring: >-
       {{ lab_pki_validity.results | selectattr('valid_at', 'defined') | rejectattr('valid_at.renewal')

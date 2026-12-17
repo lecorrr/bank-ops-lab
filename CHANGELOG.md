@@ -42,6 +42,15 @@
   the cluster as a user that may only monitor it, and Kibana's status page.
 - `make lab` checks vm.max_map_count, which Elasticsearch needs at 262144 or more, and the lab CA
   issues log01's certificate with the edges'.
+- Logstash on log01 and Filebeat on every environment host bring the lab's logs into
+  Elasticsearch: the Nginx and Apache access logs, and from the journal Traefik, WildFly, Tomcat
+  with the back office, and the Consul agents. Filebeat proves its host with a client
+  certificate from the lab CA; Logstash takes the host's name from it and the environment from
+  the inventory, maps each source to ECS fields and writes the data streams
+  `logs-bankops.<service>-<environment>` as a user that may only add documents. A lifecycle
+  policy keeps them for about a week, and Kibana has a data view per environment.
+- Traefik's access log keeps the request ID Nginx sets, so one search follows a request through
+  the edge.
 - After a power cut: `make lab` writes new secrets, keys and certificates to disk at once, stops
   on an empty secret and names it, reissues a server certificate it cannot read, and never
   replaces the CA key. `make telegram` writes its two files to disk before it reports success.

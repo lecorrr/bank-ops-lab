@@ -1,0 +1,41 @@
+# A data view can exist before its data streams do; Discover finds their fields once they come.
+- name: Read the data views of the lab's logs
+  ansible.builtin.uri:
+    url: "{{ kibana_url }}/api/data_views/data_view/{{ item.id }}"
+    url_username: elastic
+    url_password: "{{ kibana_admin_password }}"
+    force_basic_auth: true
+    status_code: [200, 404]
+  loop: "{{ kibana_data_views }}"
+  loop_control:
+    label: "{{ item.id }}"
+  register: kibana_data_views_found
+
+- name: Write the data views that are missing or differ
+  vars:
+    kibana_data_view_found: "{{ item.json.data_view | default({}) }}"
+  ansible.builtin.uri:
+    url: "{{ kibana_url }}/api/data_views/data_view"
+    method: POST
+    headers:
+      kbn-xsrf: bank-ops-lab
+    body_format: json
+    body:
+      override: true
+      data_view:
+        id: "{{ item.item.id }}"
+        name: "{{ item.item.name }}"
+        title: "{{ item.item.title }}"
+        timeFieldName: "@timestamp"
+        allowNoIndex: true
+    url_username: elastic
+    url_password: "{{ kibana_admin_password }}"
+    force_basic_auth: true
+  when: >-
+    kibana_data_view_found.title | default('') != item.item.title
+    or kibana_data_view_found.name | default('') != item.item.name
+    or kibana_data_view_found.timeFieldName | default('') != '@timestamp'
+  changed_when: true
+  loop: "{{ kibana_data_views_found.results }}"
+  loop_control:
+    label: "{{ item.item.id }}"

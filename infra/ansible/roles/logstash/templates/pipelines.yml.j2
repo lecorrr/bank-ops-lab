@@ -1,0 +1,5 @@
+# Managed by Ansible (bank-ops-lab). One pipeline, for the lab's logs.
+- pipeline.id: bankops
+  path.config: /etc/logstash/conf.d/bankops.conf
+  queue.type: persisted
+  queue.max_bytes: {{ logstash_queue_max_bytes }}

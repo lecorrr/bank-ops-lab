@@ -1,0 +1,36 @@
+# What the lab keeps in the cluster itself: passwords, the lifecycle and settings of its logs, and
+# the roles and users of its clients. Each object is written only where it differs.
+- name: Set the passwords of the built-in users
+  ansible.builtin.include_tasks: password.yml
+  loop: "{{ elasticsearch_builtin_users }}"
+  loop_control:
+    loop_var: elasticsearch_user
+    label: "{{ elasticsearch_user.name }}"
+
+- name: Write the lab's lifecycle policies
+  ansible.builtin.include_tasks: ilm_policy.yml
+  loop: "{{ elasticsearch_ilm_policies }}"
+  loop_control:
+    loop_var: elasticsearch_policy
+    label: "{{ elasticsearch_policy.name }}"
+
+- name: Write the lab's component templates
+  ansible.builtin.include_tasks: component_template.yml
+  loop: "{{ elasticsearch_component_templates }}"
+  loop_control:
+    loop_var: elasticsearch_template
+    label: "{{ elasticsearch_template.name }}"
+
+- name: Create the lab's roles
+  ansible.builtin.include_tasks: role.yml
+  loop: "{{ elasticsearch_roles }}"
+  loop_control:
+    loop_var: elasticsearch_role
+    label: "{{ elasticsearch_role.name }}"
+
+- name: Create the lab's users
+  ansible.builtin.include_tasks: user.yml
+  loop: "{{ elasticsearch_users }}"
+  loop_control:
+    loop_var: elasticsearch_user
+    label: "{{ elasticsearch_user.name }}"

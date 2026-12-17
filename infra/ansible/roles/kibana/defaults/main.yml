@@ -10,3 +10,8 @@ kibana_secure_settings:
   - {key: xpack.security.encryptionKey, secret: kibana-key-security}
   - {key: xpack.encryptedSavedObjects.encryptionKey, secret: kibana-key-saved-objects}
   - {key: xpack.reporting.encryptionKey, secret: kibana-key-reporting}
+# The lab's searches of its logs, one data view per environment, written as the elastic user.
+kibana_admin_password: "{{ lookup('ansible.builtin.file', lab_secret_prefix ~ 'elasticsearch-elastic') }}"
+kibana_data_views:
+  - {id: bankops-prod, name: bank-ops-lab prod logs, title: "logs-bankops.*-prod"}
+  - {id: bankops-test, name: bank-ops-lab test logs, title: "logs-bankops.*-test"}

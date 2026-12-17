@@ -56,7 +56,7 @@ make site
 
 `make site` builds the WARs and runs the six playbooks in order (`make lab`, `make middleware`,
 `make hosts`, `make apps`, `make logging`, `make monitoring` run one stage each). The first run
-downloads about 6 GB and takes 25 to 45 minutes, most of it Oracle creating its two pluggable
+downloads about 7 GB and takes 25 to 45 minutes, most of it Oracle creating its two pluggable
 databases and dnf on the hosts. Later runs change only what changed.
 
 Then check both environments end to end:
@@ -107,12 +107,37 @@ and use Test next to Email or Telegram.
 
 ## 4. Logs
 
-log01 runs Elasticsearch and Kibana; Kibana is at http://127.0.0.1:15601, as `elastic` with the
-password in `secrets/elasticsearch-elastic`. The node's API is published too, over HTTPS with the
-lab CA's certificate:
+log01 runs Elasticsearch, Kibana and Logstash, and every environment host runs Filebeat, which
+sends the host's logs to Logstash. Kibana is at http://127.0.0.1:15601, as `elastic` with the
+password in `secrets/elasticsearch-elastic`; in Discover, pick the data view **bank-ops-lab prod
+logs** or **bank-ops-lab test logs**.
+
+| Dataset | What | Hosts |
+|---|---|---|
+| `bankops.nginx` | Nginx access log | edge01, test01 |
+| `bankops.traefik` | Traefik's access log and its own messages | edge01, test01 |
+| `bankops.wildfly` | WildFly and bo-web | app01, app02, test01 |
+| `bankops.apache` | Apache access log; `user.name` is the operator | bo01, test01 |
+| `bankops.tomcat` | Tomcat and the back office | bo01, test01 |
+| `bankops.consul` | the Consul agent | every environment host |
+
+Each dataset has a data stream per environment, `logs-<dataset>-<environment>`, kept for about a
+week. Nginx gives every request an ID and returns it in `X-Request-Id`; Traefik and Apache log it
+too, so one query in Discover follows a request through the edge:
 
 ```bash
 S=~/.local/share/bank-ops-lab
+curl -s -o /dev/null -D - --cacert $S/pki/ca.crt https://bo.localhost:8443/bo-web/health/ready | grep -i x-request-id
+```
+
+```text
+http.request.id : "<the ID>"
+service.name : wildfly and log.level : ERROR
+```
+
+The node's API is published too, over HTTPS with the lab CA's certificate:
+
+```bash
 curl --cacert $S/pki/ca.crt -u "elastic:$(cat $S/secrets/elasticsearch-elastic)" \
      'https://127.0.0.1:19200/_cluster/health?pretty'
 ```
@@ -126,6 +151,7 @@ Generated once per machine, never in the repository:
 | `secrets/` | every password and token, one file each, mode 0600 |
 | `pki/ca.crt` | the lab CA; trust it in the browser to open the edge without warnings |
 | `pki/edge-<env>.crt`, `pki/log01.crt` | the edges' and log01's certificates, valid for 397 days; `make lab` issues a new one in the last 30 days, and `make hosts` and `make logging` install them |
+| `pki/filebeat-<host>.crt` | each environment host's client certificate, which names the host to Logstash; `make logging` installs them |
 | `ssh/id_ed25519`, `known_hosts` | Ansible's key for the hosts and their pinned host keys |
 | `downloads/` | WildFly, Tomcat, the Oracle driver and Traefik, checked against their checksums |
 
@@ -166,6 +192,8 @@ podman exec -it app01 journalctl -u wildfly -f   # a service on a host
 podman exec -it edge01 tail -f /var/log/nginx/bankops_access.json
 podman exec -it mon01 tail -f /var/log/zabbix/zabbix_server.log
 podman exec -it log01 tail -f /var/log/elasticsearch/bankops-logs.log
+podman exec -it log01 tail -f /var/log/logstash/logstash-plain.log
+podman exec -it edge01 journalctl -u filebeat -n 20
 ```
 
 After a reboot or a power cut everything comes back by itself: lingering keeps your user
@@ -242,6 +270,17 @@ rm -rf ~/.local/share/bank-ops-lab
   `podman exec log01 journalctl -u elasticsearch -n 50`.
 - **`make logging` fails at "Require Kibana to report itself available".** The message ends with
   Kibana's log. Kibana needs Elasticsearch first and takes a few minutes on its first start.
+- **`make logging` fails at "Check the new pipeline with the keystore's secrets".** Logstash
+  could not compile the new pipeline, and the output says where. The running pipeline stays in
+  service, and every run checks the new one again until it passes.
+- **`make logging` fails at "Check that Filebeat reaches Logstash".** The output shows the step
+  that failed. A DNS or dial error means Logstash is not up:
+  `podman exec log01 journalctl -u logstash -n 50`. A TLS error concerns the certificates:
+  `make lab` issues each host's client certificate and `make logging` installs it.
+- **`make logging` fails at "Report that the host's logs do not arrive".** Filebeat reaches
+  Logstash, but nothing reaches Elasticsearch; the message ends with Logstash's log. A 401 there
+  means `logstash_writer` has another password than `secrets/elasticsearch-logstash`, which
+  `make logging` sets in Elasticsearch and in Logstash's keystore.
 - **A Java server has no values in Zabbix.** The Java gateway's log names the JMX error:
   `podman exec mon01 tail /var/log/zabbix/zabbix_java_gateway.log`.
 - **A host does not report to Zabbix.** The agent's log says why:

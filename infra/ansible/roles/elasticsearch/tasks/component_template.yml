@@ -1,0 +1,33 @@
+# One component template of the lab's, compared like the lifecycle policies: Elasticsearch
+# normalises the stored settings, so a digest of the lab's version is kept in its _meta.
+- name: Read the component template {{ elasticsearch_template.name }}
+  ansible.builtin.uri:
+    url: "{{ elasticsearch_url }}/_component_template/{{ elasticsearch_template.name }}"
+    url_username: elastic
+    url_password: "{{ elasticsearch_elastic_password }}"
+    force_basic_auth: true
+    ca_path: "{{ elasticsearch_tls_dir }}/lab-ca.crt"
+    status_code: [200, 404]
+  register: elasticsearch_template_found
+
+- name: Write the component template {{ elasticsearch_template.name }}
+  vars:
+    elasticsearch_template_digest: "{{ elasticsearch_template.template | to_json(sort_keys=true) | hash('sha256') }}"
+    elasticsearch_template_stored: >-
+      {%- set found = ((elasticsearch_template_found.json | default({})).get('component_templates') or [{}]) | first -%}
+      {{ (((found.get('component_template') or {}).get('_meta')) or {}).get('digest', '') }}
+  ansible.builtin.uri:
+    url: "{{ elasticsearch_url }}/_component_template/{{ elasticsearch_template.name }}"
+    method: PUT
+    body_format: json
+    body:
+      template: "{{ elasticsearch_template.template }}"
+      _meta:
+        managed_by: bank-ops-lab
+        digest: "{{ elasticsearch_template_digest }}"
+    url_username: elastic
+    url_password: "{{ elasticsearch_elastic_password }}"
+    force_basic_auth: true
+    ca_path: "{{ elasticsearch_tls_dir }}/lab-ca.crt"
+  when: elasticsearch_template_stored != elasticsearch_template_digest
+  changed_when: true

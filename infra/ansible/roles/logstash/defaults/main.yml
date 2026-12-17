@@ -1,0 +1,14 @@
+# The JVM heap. log01 also runs Elasticsearch and Kibana, and the lab's few events a second need
+# little.
+logstash_heap: 512m
+logstash_tls_dir: /etc/logstash/tls
+logstash_elasticsearch_url: https://localhost:9200
+logstash_elasticsearch_user: logstash_writer
+# Secrets the pipeline reads as ${KEY}, kept in Logstash's keystore, each from the secret named.
+logstash_secure_settings:
+  - {key: ES_PWD, secret: elasticsearch-logstash}
+# The persistent queue keeps events Elasticsearch has not taken yet across restarts and outages.
+logstash_queue_max_bytes: 512mb
+# The environment of each host that ships logs, from the inventory. Logstash files a host's logs
+# under it, whatever the shipper reports.
+logstash_host_environments: "{{ dict(groups['filebeat'] | zip(groups['filebeat'] | map('extract', hostvars, 'bo_env'))) }}"

@@ -1,0 +1,194 @@
+# Logstash from Elastic's package, beside Elasticsearch: Filebeat on the environment hosts sends it
+# their logs over mutual TLS, and it writes them into the lab's data streams.
+- name: Install Logstash
+  ansible.builtin.dnf:
+    name: logstash-{{ elastic_version }}
+    enablerepo: elastic
+    state: present
+
+- name: Create the TLS directory
+  ansible.builtin.file:
+    path: "{{ logstash_tls_dir }}"
+    state: directory
+    owner: root
+    group: logstash
+    mode: "0750"
+
+- name: Install the host's certificate, its key and the lab CA, which signed every shipper's
+  ansible.builtin.copy:
+    src: "{{ lab_state_dir }}/pki/{{ item.src }}"
+    dest: "{{ logstash_tls_dir }}/{{ item.dest }}"
+    owner: root
+    group: logstash
+    mode: "{{ item.mode }}"
+  loop:
+    - {src: "{{ inventory_hostname }}.key", dest: "{{ inventory_hostname }}.key", mode: "0640"}
+    - {src: "{{ inventory_hostname }}.crt", dest: "{{ inventory_hostname }}.crt", mode: "0644"}
+    - {src: ca.crt, dest: lab-ca.crt, mode: "0644"}
+  loop_control:
+    label: "{{ item.dest }}"
+  diff: false
+  notify: Restart logstash
+
+- name: Write Logstash's settings
+  ansible.builtin.template:
+    src: logstash.yml.j2
+    dest: /etc/logstash/logstash.yml
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart logstash
+
+- name: Define the lab's pipeline
+  ansible.builtin.template:
+    src: pipelines.yml.j2
+    dest: /etc/logstash/pipelines.yml
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart logstash
+
+- name: Size the heap
+  ansible.builtin.lineinfile:
+    path: /etc/logstash/jvm.options
+    regexp: "^-{{ item }}"
+    line: -{{ item }}{{ logstash_heap }}
+  loop: [Xms, Xmx]
+  notify: Restart logstash
+
+# The keystore's tool can neither show a value nor overwrite one without asking. So beside the
+# keystore the lab keeps a digest of each value it stored, and replaces only values whose digest
+# differs; a keystore created in this run holds nothing yet. Like Kibana's, the keystore has no
+# password of its own (the tool asks to confirm that): its file permissions protect it.
+- name: Create the keystore
+  ansible.builtin.command:
+    cmd: /usr/share/logstash/bin/logstash-keystore --path.settings /etc/logstash create
+    creates: /etc/logstash/logstash.keystore
+    stdin: "y"
+  register: logstash_keystore_created
+
+- name: Read the digests of the stored secrets
+  ansible.builtin.slurp:
+    src: /etc/logstash/logstash.keystore.digests
+  register: logstash_keystore_digests
+  failed_when: false
+
+- name: Store the secrets whose digest differs
+  vars:
+    logstash_stored_digests: >-
+      {{ {} if logstash_keystore_created is changed or logstash_keystore_digests.content is not defined
+         else logstash_keystore_digests.content | b64decode | from_json }}
+    logstash_secret: "{{ lookup('ansible.builtin.file', lab_secret_prefix ~ item.secret) }}"
+  ansible.builtin.shell:
+    cmd: >-
+      /usr/share/logstash/bin/logstash-keystore --path.settings /etc/logstash remove {{ item.key }} < /dev/null;
+      exec /usr/share/logstash/bin/logstash-keystore --path.settings /etc/logstash add {{ item.key }}
+    stdin: "{{ logstash_secret }}"
+  when: logstash_stored_digests[item.key] | default('') != logstash_secret | hash('sha256')
+  register: logstash_keystore_stored
+  changed_when: true
+  failed_when: logstash_keystore_stored.rc != 0 or ("Added '" ~ item.key ~ "'") not in logstash_keystore_stored.stdout
+  loop: "{{ logstash_secure_settings }}"
+  loop_control:
+    label: "{{ item.key }}"
+  no_log: true
+  notify: Restart logstash
+
+- name: Keep the digests of the stored secrets
+  vars:
+    logstash_digests: >-
+      {%- set digests = {} -%}
+      {%- for setting in logstash_secure_settings -%}
+      {%-   set _ = digests.update({setting.key: lookup('ansible.builtin.file', lab_secret_prefix ~ setting.secret) | hash('sha256')}) -%}
+      {%- endfor -%}
+      {{ digests }}
+  ansible.builtin.copy:
+    content: "{{ logstash_digests | to_nice_json }}\n"
+    dest: /etc/logstash/logstash.keystore.digests
+    owner: root
+    group: root
+    mode: "0600"
+  no_log: true
+
+# Whatever wrote the keystore last, Logstash reads it as its group.
+- name: Keep the keystore readable by Logstash only
+  ansible.builtin.file:
+    path: /etc/logstash/logstash.keystore
+    owner: root
+    group: logstash
+    mode: "0640"
+
+# A pipeline that Logstash cannot load would stop it at its next start. So the lab writes a new
+# one beside the running one, has Logstash compile it (as its own user: Logstash 9 refuses to run
+# as root), and only then puts it in service. Until it passes, every run checks it again.
+- name: Write the lab's pipeline beside the running one
+  ansible.builtin.template:
+    src: bankops.conf.j2
+    dest: /etc/logstash/bankops.conf.next
+    owner: root
+    group: logstash
+    mode: "0640"
+
+- name: Compare it with the running pipeline
+  ansible.builtin.stat:
+    path: "{{ item }}"
+    checksum_algorithm: sha256
+  loop: [/etc/logstash/bankops.conf.next, /etc/logstash/conf.d/bankops.conf]
+  register: logstash_pipelines
+
+- name: Check the new pipeline with the keystore's secrets
+  ansible.builtin.command:
+    argv:
+      - /usr/share/logstash/bin/logstash
+      - --path.settings
+      - /etc/logstash
+      - --path.data
+      - /tmp/logstash-pipeline-check
+      - --config.test_and_exit
+      - --path.config
+      - /etc/logstash/bankops.conf.next
+  environment:
+    LS_JAVA_OPTS: -Xms256m -Xmx256m
+  become: true
+  become_user: logstash
+  when: logstash_pipelines.results[0].stat.checksum != logstash_pipelines.results[1].stat.checksum | default('')
+  changed_when: false
+
+- name: Put the new pipeline in service
+  ansible.builtin.copy:
+    src: /etc/logstash/bankops.conf.next
+    dest: /etc/logstash/conf.d/bankops.conf
+    remote_src: true
+    owner: root
+    group: logstash
+    mode: "0640"
+  notify: Restart logstash
+
+- name: Start Logstash
+  ansible.builtin.systemd_service:
+    name: logstash
+    enabled: true
+    state: started
+
+- name: Restart Logstash now if its settings changed
+  ansible.builtin.meta: flush_handlers
+
+# Logstash takes a minute to start; the Beats input listens once the pipeline runs.
+- name: Wait until Logstash takes events from Filebeat
+  block:
+    - name: Wait for the Beats input
+      ansible.builtin.wait_for:
+        port: "{{ logstash_beats_port }}"
+        timeout: 240
+  rescue:
+    - name: Read Logstash's log
+      ansible.builtin.command: tail -n 15 /var/log/logstash/logstash-plain.log
+      register: logstash_log
+      changed_when: false
+      failed_when: false
+
+    - name: Report why Logstash does not listen
+      ansible.builtin.fail:
+        msg: >-
+          Logstash does not listen on {{ logstash_beats_port }} after 4 minutes. Its log ends with:
+          {{ logstash_log.stdout_lines | default([]) | map('truncate', 300) | join(' | ') }}

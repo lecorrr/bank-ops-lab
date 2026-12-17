@@ -30,5 +30,11 @@ log:
   format: json
   level: INFO
 
+# Each request's line keeps the request ID Nginx gave it, so one search finds the request at the
+# edge, here and behind.
 accessLog:
   format: json
+  fields:
+    headers:
+      names:
+        X-Request-Id: keep

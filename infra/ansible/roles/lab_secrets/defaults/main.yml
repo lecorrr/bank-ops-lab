@@ -16,6 +16,7 @@ lab_secrets_global:
   - {name: elasticsearch-elastic, kind: password}
   - {name: elasticsearch-kibana, kind: password}
   - {name: elasticsearch-zabbix, kind: password}
+  - {name: elasticsearch-logstash, kind: password}
   - {name: kibana-key-security, kind: psk}
   - {name: kibana-key-saved-objects, kind: psk}
   - {name: kibana-key-reporting, kind: psk}

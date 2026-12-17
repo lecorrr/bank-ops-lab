@@ -10,8 +10,40 @@ elasticsearch_roles:
   # The Zabbix server reads cluster health and node statistics, and Kibana's status page.
   - name: bankops_monitor
     body: {cluster: [monitor], indices: [], applications: [], run_as: []}
+  # Logstash adds documents to the lab's log data streams, creating each on its first event, and
+  # may do nothing else with them.
+  - name: bankops_logstash_writer
+    body:
+      cluster: [monitor]
+      indices:
+        - {names: ["logs-bankops.*-*"], privileges: [create_doc, auto_configure], allow_restricted_indices: false}
+      applications: []
+      run_as: []
 elasticsearch_users:
   - {name: zabbix, roles: [bankops_monitor], secret: elasticsearch-zabbix}
+  - {name: logstash_writer, roles: [bankops_logstash_writer], secret: elasticsearch-logstash}
 # Built-in users whose password the lab sets.
 elasticsearch_builtin_users:
   - {name: kibana_system, secret: elasticsearch-kibana}
+# The lab's logs: a new backing index each day or at 1 GB, deleted a week after it rolled over.
+elasticsearch_ilm_policies:
+  - name: bankops-logs
+    policy:
+      phases:
+        hot:
+          actions:
+            rollover: {max_age: 1d, max_primary_shard_size: 1gb}
+        delete:
+          min_age: 7d
+          actions:
+            delete: {}
+# Elasticsearch's own logs-*-* template reads logs@custom, if it exists, after its defaults: the
+# lab's policy instead of the default one, which keeps logs forever, and replicas only once a
+# second node could hold them.
+elasticsearch_component_templates:
+  - name: logs@custom
+    template:
+      settings:
+        index:
+          lifecycle: {name: bankops-logs}
+          auto_expand_replicas: 0-1
