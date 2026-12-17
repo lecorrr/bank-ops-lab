@@ -21,6 +21,10 @@
   raises a warning.
 - Consul: each cluster and each server is a Zabbix host, read with a token that can only read
   agents, nodes and services. The servers keep a minute of metrics in Prometheus format.
+- Each edge host checks bo-web and the back office through its own Nginx under the public names,
+  verifying the certificate, and reports the days left on the edge certificate. Three failed
+  checks in a row raise a problem; a certificate in its last 30 days raises a warning.
+- `make lab` issues a new edge certificate in the last 30 days of the old one.
 - Fixed: `make apps` deployed only when the release file on a node changed, so a server that had
   lost its application (a rebuilt WildFly configuration, a disabled deployment) stayed down
   while the run reported ok. It now deploys whatever the server is not running, and ends by

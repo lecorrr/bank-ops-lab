@@ -24,6 +24,9 @@
   roles:
     - zabbix_repo
     - zabbix_agent2
+    # In this play, so that a changed check restarts the agent through zabbix_agent2's handler.
+    - role: edge_checks
+      when: "'edge' in group_names"
 
 - name: Start the agents one at a time and wait until every host reports
   hosts: controller

@@ -96,7 +96,17 @@ so `make middleware` checks that the token sees every server and the consul serv
 keep a minute of metrics in Prometheus format for Zabbix's node template. A cluster host
 (`Consul prod`) sees every agent through its Serf health check, so a lab host whose agent stops
 shows there as well; the agents on the lab hosts listen on loopback only and have no Zabbix host
-of their own.
+of their own. Zabbix's Consul templates drop a failed read instead of marking the item
+unsupported, so an unreachable server or a refused token shows as the warning "Failed to get
+local services" on the node, and the Zabbix server's log has the reason.
+
+Each edge host's agent asks its own Nginx for the readiness of bo-web and of the back office,
+under the public names and verifying the certificate against the lab CA, as a client would
+(`roles/edge_checks`). The Zabbix server cannot do this itself: it would have to resolve the
+public names to the edge, and the edge refuses a TLS handshake for any other name. Three failed
+checks in a row raise a problem, High for bo-web and Average for the back office. The same check
+reports the days left on the edge certificate, with a warning in its last 30 days: the window in
+which `make lab` issues a new one.
 
 The playbook starts the agents one host at a time, each once the host before it has
 registered. On a new database, six agents registering in the same second made two Zabbix
@@ -131,7 +141,7 @@ published on the desktop's loopback only.
 | Apache | Tomcat over AJP on 127.0.0.1 |
 | back office | Oracle as `bo_backoffice` |
 | b2-relay, b2-worker | Oracle as `bo_b2`, RabbitMQ as `b2`, Consul KV (one key), cbs-sim |
-| Zabbix agent 2 (every host) | the Zabbix server on mon01, TLS with the pre-shared key; the local Nginx and Apache status pages |
+| Zabbix agent 2 (every host) | the Zabbix server on mon01, TLS with the pre-shared key; the local Nginx and Apache status pages; on an edge host, its own Nginx on 127.0.0.1:443 under the public names |
 | Zabbix server | its PostgreSQL on mon01, Mailpit over SMTP, the Telegram Bot API, the RabbitMQ management API of every node as `zabbix` (monitoring tag, no rights in the vhost), the HTTP API of every Consul server with a read-only token |
 | Zabbix frontend | its PostgreSQL on mon01 |
 | Zabbix Java gateway (mon01) | Tomcat's JMX port 9010 on bo01 and test01, as the read-only `zabbix` user; WildFly's management port 9990 on app01, app02 and test01, as `zabbix` in WildFly's Monitor role |
@@ -144,6 +154,10 @@ no application can write a status the workflow does not allow.
 
 ## Decisions
 
+- **Templates with the lab's own checks are Zabbix exports.** A lab template that only links
+  Zabbix's templates and sets macros is a few lines of Ansible. One with items and triggers is
+  edited in the frontend and kept as its YAML export in `roles/zabbix_config/files/templates`;
+  the module imports a file only when it differs from what Zabbix has.
 - **Hosts are long-lived systemd containers, middleware is Quadlet.** The hosts stand in for
   VMs: Ansible installs packages and services over SSH and the result survives restarts.
   Oracle, RabbitMQ, Consul and the Python services are what a team would run from images, so
@@ -198,7 +212,7 @@ payments, and the services between them.
 | A forged rule set | Only the rules token may write the key; the worker validates every version |
 | Secrets leak through the repository or logs | Generated per machine, never committed; `no_log` on every task that handles them |
 | A rogue agent registers a host or sends false data | Agents need the pre-shared key; autoregistration accepts PSK connections only |
-| Monitoring opens a way into the hosts | Agents listen on no port, and agent 2 refuses `system.run` by default; the JMX user is read-only in Tomcat and in WildFly's Monitor role; RabbitMQ's monitoring user cannot declare, publish or consume; Zabbix's Consul token only reads |
+| Monitoring opens a way into the hosts | Agents listen on no port, and agent 2 refuses `system.run` by default; the JMX user is read-only in Tomcat and in WildFly's Monitor role; RabbitMQ's monitoring user cannot declare, publish or consume; Zabbix's Consul token only reads; the edge checks are fixed commands that take nothing from the server |
 | Monitoring credentials leak from Zabbix | Passwords are secret macros, which the API and the frontend never show |
 
 **Known gaps, accepted for a lab:** hops inside the Podman networks are plain HTTP, AMQP and

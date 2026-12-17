@@ -1,0 +1,3 @@
+# An edge certificate is reissued in its last this many days: the window in which Zabbix warns
+# about it ({$BANKOPS.EDGE.CERT.DAYS.WARN} in the template "bank-ops-lab edge checks").
+lab_pki_renew_before_days: 30

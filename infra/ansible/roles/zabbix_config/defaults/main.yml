@@ -22,15 +22,17 @@ zabbix_config_registrations:
 # lab's values for their macros; roles/zabbix_config/tasks/agents.yml links it to the group's
 # hosts. Nginx's status page is on port 81 (roles/nginx); Apache's defaults already match.
 # jmx_port gives the group's hosts a JMX interface; secret_macros become secret host macros,
-# valued from a file in the secrets directory.
+# valued from a file in the secrets directory. probe is the item whose first value shows that the
+# template's checks run (the edge's come from roles/edge_checks).
 zabbix_config_template_group: Templates/bank-ops-lab
 zabbix_config_role_templates:
   - name: bank-ops-lab edge
     group: edge
-    link: [Nginx by Zabbix agent active]
+    link: [Nginx by Zabbix agent active, bank-ops-lab edge checks]
     macros:
       - {macro: "{$NGINX.STUB_STATUS.HOST}", value: 127.0.0.1}
       - {macro: "{$NGINX.STUB_STATUS.PORT}", value: "81"}
+    probe: bankops.edge.web.status
   - name: bank-ops-lab back office
     group: tomcat
     link: [Apache by Zabbix agent active, Apache Tomcat by JMX]
@@ -124,6 +126,22 @@ zabbix_config_consul_hosts: >-
   {{ hosts }}
 zabbix_config_service_hosts: >-
   {{ zabbix_config_wildfly_hosts + zabbix_config_rabbitmq_hosts + zabbix_config_consul_hosts }}
+# The probe item of each host that has one: lab hosts by the lab template of their group, service
+# hosts by their own. One probe per host.
+zabbix_config_probes: >-
+  {%- set probes = {} -%}
+  {%- for template in zabbix_config_role_templates if template.probe is defined -%}
+  {%-   for host in groups[template.group] -%}
+  {%-     set _ = probes.update({host: template.probe}) -%}
+  {%-   endfor -%}
+  {%- endfor -%}
+  {%- for host in zabbix_config_service_hosts -%}
+  {%-   set template = zabbix_config_service_templates | selectattr('name', 'equalto', host.template) | first -%}
+  {%-   if template.probe is defined -%}
+  {%-     set _ = probes.update({host.host: template.probe}) -%}
+  {%-   endif -%}
+  {%- endfor -%}
+  {{ probes }}
 # Every Zabbix host with a JMX interface: the machines of groups whose lab template has jmx_port,
 # and the service hosts that have one.
 zabbix_config_jmx_hosts: >-

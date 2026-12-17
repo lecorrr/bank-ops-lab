@@ -4,6 +4,17 @@
     template_groups: ["{{ zabbix_config_template_group }}"]
     state: present
 
+# Templates with checks of the lab's own are Zabbix exports in files/templates. To change one,
+# edit it in the frontend, export it as YAML and replace the file. The module compares a file
+# with what Zabbix has and imports only a difference.
+- name: Import the templates with the lab's own checks
+  community.zabbix.zabbix_template:
+    template_yaml: "{{ lookup('ansible.builtin.file', item) }}"
+    state: present
+  loop: "{{ query('ansible.builtin.fileglob', role_path ~ '/files/templates/*.yaml') | sort }}"
+  loop_control:
+    label: "{{ item | basename }}"
+
 - name: Create the lab's templates
   community.zabbix.zabbix_template:
     template_name: "{{ item.name }}"

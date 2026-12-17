@@ -1,0 +1,78 @@
+zabbix_export:
+  version: '7.0'
+  template_groups:
+    - uuid: 278558a655954118a1440be22169c91a
+      name: Templates/bank-ops-lab
+  templates:
+    - uuid: be234932ba4f4e908c55110b9067809c
+      template: 'bank-ops-lab edge checks'
+      name: 'bank-ops-lab edge checks'
+      description: 'What a client gets through the lab''s TLS edge: the readiness of bo-web and of the back office, and the days left on the edge certificate. The edge host''s agent runs the checks; see roles/edge_checks.'
+      groups:
+        - name: Templates/bank-ops-lab
+      items:
+        - uuid: 7dfb433a59454b83bf455bbd4f5152c3
+          name: 'Edge: back office readiness (HTTP status)'
+          type: ZABBIX_ACTIVE
+          key: bankops.edge.backoffice.status
+          history: 7d
+          description: 'HTTP status of GET https://<back office host>/backoffice/health/ready through this edge''s Nginx and Traefik, under the public name and with the certificate verified against the lab CA; 0 when the connection or the certificate check fails. Run by roles/edge_checks.'
+          timeout: 15s
+          tags:
+            - tag: component
+              value: edge
+          triggers:
+            - uuid: b4ab662f2d7f42fc9942415152e0ac27
+              expression: 'count(/bank-ops-lab edge checks/bankops.edge.backoffice.status,#3,"ne","200")=3'
+              name: 'The back office does not answer through the edge'
+              event_name: 'The back office does not answer through the edge (status {ITEM.LASTVALUE})'
+              priority: AVERAGE
+              description: 'The last three checks, a minute apart, got no 200 from the back office''s readiness through the edge. Status 0 means no connection or a certificate that failed to verify.'
+              tags:
+                - tag: scope
+                  value: availability
+        - uuid: 8846218efef54284aab9127b5624f422
+          name: 'Edge: certificate days left'
+          type: ZABBIX_ACTIVE
+          key: bankops.edge.cert.days
+          delay: 1h
+          history: 90d
+          units: d
+          description: 'Whole days left on the certificate the edge serves for the web host, verified against the lab CA. Run by roles/edge_checks.'
+          timeout: 15s
+          tags:
+            - tag: component
+              value: edge
+          triggers:
+            - uuid: e22517a0d9c64efeb4ad70562e0846d3
+              expression: 'last(/bank-ops-lab edge checks/bankops.edge.cert.days)<{$BANKOPS.EDGE.CERT.DAYS.WARN}'
+              name: 'The edge certificate expires in less than {$BANKOPS.EDGE.CERT.DAYS.WARN} days'
+              priority: WARNING
+              description: 'make lab issues a new edge certificate in the last 30 days of the old one, and make hosts installs it. An expired certificate fails every client''s TLS check.'
+              tags:
+                - tag: scope
+                  value: notice
+        - uuid: d9128a9efdca4bf1942ad05b7faa7064
+          name: 'Edge: bo-web readiness (HTTP status)'
+          type: ZABBIX_ACTIVE
+          key: bankops.edge.web.status
+          history: 7d
+          description: 'HTTP status of GET https://<web host>/bo-web/health/ready through this edge''s Nginx and Traefik, under the public name and with the certificate verified against the lab CA; 0 when the connection or the certificate check fails. Run by roles/edge_checks.'
+          timeout: 15s
+          tags:
+            - tag: component
+              value: edge
+          triggers:
+            - uuid: ad9eb0c8c51d40c6912edd95bffd8adf
+              expression: 'count(/bank-ops-lab edge checks/bankops.edge.web.status,#3,"ne","200")=3'
+              name: 'bo-web does not answer through the edge'
+              event_name: 'bo-web does not answer through the edge (status {ITEM.LASTVALUE})'
+              priority: HIGH
+              description: 'The last three checks, a minute apart, got no 200 from bo-web''s readiness through the edge. Status 0 means no connection or a certificate that failed to verify.'
+              tags:
+                - tag: scope
+                  value: availability
+      macros:
+        - macro: '{$BANKOPS.EDGE.CERT.DAYS.WARN}'
+          value: '30'
+          description: 'Warn when the edge certificate has fewer days left than this.'

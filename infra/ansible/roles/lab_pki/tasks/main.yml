@@ -55,6 +55,17 @@
   register: lab_pki_edge_csr
   changed_when: false
 
+# The certificate module ignores the dates of an existing certificate, so it would keep one until
+# it expires. Those in their last days are reissued.
+- name: Find edge certificates near their end
+  community.crypto.x509_certificate_info:
+    path: "{{ lab_state_dir }}/pki/edge-{{ item }}.crt"
+    valid_at:
+      renewal: "+{{ lab_pki_renew_before_days }}d"
+  loop: "{{ bo_env_names }}"
+  register: lab_pki_edge_validity
+  when: (lab_state_dir ~ '/pki/edge-' ~ item ~ '.crt') is file
+
 - name: Issue the edge certificates
   community.crypto.x509_certificate:
     path: "{{ lab_state_dir }}/pki/edge-{{ item.item }}.crt"
@@ -63,6 +74,9 @@
     ownca_path: "{{ lab_state_dir }}/pki/ca.crt"
     ownca_privatekey_path: "{{ lab_state_dir }}/pki/ca.key"
     ownca_not_after: "+397d"
+    force: >-
+      {{ lab_pki_edge_validity.results | selectattr('item', 'equalto', item.item)
+         | selectattr('valid_at', 'defined') | rejectattr('valid_at.renewal') | list | length > 0 }}
     mode: "0644"
   loop: "{{ lab_pki_edge_csr.results }}"
   loop_control:

@@ -1,0 +1,64 @@
+#!/usr/bin/python3
+"""What a client gets from this host's TLS edge, for Zabbix agent 2 (bank-ops-lab).
+
+    edge-check status NAME PATH   HTTP status of GET https://NAME/PATH, or 0 when the
+                                  connection or the certificate check fails
+    edge-check cert-days NAME     whole days left on the certificate served for NAME
+
+Both connect to Nginx on 127.0.0.1:443 under NAME, as a client of that name reaches this host,
+and verify the certificate against the lab CA.
+"""
+
+import socket
+import ssl
+import sys
+import time
+
+CA_FILE = "/etc/zabbix/bank-ops-lab-ca.crt"
+EDGE_ADDRESS = ("127.0.0.1", 443)
+# Per connect and per read, so a hung edge answers within the item's timeout.
+TIMEOUT_S = 5
+
+
+def connect(name: str) -> ssl.SSLSocket:
+    context = ssl.create_default_context(cafile=CA_FILE)
+    sock = socket.create_connection(EDGE_ADDRESS, timeout=TIMEOUT_S)
+    return context.wrap_socket(sock, server_hostname=name)
+
+
+def http_status(name: str, path: str) -> int:
+    request = f"GET {path} HTTP/1.1\r\nHost: {name}\r\nConnection: close\r\n\r\n"
+    try:
+        with connect(name) as tls:
+            tls.sendall(request.encode("ascii"))
+            status_line = tls.makefile("rb").readline(256).decode("latin-1")
+    except OSError:  # refused, timed out, or the certificate failed (ssl.SSLError is an OSError)
+        return 0
+    parts = status_line.split(" ")
+    return int(parts[1]) if len(parts) > 1 and parts[1].isdigit() else 0
+
+
+def cert_days(name: str) -> int:
+    with connect(name) as tls:
+        not_after_s = ssl.cert_time_to_seconds(tls.getpeercert()["notAfter"])
+    return int((not_after_s - time.time()) // 86400)
+
+
+def main(argv: list) -> int:
+    if len(argv) == 4 and argv[1] == "status":
+        print(http_status(argv[2], argv[3]))
+        return 0
+    if len(argv) == 3 and argv[1] == "cert-days":
+        try:
+            print(cert_days(argv[2]))
+        except OSError as error:
+            # The agent reports the output as the value, so this line becomes the item's error.
+            print(f"cannot check the certificate served for {argv[2]}: {error}")
+            return 1
+        return 0
+    print(__doc__.strip(), file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

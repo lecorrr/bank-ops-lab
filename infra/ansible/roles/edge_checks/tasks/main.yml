@@ -1,0 +1,36 @@
+# The edge's own agent asks Nginx on this host for bo-web's and the back office's readiness,
+# under the public names and verifying the certificate, as a client would. The Zabbix server
+# cannot: it would have to resolve the public names to this host, and the edge refuses a TLS
+# handshake for any other name.
+- name: Create the directory of the lab's checks
+  ansible.builtin.file:
+    path: "{{ edge_checks_script | dirname }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Install the edge check
+  ansible.builtin.copy:
+    src: edge-check
+    dest: "{{ edge_checks_script }}"
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Give the check the lab CA to verify the edge certificate against
+  ansible.builtin.copy:
+    src: "{{ lab_state_dir }}/pki/ca.crt"
+    dest: /etc/zabbix/bank-ops-lab-ca.crt
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Give the agent the edge's check items
+  ansible.builtin.template:
+    src: bankops-edge.conf.j2
+    dest: "{{ edge_checks_config }}"
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart zabbix-agent2

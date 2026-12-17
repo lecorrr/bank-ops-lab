@@ -1,0 +1,5 @@
+# The names this edge serves, which its checks connect under.
+edge_checks_web_host: "{{ bo_environments[bo_env].web_host }}"
+edge_checks_backoffice_host: "{{ bo_environments[bo_env].backoffice_host }}"
+edge_checks_script: /usr/local/libexec/bankops/edge-check
+edge_checks_config: /etc/zabbix/zabbix_agent2.d/bankops-edge.conf
