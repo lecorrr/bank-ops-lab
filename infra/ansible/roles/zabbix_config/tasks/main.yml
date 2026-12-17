@@ -292,6 +292,29 @@
           {{ zabbix_config_mail_media + (zabbix_config_telegram_media if zabbix_config_telegram_type is not skipped else []) }}
         state: present
 
+    # Grafana's Zabbix data source logs in as grafana, which reads the lab's hosts through the API
+    # only: Zabbix keeps API logins working when a group may not use the frontend.
+    - name: Create the group of API readers, which reads every lab host group
+      vars:
+        zabbix_config_read_rights: >-
+          {{ zabbix_config_host_groups | map('community.general.dict_kv', 'host_group')
+             | map('combine', {'permission': 'read-only'}) | list }}
+      community.zabbix.zabbix_usergroup:
+        name: API readers
+        gui_access: disable
+        hostgroup_rights: "{{ zabbix_config_read_rights }}"
+        state: present
+
+    - name: Create the user Grafana reads Zabbix as
+      community.zabbix.zabbix_user:
+        username: grafana
+        name: Grafana
+        surname: bank-ops-lab
+        usrgrps: [API readers]
+        role_name: User role
+        passwd: "{{ lookup('ansible.builtin.file', lab_secret_prefix ~ 'zabbix-grafana') }}"
+        state: present
+
     - name: Send Warning and worse to the on-call group
       community.zabbix.zabbix_action:
         name: Notify on-call
@@ -310,6 +333,66 @@
         recovery_operations:
           - type: notify_all_involved
         state: present
+
+# The module sets no password for a user whose groups may not use the frontend, so the lab's
+# password for grafana is tried, and set through the API when it does not log in.
+- name: Check and set grafana's password
+  module_defaults:
+    ansible.builtin.uri:
+      url: "{{ zabbix_api_url }}"
+      method: POST
+      body_format: json
+      headers:
+        Content-Type: application/json-rpc
+        Authorization: Bearer {{ zabbix_config_token }}
+  block:
+    - name: Log in as grafana with the lab's password
+      ansible.builtin.uri:
+        headers:
+          Content-Type: application/json-rpc
+        body:
+          jsonrpc: "2.0"
+          method: user.login
+          id: 1
+          params:
+            username: grafana
+            password: "{{ lookup('ansible.builtin.file', lab_secret_prefix ~ 'zabbix-grafana') }}"
+      register: zabbix_config_grafana_login
+      no_log: true
+
+    - name: Close the session of that login
+      ansible.builtin.uri:
+        headers:
+          Content-Type: application/json-rpc
+          Authorization: Bearer {{ zabbix_config_grafana_login.json.result }}
+        body: {jsonrpc: "2.0", method: user.logout, id: 1, params: []}
+      when: zabbix_config_grafana_login.json.result is defined
+      no_log: true
+
+    - name: Find the user grafana
+      ansible.builtin.uri:
+        body:
+          jsonrpc: "2.0"
+          method: user.get
+          id: 1
+          params: {output: [userid], filter: {username: grafana}}
+      register: zabbix_config_grafana_user
+      when: zabbix_config_grafana_login.json.result is not defined
+
+    - name: Give grafana the lab's password
+      ansible.builtin.uri:
+        body:
+          jsonrpc: "2.0"
+          method: user.update
+          id: 1
+          params:
+            userid: "{{ zabbix_config_grafana_user.json.result[0].userid }}"
+            passwd: "{{ lookup('ansible.builtin.file', lab_secret_prefix ~ 'zabbix-grafana') }}"
+      register: zabbix_config_grafana_password
+      failed_when: zabbix_config_grafana_password.json.error is defined
+      changed_when: true
+      when: zabbix_config_grafana_login.json.result is not defined
+      no_log: true
 
 - name: Close the API session
   ansible.builtin.uri:

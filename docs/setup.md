@@ -105,6 +105,14 @@ server, http://127.0.0.1:18025) and to Telegram once a bot is connected:
 To try delivery without waiting for a real problem, open Alerts > Media types in the frontend
 and use Test next to Email or Telegram.
 
+Grafana runs on mon01 as well, at http://127.0.0.1:8090/grafana/, as `admin` with the password in
+`secrets/grafana-admin`. The folder **bank-ops-lab** holds the overview dashboard: the problems
+Zabbix has open, then for the environment you pick, the payment flow, the edge's requests and
+latency, errors by service with the latest error records, and the log pipeline. Its data sources
+and dashboards come from the repository and are read-only in Grafana; to change a dashboard, edit
+a copy, export it as JSON into `infra/ansible/roles/grafana/files/dashboards` and run
+`make monitoring`.
+
 ## 4. Logs
 
 log01 runs Elasticsearch, Kibana and Logstash, and every environment host runs Filebeat, which
@@ -172,6 +180,7 @@ Generated once per machine, never in the repository:
 | http://127.0.0.1:8088/dashboard/ (Traefik) | no login, loopback only |
 | http://127.0.0.1:9990 (WildFly on app01) | `admin`, `secrets/prod-wildfly-admin` |
 | http://127.0.0.1:8090 (Zabbix) | `Admin`, `secrets/zabbix-admin` |
+| http://127.0.0.1:8090/grafana/ (Grafana) | `admin`, `secrets/grafana-admin` |
 | http://127.0.0.1:15601 (Kibana) | `elastic`, `secrets/elasticsearch-elastic` |
 | http://127.0.0.1:18025 (Mailpit, where alert mail arrives) | no login, loopback only |
 
@@ -285,6 +294,14 @@ rm -rf ~/.local/share/bank-ops-lab
   view, which `make middleware` also applies. A connection error means Oracle is down:
   `systemctl --user status oracle`. If an Oracle or workflow host shows no value, its ZBX icon in
   the frontend has the error of the agent connection.
+- **`make monitoring` fails at "Require every data source to reach its service".** The message
+  has each data source's error. For `bankops-logs`, a 401 means Elasticsearch has no user
+  `grafana` with the password in `secrets/elasticsearch-grafana`: `make logging` creates it. For
+  `bankops-zabbix`, a login error means the Zabbix user `grafana`, which the same run creates
+  before Grafana starts, does not log in. Grafana's own log:
+  `podman exec mon01 tail /var/log/grafana/grafana.log`.
+- **http://127.0.0.1:8090/grafana/ answers 502.** Nginx is up but Grafana is not:
+  `podman exec mon01 journalctl -u grafana-server -n 30`.
 - **`make logging` fails at "Require the node to answer the elastic user".** 401 means the
   elastic user has another password than `secrets/elasticsearch-elastic`: the node takes the
   bootstrap password only on its first start, so a regenerated file does not reach it. Otherwise

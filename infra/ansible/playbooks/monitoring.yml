@@ -1,6 +1,6 @@
 # Zabbix: server, database and frontend on mon01, Mailpit for its mail, the configuration
-# through the API, then an agent on every lab host, started one host at a time. Zabbix is
-# configured before the agents start, so each agent registers into finished settings.
+# through the API, Grafana on mon01, then an agent on every lab host, started one host at a time.
+# Zabbix is configured before the agents start, so each agent registers into finished settings.
 - name: Run the Zabbix server, its database and its frontend on mon01
   hosts: monitoring
   become: true
@@ -17,6 +17,13 @@
   roles:
     - mailpit
     - zabbix_config
+
+# After zabbix_config, which creates the Zabbix user Grafana reads as.
+- name: Run Grafana on mon01
+  hosts: monitoring
+  become: true
+  roles:
+    - grafana
 
 - name: Put Zabbix agent 2 on every lab host
   hosts: lab_hosts

@@ -9,7 +9,7 @@ The point is the operations side: two environments installed by Ansible on Oracl
 a WildFly pair behind Traefik and Nginx, Tomcat behind Apache, an Oracle schema with least
 privilege per application, a RabbitMQ cluster with quorum queues, Consul for discovery and
 configuration with ACLs on, the Python services as Podman Quadlet units, Zabbix watching
-every host, and Filebeat, Logstash, Elasticsearch and Kibana for the logs.
+every host, Filebeat, Logstash, Elasticsearch and Kibana for the logs, and Grafana over both.
 
 ## What runs
 
@@ -24,6 +24,7 @@ every host, and Filebeat, Logstash, Elasticsearch and Kibana for the logs.
 | RabbitMQ 4.4, quorum queues and a dead-letter queue | 3 nodes | 1 node |
 | Consul 2.1, ACLs deny by default; rules in the KV store | 3 servers | 1 server |
 | Zabbix 7.0 LTS on PostgreSQL 16, agent 2 on every host; alerts by mail and Telegram | mon01 | mon01 |
+| Grafana 13.4 with the Zabbix plugin and the lab's logs, behind the Zabbix frontend's Nginx | mon01 | mon01 |
 | Elasticsearch 9.6 (one node, TLS from the lab CA), Kibana and Logstash | log01 | log01 |
 | Filebeat, shipping each host's logs to Logstash over mutual TLS | edge01, app01, app02, bo01 | test01 |
 | Filebeat for the desktop services' logs, from the journal | filebeat-desktop | filebeat-desktop |
@@ -64,11 +65,11 @@ the production profile. In CI the Python suites also run against real RabbitMQ a
 
 ## Roadmap
 
-- 0.2: monitoring. Done: Zabbix 7.0 LTS with agents on every host, alerting, Nginx, Apache, Tomcat,
-  WildFly, RabbitMQ, Consul, Oracle, checks of the API through the edge, and the payment flow
-  (payments stuck in B2 or waiting for review, the outbox), and the logs of every environment host
-  and of the desktop services in Elasticsearch through Filebeat and Logstash, which Zabbix
-  watches for logs that stop arriving. Next: Grafana
+- 0.2: monitoring and logs: Zabbix 7.0 LTS with agents on every host, alerting, Nginx, Apache,
+  Tomcat, WildFly, RabbitMQ, Consul, Oracle, checks of the API through the edge, and the payment
+  flow (payments stuck in B2 or waiting for review, the outbox); the logs of every environment
+  host and of the desktop services in Elasticsearch through Filebeat and Logstash, which Zabbix
+  watches for logs that stop arriving; Grafana dashboards over both
 - 0.3: OKD 4 on a single node, with bo-web deployed there as well
 - 0.4: vendor-style releases rolled from test to prod with a database migration, a smoke test and rollback
 - 0.5: incident drills with runbooks and postmortems

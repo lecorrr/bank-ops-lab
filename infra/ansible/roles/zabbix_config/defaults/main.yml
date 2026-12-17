@@ -57,6 +57,11 @@ zabbix_config_role_templates:
     link: [bank-ops-lab Filebeat checks]
     macros: []
     probe: bankops.filebeat.events.pending
+  - name: bank-ops-lab Grafana
+    group: monitoring
+    link: [bank-ops-lab Grafana checks]
+    macros: []
+    probe: bankops.grafana.database
 
 # Zabbix hosts for what is not a lab machine, each linked to the lab template of its kind and in
 # the host group of every environment it serves, or in bankops/monitoring for the lab's own

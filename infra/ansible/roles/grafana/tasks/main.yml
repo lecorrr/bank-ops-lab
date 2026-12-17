@@ -1,0 +1,239 @@
+# Grafana on mon01: dashboards over Zabbix's data and the lab's logs. Its data sources, the
+# Zabbix plugin and the dashboards all come from this role, so a rebuilt mon01 comes back the
+# same and a change goes through the repository.
+
+- name: Trust Grafana's package signing key
+  ansible.builtin.rpm_key:
+    key: https://rpm.grafana.com/gpg.key
+    fingerprint: B53A E77B ADB6 30A6 8304 6005 963F A277 1045 8545
+    state: present
+
+# Like Elastic's, the repository stays disabled, so a general dnf upgrade cannot move Grafana to
+# another version.
+- name: Add Grafana's package repository
+  ansible.builtin.yum_repository:
+    name: grafana
+    description: Grafana OSS packages
+    baseurl: https://rpm.grafana.com
+    gpgcheck: true
+    gpgkey: https://rpm.grafana.com/gpg.key
+    sslverify: true
+    enabled: false
+
+- name: Install Grafana
+  ansible.builtin.dnf:
+    name: grafana-{{ grafana_version }}
+    enablerepo: grafana
+    state: present
+  notify: Restart grafana
+
+- name: Create Grafana's provisioning directories
+  ansible.builtin.file:
+    path: /etc/grafana/provisioning/{{ item }}
+    state: directory
+    owner: root
+    group: grafana
+    mode: "0750"
+  loop: [datasources, dashboards, plugins]
+
+- name: Give Grafana its admin password and its encryption key
+  ansible.builtin.copy:
+    content: "{{ lookup('ansible.builtin.file', lab_secret_prefix ~ item.secret) }}"
+    dest: /etc/grafana/{{ item.file }}
+    owner: root
+    group: grafana
+    mode: "0640"
+  loop:
+    - {secret: grafana-admin, file: admin_password}
+    - {secret: grafana-secret-key, file: secret_key}
+  loop_control:
+    label: "{{ item.file }}"
+  no_log: true
+  diff: false
+  notify: Restart grafana
+
+- name: Write Grafana's settings
+  ansible.builtin.template:
+    src: grafana.ini.j2
+    dest: /etc/grafana/grafana.ini
+    owner: root
+    group: grafana
+    mode: "0640"
+  notify: Restart grafana
+
+- name: Read the installed Zabbix plugin
+  ansible.builtin.slurp:
+    src: "{{ grafana_plugins_dir }}/alexanderzobnin-zabbix-app/plugin.json"
+  register: grafana_zabbix_plugin
+  failed_when: false
+
+- name: Install the Zabbix plugin at the lab's version
+  vars:
+    grafana_zabbix_plugin_installed: >-
+      {{ (grafana_zabbix_plugin.content | b64decode | from_json).info.version
+         if grafana_zabbix_plugin.content is defined else '' }}
+  when: grafana_zabbix_plugin_installed != grafana_zabbix_plugin_version
+  block:
+    - name: Remove another version of the Zabbix plugin
+      ansible.builtin.file:
+        path: "{{ grafana_plugins_dir }}/alexanderzobnin-zabbix-app"
+        state: absent
+
+    - name: Download the Zabbix plugin from grafana.com
+      ansible.builtin.command:
+        argv: [grafana, cli, --pluginsDir, "{{ grafana_plugins_dir }}", plugins, install,
+               alexanderzobnin-zabbix-app, "{{ grafana_zabbix_plugin_version }}"]
+      changed_when: true
+      notify: Restart grafana
+
+- name: Enable the Zabbix app
+  ansible.builtin.copy:
+    src: plugins.yaml
+    dest: /etc/grafana/provisioning/plugins/bankops.yaml
+    owner: root
+    group: grafana
+    mode: "0640"
+  notify: Restart grafana
+
+- name: Define the data sources
+  ansible.builtin.template:
+    src: datasources.yaml.j2
+    dest: /etc/grafana/provisioning/datasources/bankops.yaml
+    owner: root
+    group: grafana
+    mode: "0640"
+  no_log: true
+  diff: false
+  notify: Restart grafana
+
+- name: Tell Grafana where the lab's dashboards are
+  ansible.builtin.template:
+    src: dashboards.yaml.j2
+    dest: /etc/grafana/provisioning/dashboards/bankops.yaml
+    owner: root
+    group: grafana
+    mode: "0640"
+  notify: Restart grafana
+
+- name: Create the directory of the lab's dashboards
+  ansible.builtin.file:
+    path: "{{ grafana_dashboards_dir }}"
+    state: directory
+    owner: root
+    group: grafana
+    mode: "0750"
+
+# Grafana reads these again within its update interval, so a changed dashboard needs no restart.
+- name: Install the lab's dashboards
+  ansible.builtin.copy:
+    src: dashboards/
+    dest: "{{ grafana_dashboards_dir }}/"
+    owner: root
+    group: grafana
+    mode: "0640"
+
+- name: Start Grafana
+  ansible.builtin.systemd_service:
+    name: grafana-server
+    state: started
+    enabled: true
+
+- name: Restart Grafana now if its settings changed
+  ansible.builtin.meta: flush_handlers
+
+- name: Serve Grafana under its path on mon01's Nginx
+  ansible.builtin.template:
+    src: nginx-grafana.conf.j2
+    dest: /etc/nginx/bankops.d/grafana.conf
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Reload nginx for grafana
+
+- name: Check the Nginx configuration with Grafana's path
+  ansible.builtin.command: nginx -t
+  changed_when: false
+
+- name: Reload Nginx now if Grafana's path changed
+  ansible.builtin.meta: flush_handlers
+
+# The first start creates Grafana's database, which takes a while.
+- name: Wait until Grafana answers through Nginx
+  ansible.builtin.uri:
+    url: "{{ grafana_local_url }}/api/health"
+    return_content: true
+  register: grafana_health
+  until: grafana_health.status == 200 and grafana_health.json.database | default('') == 'ok'
+  retries: 30
+  delay: 5
+
+# Grafana sets the admin password only when it creates its database, so an older database keeps
+# whatever password it had; the lab's is set again then.
+- name: Check the admin password
+  ansible.builtin.uri:
+    url: "{{ grafana_local_url }}/api/user"
+    url_username: admin
+    url_password: "{{ grafana_admin_password }}"
+    force_basic_auth: true
+    status_code: [200, 401]
+  register: grafana_admin
+
+- name: Set the lab's admin password
+  ansible.builtin.command:
+    argv: [grafana, cli, --homepath, /usr/share/grafana, --config, /etc/grafana/grafana.ini,
+           admin, reset-admin-password, --password-from-stdin]
+    stdin: "{{ grafana_admin_password }}"
+  # The grafana user owns the database; it cannot read the SSH user's working directory.
+  vars:
+    ansible_remote_tmp: /tmp
+  become: true
+  become_user: grafana
+  changed_when: true
+  no_log: true
+  when: grafana_admin.status == 401
+
+- name: Ask each data source whether it reaches its service
+  ansible.builtin.uri:
+    url: "{{ grafana_local_url }}/api/datasources/uid/{{ item }}/health"
+    url_username: admin
+    url_password: "{{ grafana_admin_password }}"
+    force_basic_auth: true
+    status_code: [200, 400, 500, 502, 503]
+    return_content: true
+  loop: [bankops-zabbix, bankops-logs]
+  register: grafana_datasources
+  until: grafana_datasources.json.status | default('') == 'OK'
+  retries: 6
+  delay: 10
+  failed_when: false
+
+- name: Require every data source to reach its service
+  vars:
+    grafana_datasource_errors: >-
+      {{ grafana_datasources.results | rejectattr('json.status', 'defined') | map(attribute='item') | list
+         + grafana_datasources.results | selectattr('json.status', 'defined') | rejectattr('json.status', 'equalto', 'OK')
+           | map(attribute='item') | list }}
+  ansible.builtin.assert:
+    that: grafana_datasource_errors | length == 0
+    fail_msg: >-
+      {% for result in grafana_datasources.results if result.item in grafana_datasource_errors %}
+      {{ result.item }}: {{ result.json.message | default(result.msg | default('no answer')) }}.
+      {% endfor %}
+      bankops-zabbix logs in to Zabbix as grafana (make monitoring creates it); bankops-logs logs in
+      to Elasticsearch as grafana (make logging creates it) and checks log01's certificate.
+      Grafana's log: podman exec mon01 tail /var/log/grafana/grafana.log
+    quiet: true
+
+- name: Find the lab's dashboards
+  ansible.builtin.uri:
+    url: "{{ grafana_local_url }}/api/search?type=dash-db&folderUIDs=bankops"
+    url_username: admin
+    url_password: "{{ grafana_admin_password }}"
+    force_basic_auth: true
+    return_content: true
+  register: grafana_dashboards
+  until: >-
+    grafana_dashboards.json | default([]) | length
+    >= query('ansible.builtin.fileglob', role_path ~ '/files/dashboards/*.json') | length
+  retries: 12
+  delay: 5

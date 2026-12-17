@@ -24,6 +24,10 @@ zabbix_php_stream: "8.3"
 elastic_version: 9.6.0
 elastic_series: "{{ elastic_version.split('.')[0] }}.x"
 
+# Grafana OSS from its own repository, and the Zabbix plugin from grafana.com.
+grafana_version: 13.4.0
+grafana_zabbix_plugin_version: 6.13.0
+
 wildfly_version: 42.0.1.Final
 tomcat_version: 10.1.63
 ojdbc_version: 23.26.4.0.0

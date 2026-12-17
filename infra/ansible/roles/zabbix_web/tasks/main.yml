@@ -51,6 +51,14 @@
     mode: "0644"
   notify: Reload nginx
 
+- name: Create the directory of the lab's other Nginx locations
+  ansible.builtin.file:
+    path: /etc/nginx/bankops.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
 - name: Serve the frontend on port 80
   vars:
     zabbix_web_root: "{{ zabbix_web_files.stdout_lines | select('search', '/api_jsonrpc\\.php$') | first | dirname }}"

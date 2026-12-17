@@ -1,0 +1,39 @@
+# Managed by Ansible (bank-ops-lab). Grafana's data sources, read-only in its UI: Zabbix's API on
+# mon01, and the lab's logs on log01, verified against the lab CA. Both log in as grafana, a
+# user that may only read.
+apiVersion: 1
+datasources:
+  - name: Zabbix
+    type: alexanderzobnin-zabbix-datasource
+    uid: bankops-zabbix
+    access: proxy
+    url: {{ grafana_zabbix_url }}
+    isDefault: true
+    editable: false
+    jsonData:
+      authType: userLogin
+      username: grafana
+      trends: true
+      trendsFrom: 7d
+      trendsRange: 4d
+      cacheTTL: 1h
+      timeout: 30
+    secureJsonData:
+      password: {{ lookup('ansible.builtin.file', lab_secret_prefix ~ 'zabbix-grafana') | to_json }}
+  - name: Lab logs
+    type: elasticsearch
+    uid: bankops-logs
+    access: proxy
+    url: {{ grafana_elasticsearch_url }}
+    editable: false
+    basicAuth: true
+    basicAuthUser: grafana
+    jsonData:
+      index: "logs-bankops.*-*"
+      timeField: "@timestamp"
+      logMessageField: message
+      logLevelField: log.level
+      tlsAuthWithCACert: true
+    secureJsonData:
+      basicAuthPassword: {{ lookup('ansible.builtin.file', lab_secret_prefix ~ 'elasticsearch-grafana') | to_json }}
+      tlsCACert: {{ lookup('ansible.builtin.file', lab_state_dir ~ '/pki/ca.crt') | to_json }}

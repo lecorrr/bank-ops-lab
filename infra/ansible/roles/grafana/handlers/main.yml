@@ -1,0 +1,9 @@
+- name: Restart grafana
+  ansible.builtin.systemd_service:
+    name: grafana-server
+    state: restarted
+
+- name: Reload nginx for grafana
+  ansible.builtin.systemd_service:
+    name: nginx
+    state: reloaded

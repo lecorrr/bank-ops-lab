@@ -1,0 +1,46 @@
+# Managed by Ansible (bank-ops-lab). Grafana's settings where they differ from its defaults
+# (/usr/share/grafana/conf/defaults.ini). The secrets come from the files next to this one.
+[paths]
+data = /var/lib/grafana
+logs = /var/log/grafana
+plugins = {{ grafana_plugins_dir }}
+provisioning = /etc/grafana/provisioning
+
+[server]
+http_addr = 127.0.0.1
+http_port = {{ grafana_http_port }}
+root_url = {{ grafana_root_url }}
+serve_from_sub_path = true
+
+[security]
+admin_user = admin
+admin_password = $__file{/etc/grafana/admin_password}
+secret_key = $__file{/etc/grafana/secret_key}
+disable_gravatar = true
+cookie_samesite = strict
+
+[users]
+allow_sign_up = false
+allow_org_create = false
+
+[auth.anonymous]
+enabled = false
+
+# Nothing on mon01 calls the internet on its own.
+[analytics]
+reporting_enabled = false
+check_for_updates = false
+check_for_plugin_updates = false
+feedback_links_enabled = false
+
+[news]
+news_feed_enabled = false
+
+# Plugins come from this role: none from the UI, none installed or updated at startup.
+[plugins]
+plugin_admin_enabled = false
+preinstall_disabled = true
+
+# The lab's dashboards do not stream, so Grafana Live and its websocket stay off.
+[live]
+max_connections = 0

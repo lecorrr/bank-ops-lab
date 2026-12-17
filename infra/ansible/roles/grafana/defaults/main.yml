@@ -1,0 +1,14 @@
+# Grafana listens on mon01's loopback only; mon01's Nginx serves it under /grafana/, so the
+# desktop reaches it on the Zabbix frontend's loopback port.
+grafana_http_port: 3000
+grafana_url_path: /grafana/
+grafana_root_url: http://127.0.0.1:{{ zabbix_frontend_port }}{{ grafana_url_path }}
+# Grafana as mon01 itself reaches it through Nginx, where the play checks it.
+grafana_local_url: http://127.0.0.1{{ grafana_url_path | regex_replace('/$', '') }}
+grafana_admin_password: "{{ lookup('ansible.builtin.file', lab_secret_prefix ~ 'grafana-admin') }}"
+grafana_plugins_dir: /var/lib/grafana/plugins
+grafana_dashboards_dir: /var/lib/grafana/dashboards/bankops
+# The data sources: Zabbix's API on mon01 itself, and the lab's logs on log01, each read as a
+# user named grafana that may only read (roles/zabbix_config, roles/elasticsearch).
+grafana_zabbix_url: http://127.0.0.1/api_jsonrpc.php
+grafana_elasticsearch_url: https://{{ groups['logging'][0] }}:9200

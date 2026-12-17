@@ -4,7 +4,8 @@
 #   token     40 letters and digits (the cbs-sim admin token)
 #   uuid      a UUID (Consul ACL token SecretID and AccessorID)
 #   gossip    32 random bytes, base64 (Consul gossip encryption key)
-#   psk       64 hex digits, a 256-bit key (Zabbix agents' pre-shared key, Kibana's encryption keys)
+#   psk       64 hex digits, a 256-bit key (Zabbix agents' pre-shared key, Kibana's and Grafana's
+#             encryption keys)
 lab_secrets_global:
   - {name: oracle-sys, kind: password}
   - {name: zabbix-db, kind: password}
@@ -20,6 +21,10 @@ lab_secrets_global:
   - {name: kibana-key-security, kind: psk}
   - {name: kibana-key-saved-objects, kind: psk}
   - {name: kibana-key-reporting, kind: psk}
+  - {name: grafana-admin, kind: password}
+  - {name: grafana-secret-key, kind: psk}
+  - {name: zabbix-grafana, kind: password}
+  - {name: elasticsearch-grafana, kind: password}
 
 lab_secrets_per_env:
   - {name: db-owner, kind: password}

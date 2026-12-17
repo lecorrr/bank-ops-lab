@@ -19,9 +19,18 @@ elasticsearch_roles:
         - {names: ["logs-bankops.*-*"], privileges: [create_doc, auto_configure], allow_restricted_indices: false}
       applications: []
       run_as: []
+  # Grafana searches the lab's logs for its dashboards and reads their field mappings.
+  - name: bankops_grafana_reader
+    body:
+      cluster: [monitor]
+      indices:
+        - {names: ["logs-bankops.*-*"], privileges: [read, view_index_metadata], allow_restricted_indices: false}
+      applications: []
+      run_as: []
 elasticsearch_users:
   - {name: zabbix, roles: [bankops_monitor], secret: elasticsearch-zabbix}
   - {name: logstash_writer, roles: [bankops_logstash_writer], secret: elasticsearch-logstash}
+  - {name: grafana, roles: [bankops_grafana_reader], secret: elasticsearch-grafana}
 # Built-in users whose password the lab sets.
 elasticsearch_builtin_users:
   - {name: kibana_system, secret: elasticsearch-kibana}

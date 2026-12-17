@@ -42,7 +42,7 @@ apps: build ## Stage 4: rules, B2 services, bo-web (rolling) and the back office
 logging: ## Stage 5: Elasticsearch, Kibana and Logstash on log01, Filebeat on the hosts and the desktop
 	$(PLAYBOOK) playbooks/logging.yml
 
-monitoring: ## Stage 6: Zabbix on mon01, Mailpit, agents on every host
+monitoring: ## Stage 6: Zabbix and Grafana on mon01, Mailpit, agents on every host
 	$(PLAYBOOK) playbooks/monitoring.yml
 
 telegram: ## Connect Zabbix alerts to a Telegram bot (asks for its token), then run make monitoring

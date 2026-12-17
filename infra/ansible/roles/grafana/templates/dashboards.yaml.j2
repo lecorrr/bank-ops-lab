@@ -1,0 +1,13 @@
+# Managed by Ansible (bank-ops-lab). The lab's dashboards, from the repository: Grafana reads them
+# from disk and keeps them read-only, so a change goes through roles/grafana/files/dashboards.
+apiVersion: 1
+providers:
+  - name: bank-ops-lab
+    folder: bank-ops-lab
+    folderUid: bankops
+    type: file
+    disableDeletion: true
+    allowUiUpdates: false
+    updateIntervalSeconds: 30
+    options:
+      path: {{ grafana_dashboards_dir }}

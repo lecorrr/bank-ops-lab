@@ -7,6 +7,10 @@ server {
     root {{ zabbix_web_root }};
     index index.php;
 
+    # Other tools on mon01 add their locations here: Grafana (roles/grafana). Not default.d,
+    # where the php-fpm package puts a PHP handler of its own.
+    include /etc/nginx/bankops.d/*.conf;
+
     location = /favicon.ico {
         log_not_found off;
     }

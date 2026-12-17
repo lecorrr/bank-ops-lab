@@ -1,0 +1,7 @@
+# Managed by Ansible (bank-ops-lab). The Zabbix app, whose data source and problems panel the
+# lab's dashboards use.
+apiVersion: 1
+apps:
+  - type: alexanderzobnin-zabbix-app
+    org_id: 1
+    disabled: false

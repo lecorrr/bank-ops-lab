@@ -60,6 +60,11 @@
   reads what B2, the simulator, RabbitMQ and the Consul servers write to your journal and ships
   it under the host name `desktop`, naming each service's environment, which Logstash checks.
   Zabbix reads its counters over the lab networks. `make lab` issues its client certificate.
+- Grafana 13.4 on mon01, served by the Zabbix frontend's Nginx at `/grafana/`, with the Zabbix
+  plugin and the lab's logs as data sources, each read as a user `grafana` that may only read.
+  An overview dashboard shows the open problems and, per environment, the payment flow, the
+  edge's requests and latency, errors by service and the log pipeline. Data sources, plugin and
+  dashboards are provisioned from the repository; Zabbix watches Grafana's health.
 - After a power cut: `make lab` writes new secrets, keys and certificates to disk at once, stops
   on an empty secret and names it, reissues a server certificate it cannot read, and never
   replaces the CA key. `make telegram` writes its two files to disk before it reports success.

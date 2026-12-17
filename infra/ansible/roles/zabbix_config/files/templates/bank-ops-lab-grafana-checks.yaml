@@ -1,0 +1,64 @@
+zabbix_export:
+  version: '7.0'
+  template_groups:
+    - uuid: 278558a655954118a1440be22169c91a
+      name: Templates/bank-ops-lab
+  templates:
+    - uuid: f0a04dd6995846979fae8e9f3904ac54
+      template: 'bank-ops-lab Grafana checks'
+      name: 'bank-ops-lab Grafana checks'
+      description: 'Whether Grafana answers and reaches its own database: its health endpoint, which mon01''s agent reads on loopback. See roles/grafana.'
+      groups:
+        - name: Templates/bank-ops-lab
+      items:
+        - uuid: 2366a4b8b95d4ee8afce43ec1636c97e
+          name: 'Grafana: database'
+          type: DEPENDENT
+          key: bankops.grafana.database
+          delay: '0'
+          history: 7d
+          value_type: CHAR
+          trends: '0'
+          description: 'ok while Grafana can use its database.'
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.database
+          master_item:
+            key: 'web.page.get[127.0.0.1,/grafana/api/health,3000]'
+          tags:
+            - tag: component
+              value: grafana
+          triggers:
+            - uuid: c36ece61e76f4e9ab717eb876cf8c7ad
+              expression: 'last(/bank-ops-lab Grafana checks/bankops.grafana.database)<>"ok"'
+              name: 'Grafana cannot use its database'
+              priority: WARNING
+              description: 'Grafana answers but reports its database as {ITEM.LASTVALUE}. podman exec mon01 tail /var/log/grafana/grafana.log'
+              tags:
+                - tag: scope
+                  value: availability
+            - uuid: f0be25ae4e404418b6ca5ab641397f28
+              expression: 'nodata(/bank-ops-lab Grafana checks/bankops.grafana.database,5m)=1'
+              name: 'Grafana does not answer'
+              priority: WARNING
+              description: 'Grafana''s health endpoint on mon01 has not answered for 5 minutes, so the dashboards are down; Zabbix itself is not affected. podman exec mon01 journalctl -u grafana-server -n 30'
+              tags:
+                - tag: scope
+                  value: availability
+        - uuid: bede48fa24fb4ff7b738759481638784
+          name: 'Grafana: health'
+          type: ZABBIX_ACTIVE
+          key: 'web.page.get[127.0.0.1,/grafana/api/health,3000]'
+          history: '0'
+          value_type: TEXT
+          trends: '0'
+          description: 'Grafana''s health endpoint, without the HTTP headers. The item below takes its value from it.'
+          preprocessing:
+            - type: REGEX
+              parameters:
+                - '(?s)\r?\n\r?\n(.*)'
+                - \1
+          tags:
+            - tag: component
+              value: grafana
