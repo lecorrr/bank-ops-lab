@@ -1,0 +1,47 @@
+# One user of the lab's: created with its roles and password, its roles kept as the lab sets them,
+# and its password set again only when the lab's no longer authenticates it.
+- name: Read the user {{ elasticsearch_user.name }}
+  ansible.builtin.uri:
+    url: "{{ elasticsearch_url }}/_security/user/{{ elasticsearch_user.name }}"
+    url_username: elastic
+    url_password: "{{ elasticsearch_elastic_password }}"
+    force_basic_auth: true
+    ca_path: "{{ elasticsearch_tls_dir }}/lab-ca.crt"
+    status_code: [200, 404]
+  register: elasticsearch_user_found
+
+- name: Create the user {{ elasticsearch_user.name }}
+  ansible.builtin.uri:
+    url: "{{ elasticsearch_url }}/_security/user/{{ elasticsearch_user.name }}"
+    method: PUT
+    body_format: json
+    body:
+      password: "{{ lookup('ansible.builtin.file', lab_secret_prefix ~ elasticsearch_user.secret) }}"
+      roles: "{{ elasticsearch_user.roles }}"
+    url_username: elastic
+    url_password: "{{ elasticsearch_elastic_password }}"
+    force_basic_auth: true
+    ca_path: "{{ elasticsearch_tls_dir }}/lab-ca.crt"
+  when: elasticsearch_user_found.status == 404
+  changed_when: true
+  no_log: true
+
+# Without a password in the body, Elasticsearch keeps the user's password.
+- name: Give its roles to the user {{ elasticsearch_user.name }}
+  ansible.builtin.uri:
+    url: "{{ elasticsearch_url }}/_security/user/{{ elasticsearch_user.name }}"
+    method: PUT
+    body_format: json
+    body:
+      roles: "{{ elasticsearch_user.roles }}"
+    url_username: elastic
+    url_password: "{{ elasticsearch_elastic_password }}"
+    force_basic_auth: true
+    ca_path: "{{ elasticsearch_tls_dir }}/lab-ca.crt"
+  when:
+    - elasticsearch_user_found.status == 200
+    - elasticsearch_user_found.json[elasticsearch_user.name].roles | sort != elasticsearch_user.roles | sort
+  changed_when: true
+
+- name: Set the password of the user {{ elasticsearch_user.name }}
+  ansible.builtin.include_tasks: password.yml

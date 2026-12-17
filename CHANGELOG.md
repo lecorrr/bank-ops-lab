@@ -35,6 +35,13 @@
   for B2's rules, for review and for core banking, and of outbox events waiting for the relay.
   Five minutes stuck in B2 or in the outbox raises High, an hour in review a Warning; the
   monitoring user reads that view and no payment.
+- log01, a sixth lab host, with Elasticsearch 9.6 (one node, HTTPS with a certificate from the lab
+  CA, every caller logged in) and Kibana 9.6, from Elastic's packages; `make logging` installs
+  them. The lab, not the package's automatic setup, provides the certificates and the elastic
+  password, and Kibana keeps its password and encryption keys in its keystore. Zabbix watches
+  the cluster as a user that may only monitor it, and Kibana's status page.
+- `make lab` checks vm.max_map_count, which Elasticsearch needs at 262144 or more, and the lab CA
+  issues log01's certificate with the edges'.
 - Fixed: the DBA scripts exited with Oracle's error number, which the shell cuts to 0 to 255, so
   an error numbered a multiple of 256 (ORA-01536, for one) exited 0. They exit 1 on any error.
 - Fixed: `make apps` deployed only when the release file on a node changed, so a server that had

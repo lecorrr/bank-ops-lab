@@ -25,6 +25,24 @@
       "Memory limits", for the one-line drop-in that enables it.
     quiet: true
 
+# Elasticsearch on log01 maps its index files into memory; the limit is the kernel's, as a
+# container cannot set it. Ubuntu has shipped 1048576 since 23.10.
+- name: Read the kernel's limit on memory-mapped areas
+  ansible.builtin.slurp:
+    src: /proc/sys/vm/max_map_count
+  register: lab_prereqs_max_map_count
+
+- name: Require enough memory-mapped areas for Elasticsearch
+  vars:
+    lab_prereqs_maps: "{{ lab_prereqs_max_map_count.content | b64decode | trim | int }}"
+  ansible.builtin.assert:
+    that: lab_prereqs_maps | int >= 262144
+    fail_msg: >-
+      vm.max_map_count is {{ lab_prereqs_maps }}; Elasticsearch needs at least 262144. Set it for
+      good with: echo 'vm.max_map_count = 1048576' | sudo tee /etc/sysctl.d/90-elasticsearch.conf
+      and then: sudo sysctl --system
+    quiet: true
+
 - name: Check whether user services survive logout
   ansible.builtin.command: loginctl show-user {{ ansible_facts['user_id'] }} --property=Linger --value
   register: lab_prereqs_linger

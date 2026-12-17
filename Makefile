@@ -6,7 +6,7 @@ SHELL := /bin/bash
 ENV ?= prod
 PLAYBOOK := cd infra/ansible && uv run --locked ansible-playbook
 
-.PHONY: help check lint-ansible build site lab middleware hosts apps monitoring telegram smoke
+.PHONY: help check lint-ansible build site lab middleware hosts apps logging monitoring telegram smoke
 
 help: ## List the targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-13s %s\n", $$1, $$2}'
@@ -39,7 +39,10 @@ hosts: ## Stage 3: WildFly, Tomcat, Apache, Nginx, Traefik and Consul agents on 
 apps: build ## Stage 4: rules, B2 services, bo-web (rolling) and the back office
 	$(PLAYBOOK) playbooks/apps.yml
 
-monitoring: ## Stage 5: Zabbix on mon01, Mailpit, agents on every host
+logging: ## Stage 5: Elasticsearch and Kibana on log01
+	$(PLAYBOOK) playbooks/logging.yml
+
+monitoring: ## Stage 6: Zabbix on mon01, Mailpit, agents on every host
 	$(PLAYBOOK) playbooks/monitoring.yml
 
 telegram: ## Connect Zabbix alerts to a Telegram bot (asks for its token), then run make monitoring

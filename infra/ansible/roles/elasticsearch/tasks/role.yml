@@ -1,0 +1,31 @@
+# One role of the lab's, written only when it is missing or differs in a field the lab sets.
+- name: Read the role {{ elasticsearch_role.name }}
+  ansible.builtin.uri:
+    url: "{{ elasticsearch_url }}/_security/role/{{ elasticsearch_role.name }}"
+    url_username: elastic
+    url_password: "{{ elasticsearch_elastic_password }}"
+    force_basic_auth: true
+    ca_path: "{{ elasticsearch_tls_dir }}/lab-ca.crt"
+    status_code: [200, 404]
+  register: elasticsearch_role_found
+
+- name: Write the role {{ elasticsearch_role.name }}
+  vars:
+    elasticsearch_role_current: >-
+      {%- set current = (elasticsearch_role_found.json | default({}))[elasticsearch_role.name] | default({}) -%}
+      {%- set kept = {} -%}
+      {%- for key in elasticsearch_role.body if key in current -%}
+      {%-   set _ = kept.update({key: current[key]}) -%}
+      {%- endfor -%}
+      {{ kept }}
+  ansible.builtin.uri:
+    url: "{{ elasticsearch_url }}/_security/role/{{ elasticsearch_role.name }}"
+    method: PUT
+    body_format: json
+    body: "{{ elasticsearch_role.body }}"
+    url_username: elastic
+    url_password: "{{ elasticsearch_elastic_password }}"
+    force_basic_auth: true
+    ca_path: "{{ elasticsearch_tls_dir }}/lab-ca.crt"
+  when: elasticsearch_role_current != elasticsearch_role.body
+  changed_when: true

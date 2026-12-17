@@ -1,5 +1,6 @@
-# A lab certificate authority and one edge certificate per environment. Import ca.crt into the
-# browser, or pass it to curl with --cacert, to trust https://bo.localhost:8443.
+# A lab certificate authority and the server certificates it issues (lab_pki_certificates).
+# Import ca.crt into the browser, or pass it to curl with --cacert, to trust
+# https://bo.localhost:8443.
 - name: Create the PKI directory
   ansible.builtin.file:
     path: "{{ lab_state_dir }}/pki"
@@ -34,50 +35,57 @@
     selfsigned_not_after: "+1825d"
     mode: "0644"
 
-- name: Create the edge keys
+- name: Create the server keys
   community.crypto.openssl_privatekey:
-    path: "{{ lab_state_dir }}/pki/edge-{{ item }}.key"
+    path: "{{ lab_state_dir }}/pki/{{ item.name }}.key"
     type: ECC
     curve: secp256r1
+    format: "{{ item.key_format }}"
     mode: "0600"
-  loop: "{{ bo_env_names }}"
+  loop: "{{ lab_pki_certificates }}"
+  loop_control:
+    label: "{{ item.name }}"
 
-- name: Create the edge certificate requests
+- name: Create the server certificate requests
   community.crypto.openssl_csr_pipe:
-    privatekey_path: "{{ lab_state_dir }}/pki/edge-{{ item }}.key"
-    common_name: "{{ bo_environments[item].web_host }}"
-    subject_alt_name:
-      - "DNS:{{ bo_environments[item].web_host }}"
-      - "DNS:{{ bo_environments[item].backoffice_host }}"
+    privatekey_path: "{{ lab_state_dir }}/pki/{{ item.name }}.key"
+    common_name: "{{ item.common_name }}"
+    subject_alt_name: "{{ item.sans }}"
     key_usage: [digitalSignature]
     extended_key_usage: [serverAuth]
-  loop: "{{ bo_env_names }}"
-  register: lab_pki_edge_csr
+  loop: "{{ lab_pki_certificates }}"
+  loop_control:
+    label: "{{ item.name }}"
+  register: lab_pki_csr
   changed_when: false
 
 # The certificate module ignores the dates of an existing certificate, so it would keep one until
 # it expires. Those in their last days are reissued.
-- name: Find edge certificates near their end
+- name: Find server certificates near their end
   community.crypto.x509_certificate_info:
-    path: "{{ lab_state_dir }}/pki/edge-{{ item }}.crt"
+    path: "{{ lab_state_dir }}/pki/{{ item.name }}.crt"
     valid_at:
       renewal: "+{{ lab_pki_renew_before_days }}d"
-  loop: "{{ bo_env_names }}"
-  register: lab_pki_edge_validity
-  when: (lab_state_dir ~ '/pki/edge-' ~ item ~ '.crt') is file
+  loop: "{{ lab_pki_certificates }}"
+  loop_control:
+    label: "{{ item.name }}"
+  register: lab_pki_validity
+  when: (lab_state_dir ~ '/pki/' ~ item.name ~ '.crt') is file
 
-- name: Issue the edge certificates
+- name: Issue the server certificates
+  vars:
+    lab_pki_expiring: >-
+      {{ lab_pki_validity.results | selectattr('valid_at', 'defined') | rejectattr('valid_at.renewal')
+         | map(attribute='item.name') | list }}
   community.crypto.x509_certificate:
-    path: "{{ lab_state_dir }}/pki/edge-{{ item.item }}.crt"
+    path: "{{ lab_state_dir }}/pki/{{ item.item.name }}.crt"
     csr_content: "{{ item.csr }}"
     provider: ownca
     ownca_path: "{{ lab_state_dir }}/pki/ca.crt"
     ownca_privatekey_path: "{{ lab_state_dir }}/pki/ca.key"
     ownca_not_after: "+397d"
-    force: >-
-      {{ lab_pki_edge_validity.results | selectattr('item', 'equalto', item.item)
-         | selectattr('valid_at', 'defined') | rejectattr('valid_at.renewal') | list | length > 0 }}
+    force: "{{ lab_pki_expiring | select('equalto', item.item.name) | list | length > 0 }}"
     mode: "0644"
-  loop: "{{ lab_pki_edge_csr.results }}"
+  loop: "{{ lab_pki_csr.results }}"
   loop_control:
-    label: "edge-{{ item.item }}"
+    label: "{{ item.item.name }}"

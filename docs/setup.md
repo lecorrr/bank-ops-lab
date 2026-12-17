@@ -32,10 +32,20 @@ sudo systemctl daemon-reload
 
 ### Ports
 
-The lab publishes loopback ports 1521, 2201 to 2206, 5672, 5673, 8088, 8089, 8090, 8443, 8500,
-8501, 9443, 9990 to 9992, 15672, 15673, 18025, 18080 and 18081. Docker can keep running; the
-first playbook stops with the port and the command to find its owner if something already
-listens there.
+The lab publishes loopback ports 1521, 2201 to 2207, 5672, 5673, 8088, 8089, 8090, 8443, 8500,
+8501, 9443, 9990 to 9992, 15601, 15672, 15673, 18025, 18080, 18081 and 19200. Docker can keep
+running; the first playbook stops with the port and the command to find its owner if something
+already listens there.
+
+### Memory maps
+
+Elasticsearch on log01 needs the kernel to allow at least 262144 memory maps per process, a
+limit a container cannot change. Ubuntu has set 1048576 since 23.10; `make lab` checks it and
+prints the fix if it is lower:
+
+```bash
+sysctl vm.max_map_count
+```
 
 ## 2. Build and run
 
@@ -44,10 +54,10 @@ cd ~/projects/bank-ops-lab
 make site
 ```
 
-`make site` builds the WARs and runs the five playbooks in order (`make lab`, `make middleware`,
-`make hosts`, `make apps`, `make monitoring` run one stage each). The first run downloads about
-4 GB and takes 20 to 40 minutes, most of it Oracle creating its two pluggable databases and dnf
-on the hosts. Later runs change only what changed.
+`make site` builds the WARs and runs the six playbooks in order (`make lab`, `make middleware`,
+`make hosts`, `make apps`, `make logging`, `make monitoring` run one stage each). The first run
+downloads about 6 GB and takes 25 to 45 minutes, most of it Oracle creating its two pluggable
+databases and dnf on the hosts. Later runs change only what changed.
 
 Then check both environments end to end:
 
@@ -95,7 +105,19 @@ server, http://127.0.0.1:18025) and to Telegram once a bot is connected:
 To try delivery without waiting for a real problem, open Alerts > Media types in the frontend
 and use Test next to Email or Telegram.
 
-## 4. Where things are
+## 4. Logs
+
+log01 runs Elasticsearch and Kibana; Kibana is at http://127.0.0.1:15601, as `elastic` with the
+password in `secrets/elasticsearch-elastic`. The node's API is published too, over HTTPS with the
+lab CA's certificate:
+
+```bash
+S=~/.local/share/bank-ops-lab
+curl --cacert $S/pki/ca.crt -u "elastic:$(cat $S/secrets/elasticsearch-elastic)" \
+     'https://127.0.0.1:19200/_cluster/health?pretty'
+```
+
+## 5. Where things are
 
 Generated once per machine, never in the repository:
 
@@ -103,7 +125,7 @@ Generated once per machine, never in the repository:
 |---|---|
 | `secrets/` | every password and token, one file each, mode 0600 |
 | `pki/ca.crt` | the lab CA; trust it in the browser to open the edge without warnings |
-| `pki/edge-<env>.crt` | the edge certificates, valid for 397 days; `make lab` issues a new one in the last 30 days and `make hosts` installs it |
+| `pki/edge-<env>.crt`, `pki/log01.crt` | the edges' and log01's certificates, valid for 397 days; `make lab` issues a new one in the last 30 days, and `make hosts` and `make logging` install them |
 | `ssh/id_ed25519`, `known_hosts` | Ansible's key for the hosts and their pinned host keys |
 | `downloads/` | WildFly, Tomcat, the Oracle driver and Traefik, checked against their checksums |
 
@@ -115,6 +137,7 @@ Generated once per machine, never in the repository:
 | http://127.0.0.1:8088/dashboard/ (Traefik) | no login, loopback only |
 | http://127.0.0.1:9990 (WildFly on app01) | `admin`, `secrets/prod-wildfly-admin` |
 | http://127.0.0.1:8090 (Zabbix) | `Admin`, `secrets/zabbix-admin` |
+| http://127.0.0.1:15601 (Kibana) | `elastic`, `secrets/elasticsearch-elastic` |
 | http://127.0.0.1:18025 (Mailpit, where alert mail arrives) | no login, loopback only |
 
 The test environment uses the `test-` files and the ports in [ARCHITECTURE.md](../ARCHITECTURE.md).
@@ -133,7 +156,7 @@ curl --cacert $S/pki/ca.crt -H "Authorization: Bearer $(cat $S/secrets/prod-clie
      https://bo.localhost:8443/bo-web/api/v1/documents
 ```
 
-## 5. Day to day
+## 6. Day to day
 
 ```bash
 systemctl --user list-units 'oracle*' 'rabbit*' 'consul*' 'cbs-sim-*' 'b2-*' mailpit
@@ -142,6 +165,7 @@ podman ps --format '{{.Names}}\t{{.Status}}'
 podman exec -it app01 journalctl -u wildfly -f   # a service on a host
 podman exec -it edge01 tail -f /var/log/nginx/bankops_access.json
 podman exec -it mon01 tail -f /var/log/zabbix/zabbix_server.log
+podman exec -it log01 tail -f /var/log/elasticsearch/bankops-logs.log
 ```
 
 After a reboot or a power cut everything comes back by itself: lingering keeps your user
@@ -157,11 +181,11 @@ clean configuration without bo-web, so run `make hosts apps` together.
 The hosts are created once and only started afterwards, so a new port or memory limit in the
 inventory needs the host recreated: `podman rm -f app01`, then `make lab hosts apps`.
 
-## 6. Starting over
+## 7. Starting over
 
 ```bash
 systemctl --user stop 'b2-*' 'cbs-sim-*' 'rabbit*' 'consul*' oracle mailpit
-podman rm -f edge01 app01 app02 bo01 test01 mon01
+podman rm -f edge01 app01 app02 bo01 test01 mon01 log01
 rm ~/.config/containers/systemd/{oracle,mailpit,rabbit*,consul*,cbs-sim-*,b2-*}.container
 systemctl --user daemon-reload
 podman volume ls -q | grep '^bankops-' | xargs -r podman volume rm
@@ -201,6 +225,13 @@ rm -rf ~/.local/share/bank-ops-lab
   view, which `make middleware` also applies. A connection error means Oracle is down:
   `systemctl --user status oracle`. If an Oracle or workflow host shows no value, its ZBX icon in
   the frontend has the error of the agent connection.
+- **`make logging` fails at "Require the node to answer the elastic user".** 401 means the
+  elastic user has another password than `secrets/elasticsearch-elastic`: the node takes the
+  bootstrap password only on its first start, so a regenerated file does not reach it. Otherwise
+  the message ends with the node's log; a node that does not start often says why in
+  `podman exec log01 journalctl -u elasticsearch -n 50`.
+- **`make logging` fails at "Require Kibana to report itself available".** The message ends with
+  Kibana's log. Kibana needs Elasticsearch first and takes a few minutes on its first start.
 - **A Java server has no values in Zabbix.** The Java gateway's log names the JMX error:
   `podman exec mon01 tail /var/log/zabbix/zabbix_java_gateway.log`.
 - **A host does not report to Zabbix.** The agent's log says why:

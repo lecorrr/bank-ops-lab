@@ -134,6 +134,16 @@ checks in a row raise a problem, High for bo-web and Average for the back office
 reports the days left on the edge certificate, with a warning in its last 30 days: the window in
 which `make lab` issues a new one.
 
+log01 holds the logs: one Elasticsearch node and Kibana, from Elastic's packages. The node's
+API is HTTPS with a certificate from the lab CA, and every caller logs in. The package would
+generate its own certificates and a random password for the superuser, elastic, unless security
+is configured already, so the lab marks it configured before installing and gives elastic its
+password through the keystore's bootstrap setting. Kibana logs in as kibana_system, with its
+password and encryption keys in Kibana's keystore. Neither calls the internet: no GeoIP
+downloads, telemetry or news feed. Zabbix reads the cluster's health and statistics as zabbix, a
+user that may only monitor the cluster, and Kibana's status page, which without credentials
+shows only whether Kibana's core works.
+
 The playbook starts the agents one host at a time, each once the host before it has
 registered. On a new database, six agents registering in the same second made two Zabbix
 trappers insert the same first row into its id table; PostgreSQL aborted the loser's
@@ -155,6 +165,7 @@ published on the desktop's loopback only.
 | Oracle listener | 1521 (both PDBs) | |
 | SSH to the hosts | 2201 to 2204 | 2205 |
 | Zabbix frontend on mon01, SSH to mon01 | 8090, 2206 (both environments) | |
+| Kibana, Elasticsearch API and SSH on log01 | 15601, 19200, 2207 (both environments) | |
 | Mailpit web inbox | 18025 (both environments) | |
 
 ## Who may call whom
@@ -168,8 +179,9 @@ published on the desktop's loopback only.
 | back office | Oracle as `bo_backoffice` |
 | b2-relay, b2-worker | Oracle as `bo_b2`, RabbitMQ as `b2`, Consul KV (one key), cbs-sim |
 | Zabbix agent 2 (every host) | the Zabbix server on mon01, TLS with the pre-shared key; the local Nginx and Apache status pages; on an edge host, its own Nginx on 127.0.0.1:443 under the public names; on mon01, Oracle as `C##ZABBIX_MON`: the container database, and `workflow_backlog` in each PDB |
-| Zabbix server | its PostgreSQL on mon01, Mailpit over SMTP, the Telegram Bot API, the RabbitMQ management API of every node as `zabbix` (monitoring tag, no rights in the vhost), the HTTP API of every Consul server with a read-only token, mon01's own agent on 127.0.0.1:10050 with the pre-shared key |
+| Zabbix server | its PostgreSQL on mon01, Mailpit over SMTP, the Telegram Bot API, the RabbitMQ management API of every node as `zabbix` (monitoring tag, no rights in the vhost), the HTTP API of every Consul server with a read-only token, mon01's own agent on 127.0.0.1:10050 with the pre-shared key, Elasticsearch's API on log01 as zabbix (cluster monitor only), Kibana's status page |
 | Zabbix frontend | its PostgreSQL on mon01 |
+| Kibana (log01) | Elasticsearch on the same host as kibana_system, verifying its certificate against the lab CA |
 | Zabbix Java gateway (mon01) | Tomcat's JMX port 9010 on bo01 and test01, as the read-only `zabbix` user; WildFly's management port 9990 on app01, app02 and test01, as `zabbix` in WildFly's Monitor role |
 | Ansible | everything, through SSH, the management APIs and `podman exec` |
 
@@ -242,6 +254,7 @@ payments, and the services between them.
 | A rogue agent registers a host or sends false data | Agents need the pre-shared key; autoregistration accepts PSK connections only |
 | Monitoring opens a way into the hosts | Agents listen on no port, mon01's only on its own loopback, and agent 2 refuses `system.run` by default; the JMX user is read-only in Tomcat and in WildFly's Monitor role; RabbitMQ's monitoring user cannot declare, publish or consume; Zabbix's Consul token only reads; Oracle's monitoring user reads the catalog, the performance views and the workflow's counts and ages, never a payment; the edge checks are fixed commands that take nothing from the server |
 | Monitoring credentials leak from Zabbix | Passwords are secret macros, which the API and the frontend never show; Oracle's monitoring password is only in mon01's agent configuration (mode 0640, group zabbix) |
+| Someone reads or changes the logs | Every Elasticsearch caller logs in over TLS; Kibana and the API are published on loopback only; Zabbix's user may only monitor the cluster; the superuser's password is only in the secrets directory and the node's keystore |
 
 **Known gaps, accepted for a lab:** hops inside the Podman networks are plain HTTP, AMQP and
 Oracle Net (Consul gossip is encrypted); the Traefik dashboard has no login, so it is published
@@ -250,7 +263,8 @@ against signatures; the Podman secret driver stores secrets unencrypted under th
 the lab CA key lives on the desktop; the Zabbix frontend is plain HTTP, published on loopback
 only, and all agents share one pre-shared key; JMX is authenticated but not encrypted; the Oracle
 monitoring user has SELECT_CATALOG_ROLE, which reads the whole data dictionary, as Zabbix's
-template needs.
+template needs; Kibana is plain HTTP, published on loopback only, and Zabbix does not verify
+Elasticsearch's certificate.
 
 **Did we do a good job?** The Oracle integration test checks the grants (`ORA-41900`, a missing
 privilege, for what a user must not do, and that the attempt changed nothing; the monitoring role
@@ -263,9 +277,8 @@ path. A review by someone else is still owed.
 Memory limits per container, in MB: Oracle 3072; RabbitMQ 4 x 512; Consul servers 4 x 256;
 edge01 768 (dnf needs it, the edge itself much less), app01 and app02 1024 each, bo01 1024,
 test01 3072 (both application servers); B2 relays and workers 4 x 256; cbs-sim 2 x 192; mon01
-2048 (PostgreSQL, the Zabbix server and its Java gateway, PHP-FPM and Nginx); Mailpit 128. About
-16.5 GB of limits.
-Before monitoring the lab used 8 to 9 GB; with Zabbix running, mon01 uses about 470 MB and Mailpit
-15 MB. That leaves
-room for the single-node OKD of 0.3 (about 14 GB) on a 32 GB desktop if the test environment is
-stopped.
+2048 (PostgreSQL, the Zabbix server and its Java gateway, PHP-FPM and Nginx); log01 5120
+(Elasticsearch with a 1 GB heap, Kibana with 1 GB, and room for Logstash); Mailpit 128. About
+21.5 GB of limits. Before monitoring the lab used 8 to 9 GB; with Zabbix running, mon01 uses
+about 470 MB and Mailpit 15 MB. That leaves room for the single-node OKD of 0.3 (about 14 GB) on
+a 32 GB desktop if the test environment is stopped.

@@ -17,6 +17,10 @@ zabbix_config_registrations:
     metadata: role:monitoring
     groups: [bankops/monitoring]
     templates: [Linux by Zabbix agent active, Zabbix server health]
+  - name: Register the logging host
+    metadata: role:logging
+    groups: [bankops/monitoring]
+    templates: [Linux by Zabbix agent active]
 
 # The lab's templates, one per inventory group. Each wraps Zabbix's own templates and holds the
 # lab's values for their macros; roles/zabbix_config/tasks/agents.yml links it to the group's
@@ -43,7 +47,8 @@ zabbix_config_role_templates:
       - {macro: "{$TOMCAT.PASSWORD}", secret: zabbix-jmx}
 
 # Zabbix hosts for what is not a lab machine, each linked to the lab template of its kind and in
-# the host group of every environment it serves. A Java server needs a JMX endpoint of its own: a
+# the host group of every environment it serves, or in bankops/monitoring for the lab's own
+# tooling on log01. A Java server needs a JMX endpoint of its own: a
 # Zabbix host has one, and test01 already uses its own for Tomcat. So each WildFly server is a
 # host named after its machine ("app01 WildFly"); WildFly answers JMX on its management port,
 # over its remoting protocol. The RabbitMQ nodes and Consul servers run on the desktop, and the
@@ -106,10 +111,22 @@ zabbix_config_service_templates:
     link: [bank-ops-lab payment workflow checks]
     macros: []
     probe: bankops.workflow.waiting[OUTBOX]
+  - name: bank-ops-lab Elasticsearch
+    link: [Elasticsearch Cluster by HTTP]
+    macros:
+      - {macro: "{$ELASTICSEARCH.HOST}", value: "{{ groups['logging'][0] }}"}
+      - {macro: "{$ELASTICSEARCH.SCHEME}", value: https}
+      - {macro: "{$ELASTICSEARCH.USERNAME}", value: zabbix}
+    probe: es.cluster.status
+  - name: bank-ops-lab Kibana
+    link: [bank-ops-lab Kibana checks]
+    macros:
+      - {macro: "{$BANKOPS.KIBANA.URL}", value: "http://{{ groups['logging'][0] }}:5601"}
+    probe: bankops.kibana.level
 zabbix_config_wildfly_hosts: >-
   {%- set hosts = [] -%}
   {%- for machine in groups['wildfly'] -%}
-  {%-   set _ = hosts.append({'host': machine ~ '-wildfly', 'name': machine ~ ' WildFly', 'envs': [hostvars[machine].bo_env],
+  {%-   set _ = hosts.append({'host': machine ~ '-wildfly', 'name': machine ~ ' WildFly', 'groups': ['bankops/' ~ hostvars[machine].bo_env],
                              'template': 'bank-ops-lab WildFly', 'jmx': {'dns': machine, 'port': '9990'}, 'macros': [],
                              'secret_macros': [{'macro': '{$WILDFLY.PASSWORD}', 'secret': 'zabbix-jmx'}]}) -%}
   {%- endfor -%}
@@ -120,12 +137,12 @@ zabbix_config_rabbitmq_hosts: >-
   {%- set hosts = [] -%}
   {%- for env_name, env in bo_environments.items() -%}
   {%-   set password = {'macro': '{$RABBITMQ.API.PASSWORD}', 'secret': env_name ~ '-rabbitmq-zabbix'} -%}
-  {%-   set _ = hosts.append({'host': 'rabbitmq-' ~ env_name, 'name': 'RabbitMQ ' ~ env_name, 'envs': [env_name],
+  {%-   set _ = hosts.append({'host': 'rabbitmq-' ~ env_name, 'name': 'RabbitMQ ' ~ env_name, 'groups': ['bankops/' ~ env_name],
                              'template': 'bank-ops-lab RabbitMQ cluster',
                              'macros': [{'macro': '{$RABBITMQ.API.CLUSTER_HOST}', 'value': env.rabbit_nodes[0]}],
                              'secret_macros': [password]}) -%}
   {%-   for node in env.rabbit_nodes -%}
-  {%-     set _ = hosts.append({'host': node, 'name': node, 'envs': [env_name], 'template': 'bank-ops-lab RabbitMQ node',
+  {%-     set _ = hosts.append({'host': node, 'name': node, 'groups': ['bankops/' ~ env_name], 'template': 'bank-ops-lab RabbitMQ node',
                                'macros': [{'macro': '{$RABBITMQ.API.HOST}', 'value': node},
                                           {'macro': '{$RABBITMQ.NODE.NAME}', 'value': node}],
                                'secret_macros': [password]}) -%}
@@ -138,12 +155,12 @@ zabbix_config_consul_hosts: >-
   {%- set hosts = [] -%}
   {%- for env_name, env in bo_environments.items() -%}
   {%-   set token = {'macro': '{$CONSUL.TOKEN}', 'secret': env_name ~ '-consul-zabbix-secret'} -%}
-  {%-   set _ = hosts.append({'host': 'consul-cluster-' ~ env_name, 'name': 'Consul ' ~ env_name, 'envs': [env_name],
+  {%-   set _ = hosts.append({'host': 'consul-cluster-' ~ env_name, 'name': 'Consul ' ~ env_name, 'groups': ['bankops/' ~ env_name],
                              'template': 'bank-ops-lab Consul cluster',
                              'macros': [{'macro': '{$CONSUL.CLUSTER.URL}', 'value': 'http://' ~ env.consul_servers[0] ~ ':8500'}],
                              'secret_macros': [token]}) -%}
   {%-   for node in env.consul_servers -%}
-  {%-     set _ = hosts.append({'host': node, 'name': node, 'envs': [env_name], 'template': 'bank-ops-lab Consul node',
+  {%-     set _ = hosts.append({'host': node, 'name': node, 'groups': ['bankops/' ~ env_name], 'template': 'bank-ops-lab Consul node',
                                'macros': [{'macro': '{$CONSUL.NODE.API.URL}', 'value': 'http://' ~ node ~ ':8500'}],
                                'secret_macros': [token]}) -%}
   {%-   endfor -%}
@@ -153,7 +170,7 @@ zabbix_config_consul_hosts: >-
 zabbix_config_oracle_hosts:
   - host: oracle
     name: Oracle Database
-    envs: "{{ bo_env_names }}"
+    groups: "{{ bo_env_names | map('regex_replace', '^', 'bankops/') | list }}"
     template: bank-ops-lab Oracle
     agent: {ip: 127.0.0.1, port: "10050"}
     macros: []
@@ -163,14 +180,30 @@ zabbix_config_workflow_hosts: >-
   {%- set hosts = [] -%}
   {%- for env_name in bo_env_names -%}
   {%-   set session = {'macro': '{$BANKOPS.ORACLE.SESSION}', 'value': zabbix_oracle_pdb_sessions[env_name]} -%}
-  {%-   set _ = hosts.append({'host': 'workflow-' ~ env_name, 'name': 'Payment workflow ' ~ env_name, 'envs': [env_name],
+  {%-   set _ = hosts.append({'host': 'workflow-' ~ env_name, 'name': 'Payment workflow ' ~ env_name, 'groups': ['bankops/' ~ env_name],
                              'template': 'bank-ops-lab payment workflow', 'agent': {'ip': '127.0.0.1', 'port': '10050'},
                              'macros': [session], 'secret_macros': []}) -%}
   {%- endfor -%}
   {{ hosts }}
+# The log store and its frontend on log01. The Zabbix server reads Elasticsearch's API as zabbix,
+# a user that may only monitor the cluster (roles/elasticsearch), and Kibana's status page.
+zabbix_config_logging_hosts:
+  - host: elasticsearch
+    name: Elasticsearch
+    groups: [bankops/monitoring]
+    template: bank-ops-lab Elasticsearch
+    macros: []
+    secret_macros:
+      - {macro: "{$ELASTICSEARCH.PASSWORD}", secret: elasticsearch-zabbix}
+  - host: kibana
+    name: Kibana
+    groups: [bankops/monitoring]
+    template: bank-ops-lab Kibana
+    macros: []
+    secret_macros: []
 zabbix_config_service_hosts: >-
   {{ zabbix_config_wildfly_hosts + zabbix_config_rabbitmq_hosts + zabbix_config_consul_hosts
-     + zabbix_config_oracle_hosts + zabbix_config_workflow_hosts }}
+     + zabbix_config_oracle_hosts + zabbix_config_workflow_hosts + zabbix_config_logging_hosts }}
 # The probe item of each host that has one: lab hosts by the lab template of their group, service
 # hosts by their own. One probe per host.
 zabbix_config_probes: >-

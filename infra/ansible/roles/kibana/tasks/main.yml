@@ -1,0 +1,122 @@
+# Kibana from Elastic's package, on the same host as Elasticsearch.
+- name: Install Kibana
+  ansible.builtin.dnf:
+    name: kibana-{{ elastic_version }}
+    enablerepo: elastic
+    state: present
+
+- name: Create the TLS directory
+  ansible.builtin.file:
+    path: "{{ kibana_tls_dir }}"
+    state: directory
+    owner: root
+    group: kibana
+    mode: "0750"
+
+- name: Install the lab CA, to verify Elasticsearch's certificate
+  ansible.builtin.copy:
+    src: "{{ lab_state_dir }}/pki/ca.crt"
+    dest: "{{ kibana_tls_dir }}/lab-ca.crt"
+    owner: root
+    group: kibana
+    mode: "0644"
+  notify: Restart kibana
+
+- name: Write Kibana's settings
+  ansible.builtin.template:
+    src: kibana.yml.j2
+    dest: /etc/kibana/kibana.yml
+    owner: root
+    group: kibana
+    mode: "0660"
+  notify: Restart kibana
+
+- name: Size Node's heap
+  ansible.builtin.lineinfile:
+    path: /etc/kibana/node.options
+    regexp: "^#? ?--max-old-space-size="
+    line: --max-old-space-size={{ kibana_heap_mb }}
+  notify: Restart kibana
+
+# The package creates the keystore when it installs. Its tool reads a value from stdin as JSON, so
+# each value goes in as a JSON string; show prints a stored value, to write only what differs.
+- name: Create the keystore if the package did not
+  ansible.builtin.command:
+    cmd: /usr/share/kibana/bin/kibana-keystore create
+    creates: /etc/kibana/kibana.keystore
+  environment:
+    KBN_PATH_CONF: /etc/kibana
+
+- name: Read the secure settings in the keystore
+  ansible.builtin.command:
+    argv: [/usr/share/kibana/bin/kibana-keystore, show, "{{ item.key }}"]
+  environment:
+    KBN_PATH_CONF: /etc/kibana
+  register: kibana_keystore_values
+  changed_when: false
+  failed_when: false
+  loop: "{{ kibana_secure_settings }}"
+  loop_control:
+    label: "{{ item.key }}"
+  no_log: true
+
+- name: Store the secure settings that differ
+  ansible.builtin.command:
+    argv: [/usr/share/kibana/bin/kibana-keystore, add, --force, --stdin, "{{ item.item.key }}"]
+    stdin: "{{ lookup('ansible.builtin.file', lab_secret_prefix ~ item.item.secret) | to_json }}"
+  environment:
+    KBN_PATH_CONF: /etc/kibana
+  when: item.rc != 0 or item.stdout | trim != lookup('ansible.builtin.file', lab_secret_prefix ~ item.item.secret)
+  changed_when: true
+  loop: "{{ kibana_keystore_values.results }}"
+  loop_control:
+    label: "{{ item.item.key }}"
+  no_log: true
+  notify: Restart kibana
+
+- name: Keep the keystore readable by Kibana only
+  ansible.builtin.file:
+    path: /etc/kibana/kibana.keystore
+    owner: root
+    group: kibana
+    mode: "0660"
+
+- name: Start Kibana
+  ansible.builtin.systemd_service:
+    name: kibana
+    enabled: true
+    state: started
+
+- name: Restart Kibana now if its settings changed
+  ansible.builtin.meta: flush_handlers
+
+# Kibana takes a minute or two to start, longer on its first start, when it creates its indices.
+# Without credentials the status page shows only the level of Kibana's core: its link to
+# Elasticsearch and its saved objects, which is what the lab needs before anything else.
+- name: Wait until Kibana reports itself available
+  ansible.builtin.uri:
+    url: "{{ kibana_url }}/api/status"
+    status_code: [-1, 200, 503]
+  register: kibana_status
+  until: kibana_status.status == 200 and kibana_status.json.status.overall.level == 'available'
+  retries: 60
+  delay: 5
+  failed_when: false
+
+- name: Read Kibana's log when it is not available
+  ansible.builtin.command: tail -n 15 /var/log/kibana/kibana.log
+  register: kibana_log
+  changed_when: false
+  failed_when: false
+  when: kibana_status.status != 200 or kibana_status.json.status.overall.level != 'available'
+
+- name: Require Kibana to report itself available
+  ansible.builtin.assert:
+    that:
+      - kibana_status.status == 200
+      - kibana_status.json.status.overall.level == 'available'
+    fail_msg: >-
+      Kibana answered {{ kibana_status.status }} (level {{ kibana_status.json.status.overall.level
+      | default(kibana_status.msg | default('unknown')) }}) after 5 minutes. Its log ends with:
+      {{ kibana_log.stdout_lines | default([]) | map('truncate', 300) | join(' | ') }}
+    quiet: true

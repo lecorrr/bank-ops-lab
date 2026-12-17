@@ -217,8 +217,8 @@
     zabbix_config_existing: "{{ zabbix_config_service_lookup.results[1].json.result | map(attribute='host') | list }}"
     zabbix_config_groups: >-
       {%- set groups = [] -%}
-      {%- for env_name in item.envs -%}
-      {%-   set group = zabbix_config_service_lookup.results[0].json.result | selectattr('name', 'equalto', 'bankops/' ~ env_name) | first -%}
+      {%- for name in item.groups -%}
+      {%-   set group = zabbix_config_service_lookup.results[0].json.result | selectattr('name', 'equalto', name) | first -%}
       {%-   set _ = groups.append({'groupid': group.groupid}) -%}
       {%- endfor -%}
       {{ groups }}

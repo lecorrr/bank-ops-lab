@@ -1,0 +1,9 @@
+# Logs: Elasticsearch and Kibana on log01, which collects both environments' logs.
+- name: Run Elasticsearch and Kibana on log01
+  hosts: logging
+  become: true
+  roles:
+    - common
+    - elastic_repo
+    - elasticsearch
+    - kibana

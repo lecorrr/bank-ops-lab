@@ -1,0 +1,17 @@
+elasticsearch_cluster_name: bankops-logs
+# The node's JVM heap. log01's other two processes, Kibana and Logstash, need about as much again.
+elasticsearch_heap: 1g
+elasticsearch_url: https://localhost:9200
+elasticsearch_tls_dir: /etc/elasticsearch/tls
+elasticsearch_elastic_password: "{{ lookup('ansible.builtin.file', lab_secret_prefix ~ 'elasticsearch-elastic') }}"
+# Roles and users of the lab's own clients. A user's password comes from the secret of the same
+# entry; elastic, the superuser, keeps the password it was bootstrapped with.
+elasticsearch_roles:
+  # The Zabbix server reads cluster health and node statistics, and Kibana's status page.
+  - name: bankops_monitor
+    body: {cluster: [monitor], indices: [], applications: [], run_as: []}
+elasticsearch_users:
+  - {name: zabbix, roles: [bankops_monitor], secret: elasticsearch-zabbix}
+# Built-in users whose password the lab sets.
+elasticsearch_builtin_users:
+  - {name: kibana_system, secret: elasticsearch-kibana}

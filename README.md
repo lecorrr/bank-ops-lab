@@ -8,8 +8,8 @@ rest in a back office, and accepted payments are posted to a core banking simula
 The point is the operations side: two environments installed by Ansible on Oracle Linux hosts,
 a WildFly pair behind Traefik and Nginx, Tomcat behind Apache, an Oracle schema with least
 privilege per application, a RabbitMQ cluster with quorum queues, Consul for discovery and
-configuration with ACLs on, the Python services as Podman Quadlet units, and Zabbix watching
-every host.
+configuration with ACLs on, the Python services as Podman Quadlet units, Zabbix watching
+every host, and Elasticsearch with Kibana for the logs.
 
 ## What runs
 
@@ -24,6 +24,7 @@ every host.
 | RabbitMQ 4.4, quorum queues and a dead-letter queue | 3 nodes | 1 node |
 | Consul 2.1, ACLs deny by default; rules in the KV store | 3 servers | 1 server |
 | Zabbix 7.0 LTS on PostgreSQL 16, agent 2 on every host; alerts by mail and Telegram | mon01 | mon01 |
+| Elasticsearch 9.6 (one node, TLS from the lab CA) and Kibana 9.6 | log01 | log01 |
 
 The hosts are Oracle Linux 9 containers with systemd and SSH, so Ansible treats them as
 servers. [ARCHITECTURE.md](ARCHITECTURE.md) has the data flow, ports, decisions and the threat
@@ -63,8 +64,8 @@ the production profile. In CI the Python suites also run against real RabbitMQ a
 
 - 0.2: monitoring. Done: Zabbix 7.0 LTS with agents on every host, alerting, Nginx, Apache, Tomcat,
   WildFly, RabbitMQ, Consul, Oracle, checks of the API through the edge, and the payment flow
-  (payments stuck in B2 or waiting for review, the outbox). Next: ELK fed by the JSON logs every
-  part already writes, and Grafana
+  (payments stuck in B2 or waiting for review, the outbox), and Elasticsearch with Kibana on log01.
+  Next: Logstash and Filebeat to feed them the JSON logs every part already writes, then Grafana
 - 0.3: OKD 4 on a single node, with bo-web deployed there as well
 - 0.4: vendor-style releases rolled from test to prod with a database migration, a smoke test and rollback
 - 0.5: incident drills with runbooks and postmortems

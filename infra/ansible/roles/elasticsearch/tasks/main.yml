@@ -1,0 +1,187 @@
+# Elasticsearch from Elastic's package. On a fresh install the package's own setup generates
+# certificates and a random elastic password unless security is configured already, so the lab
+# marks it configured first; the lab CA's certificate and the password in the secrets directory
+# take their place.
+- name: Create the configuration directory before the package does
+  ansible.builtin.file:
+    path: /etc/elasticsearch
+    state: directory
+    owner: root
+    group: root
+    mode: "0750"
+
+- name: Mark security as configured, so the package's automatic setup does not run
+  ansible.builtin.copy:
+    content: "xpack.security.enabled: true\n"
+    dest: /etc/elasticsearch/elasticsearch.yml
+    owner: root
+    group: root
+    mode: "0644"
+    force: false
+
+- name: Install Elasticsearch
+  ansible.builtin.dnf:
+    name: elasticsearch-{{ elastic_version }}
+    enablerepo: elastic
+    state: present
+
+- name: List the secure settings in the keystore
+  ansible.builtin.command: /usr/share/elasticsearch/bin/elasticsearch-keystore list
+  register: elasticsearch_keystore
+  changed_when: false
+
+- name: Require a keystore without the automatic setup's settings
+  vars:
+    elasticsearch_autoconfigured: >-
+      {{ elasticsearch_keystore.stdout_lines | select('in', ['autoconfiguration.password_hash',
+         'xpack.security.http.ssl.keystore.secure_password', 'xpack.security.transport.ssl.keystore.secure_password'])
+         | list }}
+  ansible.builtin.assert:
+    that: elasticsearch_autoconfigured | length == 0
+    fail_msg: >-
+      Elasticsearch on {{ inventory_hostname }} went through its automatic security setup
+      ({{ elasticsearch_autoconfigured | join(', ') }}), so its certificates and elastic password
+      are not the lab's. Remove it and its data, then run make logging again:
+      podman exec {{ inventory_hostname }} sh -c 'dnf -y remove elasticsearch && rm -rf /etc/elasticsearch /var/lib/elasticsearch'
+    quiet: true
+
+- name: Give the package's group the configuration directory
+  ansible.builtin.file:
+    path: /etc/elasticsearch
+    state: directory
+    owner: root
+    group: elasticsearch
+    mode: "02750"
+
+- name: Create the TLS directory
+  ansible.builtin.file:
+    path: "{{ elasticsearch_tls_dir }}"
+    state: directory
+    owner: root
+    group: elasticsearch
+    mode: "0750"
+
+- name: Install the node's certificate, its key and the lab CA
+  ansible.builtin.copy:
+    src: "{{ lab_state_dir }}/pki/{{ item.src }}"
+    dest: "{{ elasticsearch_tls_dir }}/{{ item.dest }}"
+    owner: root
+    group: elasticsearch
+    mode: "{{ item.mode }}"
+  loop:
+    - {src: "{{ inventory_hostname }}.key", dest: "{{ inventory_hostname }}.key", mode: "0640"}
+    - {src: "{{ inventory_hostname }}.crt", dest: "{{ inventory_hostname }}.crt", mode: "0644"}
+    - {src: ca.crt, dest: lab-ca.crt, mode: "0644"}
+  loop_control:
+    label: "{{ item.dest }}"
+  diff: false
+  notify: Restart elasticsearch
+
+- name: Write the node settings
+  ansible.builtin.template:
+    src: elasticsearch.yml.j2
+    dest: /etc/elasticsearch/elasticsearch.yml
+    owner: root
+    group: elasticsearch
+    mode: "0660"
+  notify: Restart elasticsearch
+
+- name: Size the heap
+  ansible.builtin.copy:
+    content: |
+      # Managed by Ansible (bank-ops-lab).
+      -Xms{{ elasticsearch_heap }}
+      -Xmx{{ elasticsearch_heap }}
+    dest: /etc/elasticsearch/jvm.options.d/heap.options
+    owner: root
+    group: elasticsearch
+    mode: "0640"
+  notify: Restart elasticsearch
+
+# The elastic user takes this password on the node's first start, before its security index
+# exists; afterwards the setting is ignored.
+- name: Read the bootstrap password in the keystore
+  ansible.builtin.command: /usr/share/elasticsearch/bin/elasticsearch-keystore show bootstrap.password
+  register: elasticsearch_bootstrap
+  changed_when: false
+  failed_when: false
+  no_log: true
+
+- name: Store the elastic user's first password in the keystore
+  ansible.builtin.command:
+    cmd: /usr/share/elasticsearch/bin/elasticsearch-keystore add --stdin --force bootstrap.password
+    stdin: "{{ elasticsearch_elastic_password }}"
+  when: elasticsearch_bootstrap.rc != 0 or elasticsearch_bootstrap.stdout != elasticsearch_elastic_password
+  changed_when: true
+  no_log: true
+
+# Whatever wrote the keystore last, the node reads it as its group.
+- name: Keep the keystore readable by the node only
+  ansible.builtin.file:
+    path: /etc/elasticsearch/elasticsearch.keystore
+    owner: root
+    group: elasticsearch
+    mode: "0660"
+
+# The unit notifies systemd once the node is up, so starting it waits for that.
+- name: Start Elasticsearch
+  ansible.builtin.systemd_service:
+    name: elasticsearch
+    enabled: true
+    state: started
+
+- name: Restart Elasticsearch now if its settings changed
+  ansible.builtin.meta: flush_handlers
+
+- name: Wait until the node answers the elastic user
+  ansible.builtin.uri:
+    url: "{{ elasticsearch_url }}/_cluster/health?wait_for_status=yellow&timeout=20s"
+    url_username: elastic
+    url_password: "{{ elasticsearch_elastic_password }}"
+    force_basic_auth: true
+    ca_path: "{{ elasticsearch_tls_dir }}/lab-ca.crt"
+    status_code: [200, 401, 408]
+  register: elasticsearch_health
+  until: elasticsearch_health.status == 200
+  retries: 24
+  delay: 5
+  failed_when: false
+  no_log: true
+
+- name: Read the node's log when it does not answer
+  ansible.builtin.command: tail -n 15 /var/log/elasticsearch/{{ elasticsearch_cluster_name }}.log
+  register: elasticsearch_log
+  changed_when: false
+  failed_when: false
+  when: elasticsearch_health.status != 200
+
+- name: Require the node to answer the elastic user
+  ansible.builtin.assert:
+    that: elasticsearch_health.status == 200
+    fail_msg: >-
+      Elasticsearch answered {{ elasticsearch_health.status }} ({{ elasticsearch_health.msg | default('') }}).
+      401 means the elastic user has another password than secrets/elasticsearch-elastic: the
+      keystore's bootstrap password counts only on a node's first start. The node's log ends with:
+      {{ elasticsearch_log.stdout_lines | default([]) | join(' | ') }}
+    quiet: true
+
+- name: Set the passwords of the built-in users
+  ansible.builtin.include_tasks: password.yml
+  loop: "{{ elasticsearch_builtin_users }}"
+  loop_control:
+    loop_var: elasticsearch_user
+    label: "{{ elasticsearch_user.name }}"
+
+- name: Create the lab's roles
+  ansible.builtin.include_tasks: role.yml
+  loop: "{{ elasticsearch_roles }}"
+  loop_control:
+    loop_var: elasticsearch_role
+    label: "{{ elasticsearch_role.name }}"
+
+- name: Create the lab's users
+  ansible.builtin.include_tasks: user.yml
+  loop: "{{ elasticsearch_users }}"
+  loop_control:
+    loop_var: elasticsearch_user
+    label: "{{ elasticsearch_user.name }}"

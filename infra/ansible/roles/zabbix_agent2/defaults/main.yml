@@ -1,7 +1,7 @@
 # Host metadata the agent sends when it registers; the autoregistration actions in zabbix_config
 # match on env= and role: to pick host groups and templates.
 # Sorted: intersect returns a set, whose order changes between runs.
-zabbix_agent2_roles: "{{ group_names | intersect(['edge', 'wildfly', 'tomcat', 'monitoring']) | sort }}"
+zabbix_agent2_roles: "{{ group_names | intersect(['edge', 'wildfly', 'tomcat', 'monitoring', 'logging']) | sort }}"
 zabbix_agent2_metadata: >-
   bankops env={{ bo_env | default('lab') }}{% for role in zabbix_agent2_roles %} role:{{ role }}{% endfor %}
 

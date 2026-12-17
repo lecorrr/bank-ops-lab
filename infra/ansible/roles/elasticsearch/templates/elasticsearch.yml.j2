@@ -1,0 +1,24 @@
+# Managed by Ansible (bank-ops-lab). One node, which collects the lab's logs.
+cluster.name: {{ elasticsearch_cluster_name }}
+node.name: {{ inventory_hostname }}
+path.data: /var/lib/elasticsearch
+path.logs: /var/log/elasticsearch
+
+# A single node elects itself and joins no other: its transport layer stays on loopback, and the
+# HTTP API serves the lab networks, for Logstash, Kibana and the Zabbix server on mon01.
+discovery.type: single-node
+transport.host: _local_
+http.host: 0.0.0.0
+
+# Users and roles, and TLS on the API with a certificate from the lab CA.
+xpack.security.enabled: true
+xpack.security.http.ssl:
+  enabled: true
+  key: tls/{{ inventory_hostname }}.key
+  certificate: tls/{{ inventory_hostname }}.crt
+  certificate_authorities: [tls/lab-ca.crt]
+
+# The node makes no calls to the internet, as a bank's log server would not: no GeoIP downloads.
+# Machine learning stays off; nothing here uses it, and it runs a process of its own.
+ingest.geoip.downloader.enabled: false
+xpack.ml.enabled: false

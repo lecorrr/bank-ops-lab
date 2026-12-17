@@ -1,0 +1,12 @@
+# Node's old-space heap for Kibana, in MB; the package leaves it to Node's default.
+kibana_heap_mb: 1024
+# Where people open Kibana: its port as published on the desktop's loopback.
+kibana_public_url: http://127.0.0.1:{{ (lab_publish | select('match', '.*:5601$') | first).split(':')[1] }}
+kibana_url: http://localhost:5601
+kibana_tls_dir: /etc/kibana/tls
+# Secure settings, kept in Kibana's keystore rather than kibana.yml, each from the secret named.
+kibana_secure_settings:
+  - {key: elasticsearch.password, secret: elasticsearch-kibana}
+  - {key: xpack.security.encryptionKey, secret: kibana-key-security}
+  - {key: xpack.encryptedSavedObjects.encryptionKey, secret: kibana-key-saved-objects}
+  - {key: xpack.reporting.encryptionKey, secret: kibana-key-reporting}

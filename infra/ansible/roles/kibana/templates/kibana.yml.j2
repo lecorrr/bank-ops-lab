@@ -1,0 +1,28 @@
+# Managed by Ansible (bank-ops-lab). Secure settings are in the keystore (roles/kibana).
+server.host: 0.0.0.0
+server.port: 5601
+server.name: {{ inventory_hostname }}
+server.publicBaseUrl: {{ kibana_public_url }}
+
+# Elasticsearch on the same host, as kibana_system, verifying its certificate against the lab CA.
+elasticsearch.hosts: ["https://localhost:9200"]
+elasticsearch.username: kibana_system
+elasticsearch.ssl.certificateAuthorities: [{{ kibana_tls_dir }}/lab-ca.crt]
+elasticsearch.ssl.verificationMode: full
+
+# No calls to the internet, as a bank's log server would make none.
+telemetry.optIn: false
+telemetry.allowChangingOptInStatus: false
+newsfeed.enabled: false
+
+# The package's defaults: a JSON log file next to the journal, and the PID file.
+logging:
+  appenders:
+    file:
+      type: file
+      fileName: /var/log/kibana/kibana.log
+      layout:
+        type: json
+  root:
+    appenders: [default, file]
+pid.file: /run/kibana/kibana.pid

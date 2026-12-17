@@ -20,6 +20,10 @@ zabbix_series: "{{ zabbix_version.split('.')[:2] | join('.') }}"
 zabbix_postgresql_stream: "16"
 zabbix_php_stream: "8.3"
 
+# Elasticsearch, Kibana, Logstash and Filebeat from Elastic's own repository, one version for all.
+elastic_version: 9.6.0
+elastic_series: "{{ elastic_version.split('.')[0] }}.x"
+
 wildfly_version: 42.0.1.Final
 tomcat_version: 10.1.63
 ojdbc_version: 23.26.4.0.0

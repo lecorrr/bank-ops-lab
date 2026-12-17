@@ -1,3 +1,16 @@
-# An edge certificate is reissued in its last this many days: the window in which Zabbix warns
-# about it ({$BANKOPS.EDGE.CERT.DAYS.WARN} in the template "bank-ops-lab edge checks").
+# A server certificate is reissued in its last this many days: for the edges, the window in which
+# Zabbix warns about them ({$BANKOPS.EDGE.CERT.DAYS.WARN} in the template "bank-ops-lab edge checks").
 lab_pki_renew_before_days: 30
+
+# The server certificates the lab CA issues: one per environment's edge, for its public names, and
+# one for log01, whose Elasticsearch API and Logstash input serve the lab networks. Logstash reads
+# only PKCS#8 keys.
+lab_pki_certificates: >-
+  {%- set certs = [] -%}
+  {%- for env_name, env in bo_environments.items() -%}
+  {%-   set _ = certs.append({'name': 'edge-' ~ env_name, 'common_name': env.web_host, 'key_format': 'auto_ignore',
+                             'sans': ['DNS:' ~ env.web_host, 'DNS:' ~ env.backoffice_host]}) -%}
+  {%- endfor -%}
+  {%- set _ = certs.append({'name': 'log01', 'common_name': 'log01', 'key_format': 'pkcs8',
+                           'sans': ['DNS:log01', 'DNS:localhost', 'IP:127.0.0.1']}) -%}
+  {{ certs }}

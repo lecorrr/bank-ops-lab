@@ -11,5 +11,8 @@
 - name: Applications
   ansible.builtin.import_playbook: apps.yml
 
+- name: Logs
+  ansible.builtin.import_playbook: logging.yml
+
 - name: Monitoring
   ansible.builtin.import_playbook: monitoring.yml

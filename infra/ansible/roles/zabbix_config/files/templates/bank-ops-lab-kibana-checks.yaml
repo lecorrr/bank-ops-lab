@@ -1,0 +1,44 @@
+zabbix_export:
+  version: '7.0'
+  template_groups:
+    - uuid: 278558a655954118a1440be22169c91a
+      name: Templates/bank-ops-lab
+  templates:
+    - uuid: 3ef8556d53e14874b5edeb824d98798e
+      template: 'bank-ops-lab Kibana checks'
+      name: 'bank-ops-lab Kibana checks'
+      description: 'Whether Kibana''s core works: the level its status page shows a caller without credentials, which covers Kibana''s link to Elasticsearch and its saved objects. See roles/kibana.'
+      groups:
+        - name: Templates/bank-ops-lab
+      items:
+        - uuid: 15d4f885cc72447f8d09493effe86f3b
+          name: 'Kibana: core status'
+          type: HTTP_AGENT
+          key: bankops.kibana.level
+          history: 7d
+          value_type: CHAR
+          trends: '0'
+          description: 'available, degraded, unavailable or critical, from GET /api/status. Kibana answers 503 while its core is unavailable, with the level in the body.'
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.status.overall.level
+          timeout: 10s
+          url: '{$BANKOPS.KIBANA.URL}/api/status'
+          status_codes: '200,503'
+          tags:
+            - tag: component
+              value: logging
+          triggers:
+            - uuid: 27a48112800d4c54a437254d48662043
+              expression: 'count(/bank-ops-lab Kibana checks/bankops.kibana.level,#3,"ne","available")=3 or nodata(/bank-ops-lab Kibana checks/bankops.kibana.level,5m)=1'
+              name: 'Kibana is not available'
+              priority: AVERAGE
+              description: 'Kibana''s core has reported another level than available three checks in a row, a minute apart, or its status page has not answered for 5 minutes. Kibana''s log is on log01: podman exec log01 tail /var/log/kibana/kibana.log'
+              tags:
+                - tag: scope
+                  value: availability
+      macros:
+        - macro: '{$BANKOPS.KIBANA.URL}'
+          value: 'http://localhost:5601'
+          description: 'Kibana''s base URL, as the Zabbix server reaches it.'

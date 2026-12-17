@@ -1,0 +1,18 @@
+# Elastic's package repository for the series in elastic_series, checked against the key Elastic
+# signs its packages with. It stays disabled, so a general dnf upgrade cannot move Elasticsearch or
+# a shipper to another version: the roles that install from it enable it for their own
+# transaction and name the exact version.
+- name: Trust Elastic's package signing key
+  ansible.builtin.rpm_key:
+    key: https://artifacts.elastic.co/GPG-KEY-elasticsearch
+    fingerprint: 4609 5ACC 8548 582C 1A26 99A9 D27D 666C D88E 42B4
+    state: present
+
+- name: Add Elastic's package repository
+  ansible.builtin.yum_repository:
+    name: elastic
+    description: Elastic {{ elastic_series }} packages
+    baseurl: https://artifacts.elastic.co/packages/{{ elastic_series }}/yum
+    gpgcheck: true
+    gpgkey: https://artifacts.elastic.co/GPG-KEY-elasticsearch
+    enabled: false
