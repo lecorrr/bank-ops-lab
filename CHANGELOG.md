@@ -42,6 +42,9 @@
   the cluster as a user that may only monitor it, and Kibana's status page.
 - `make lab` checks vm.max_map_count, which Elasticsearch needs at 262144 or more, and the lab CA
   issues log01's certificate with the edges'.
+- After a power cut: `make lab` writes new secrets, keys and certificates to disk at once, stops
+  on an empty secret and names it, reissues a server certificate it cannot read, and never
+  replaces the CA key. `make telegram` writes its two files to disk before it reports success.
 - Fixed: the DBA scripts exited with Oracle's error number, which the shell cuts to 0 to 255, so
   an error numbered a multiple of 256 (ORA-01536, for one) exited 0. They exit 1 on any error.
 - Fixed: `make apps` deployed only when the release file on a node changed, so a server that had

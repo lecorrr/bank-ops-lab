@@ -61,3 +61,31 @@
   loop: "{{ bo_env_names | product(lab_data.clients | map(attribute='code')) | list }}"
   loop_control:
     label: "{{ item.0 }}-client-{{ item.1 }}"
+
+# A new file can sit in the page cache for about half a minute, and a power cut in that window
+# leaves it empty. Write the new secrets out before the run goes on.
+- name: Write the secrets to disk
+  ansible.builtin.command: sync --file-system {{ lab_secret_dir }}
+  changed_when: false
+
+# The tasks above never overwrite a secret, so they would keep an empty one, and the stage that
+# uses it would fail later with a misleading error.
+- name: Find the secret files
+  ansible.builtin.find:
+    paths: "{{ lab_secret_dir }}"
+    file_type: file
+  register: lab_secrets_files
+
+- name: Require every secret to have a value
+  vars:
+    lab_secrets_empty: "{{ lab_secrets_files.files | selectattr('size', 'equalto', 0) | sort(attribute='path') }}"
+  ansible.builtin.assert:
+    that: lab_secrets_empty | length == 0
+    fail_msg: >-
+      These secrets in {{ lab_secret_dir }} are empty:
+      {% for file in lab_secrets_empty %}{{ file.path | basename }} (written
+      {{ '%Y-%m-%d %H:%M' | strftime(file.mtime) }}){{ '' if loop.last else ', ' }}{% endfor %}.
+      A power cut soon after a run writes a secret can leave it empty. One that the interrupted
+      run created is not used yet: delete it and run make lab again for a new one. An older one
+      is already in use, so put its value back instead.
+    quiet: true

@@ -7,11 +7,32 @@
     state: directory
     mode: "0700"
 
+# The key module would replace a key it cannot read, or one that no longer matches its options,
+# with a new one. For the CA that means new certificates everywhere and hosts that no longer
+# trust them, so the CA key is never replaced and an unreadable one stops the run.
+- name: Read the CA key
+  community.crypto.openssl_privatekey_info:
+    path: "{{ lab_state_dir }}/pki/ca.key"
+  register: lab_pki_ca_key
+  failed_when: false
+  when: (lab_state_dir ~ '/pki/ca.key') is file
+
+- name: Require a readable CA key
+  ansible.builtin.assert:
+    that: lab_pki_ca_key is skipped or lab_pki_ca_key.can_parse_key
+    fail_msg: >-
+      {{ lab_state_dir }}/pki/ca.key cannot be read, and every lab certificate depends on it.
+      Put it back from a backup. Otherwise start the lab CA over: delete the pki directory, run
+      make lab hosts logging monitoring so that every host gets new certificates, and trust the
+      new ca.crt in the browser again.
+    quiet: true
+
 - name: Create the CA key
   community.crypto.openssl_privatekey:
     path: "{{ lab_state_dir }}/pki/ca.key"
     type: ECC
     curve: secp256r1
+    regenerate: never
     mode: "0600"
 
 - name: Create the CA certificate request
@@ -35,6 +56,7 @@
     selfsigned_not_after: "+1825d"
     mode: "0644"
 
+# Unlike the CA key, a server key that cannot be read is replaced, and its certificate reissued.
 - name: Create the server keys
   community.crypto.openssl_privatekey:
     path: "{{ lab_state_dir }}/pki/{{ item.name }}.key"
@@ -60,7 +82,8 @@
   changed_when: false
 
 # The certificate module ignores the dates of an existing certificate, so it would keep one until
-# it expires. Those in their last days are reissued.
+# it expires. Those in their last days are reissued. A certificate this task cannot read, such
+# as one a power cut left empty, is reissued by the next task, so it does not stop the run.
 - name: Find server certificates near their end
   community.crypto.x509_certificate_info:
     path: "{{ lab_state_dir }}/pki/{{ item.name }}.crt"
@@ -71,6 +94,7 @@
     label: "{{ item.name }}"
   register: lab_pki_validity
   when: (lab_state_dir ~ '/pki/' ~ item.name ~ '.crt') is file
+  failed_when: false
 
 - name: Issue the server certificates
   vars:
@@ -89,3 +113,8 @@
   loop: "{{ lab_pki_csr.results }}"
   loop_control:
     label: "{{ item.item.name }}"
+
+# Keys and certificates are new files too, which a power cut soon after can leave empty.
+- name: Write the keys and certificates to disk
+  ansible.builtin.command: sync --file-system {{ lab_state_dir }}/pki
+  changed_when: false

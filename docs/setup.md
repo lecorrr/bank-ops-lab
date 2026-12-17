@@ -174,6 +174,16 @@ services running without a login, Quadlet units start with the user session, and
 databases, so for a minute or two bo-web and the back office report not ready and Traefik keeps
 them out. `make smoke` then tells you whether it all works again.
 
+A power cut in the middle of a run can also leave the files written in its last half minute
+empty. Check the repository first, as a pull just before the cut is the likeliest victim:
+`git status --short` should list no changes and `git fsck --no-dangling` should report nothing.
+`git restore .` brings back emptied files; corrupt objects mean cloning again. Then run the
+interrupted targets again. `make lab` reissues a certificate it cannot read, stops on an empty
+secret and names it, and never replaces the CA key. A host whose creation the cut interrupted
+may not start: remove it with `podman rm -f <host>` and run `make lab` again. A cut while
+`make hosts` unpacks WildFly, Tomcat or Traefik can leave a partial install that later runs take
+as done: remove its directory under `/opt` on that host and run `make hosts` again.
+
 After changing code, `make apps` rebuilds and redeploys: bo-web one node at a time, the B2
 images only if they changed. A change to WildFly's configuration script restarts WildFly from a
 clean configuration without bo-web, so run `make hosts apps` together.

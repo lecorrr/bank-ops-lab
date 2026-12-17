@@ -90,6 +90,8 @@ def write_secret(path: Path, value: str) -> None:
     descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(descriptor, "w") as file:
         file.write(value)
+        file.flush()
+        os.fsync(file.fileno())  # a power cut soon after would otherwise leave the file empty
     path.chmod(0o600)  # an existing file keeps its old mode through os.open
 
 
