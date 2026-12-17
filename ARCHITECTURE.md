@@ -54,6 +54,7 @@ dead-letters them to `b2.dead-letter`.
                                                          |  frontend (Nginx, PHP-FPM) on :80
                                                          +--> Java gateway --JMX--> Tomcat, WildFly
                                                          +--HTTP--> RabbitMQ and Consul APIs (desktop)
+                                                         +--loopback, PSK--> its own agent 2 --> Oracle
                                                          +--SMTP--> Mailpit (desktop)
                                                          +--HTTPS--> Telegram Bot API
 ```
@@ -100,6 +101,20 @@ of their own. Zabbix's Consul templates drop a failed read instead of marking th
 unsupported, so an unreachable server or a refused token shows as the warning "Failed to get
 local services" on the node, and the Zabbix server's log has the reason.
 
+Oracle is read by agent 2's Oracle plugin, which needs Oracle's client library, so mon01's agent
+runs these checks for the server (`roles/oracle_checks`). A named session in its configuration
+holds the user and the password; the item keys carry only the session's name. Zabbix's Oracle
+template polls the agent, so mon01's agent also takes passive checks, on loopback, from its own
+server and with the pre-shared key. The database is one Zabbix host, `Oracle Database`, in both
+environments' groups. Zabbix reads it as `C##ZABBIX_MON`, a common user with the grants from
+Zabbix's README; its CONTAINER_DATA attribute lets it see the rows of every pluggable database,
+which the tablespace discovery needs. `make monitoring` runs the template's version and
+tablespace checks through the agent, and fails unless every pluggable database's tablespaces come
+back. Two thresholds differ from the template: the datafiles grow on their own, so used against
+allocated space does not alert, and the redo log warning waits until no group is free to switch
+into. Some of the template's queries read the active session history, part of the Diagnostics
+Pack: included in Oracle Database Free, licensed separately on Enterprise Edition.
+
 Each edge host's agent asks its own Nginx for the readiness of bo-web and of the back office,
 under the public names and verifying the certificate against the lab CA, as a client would
 (`roles/edge_checks`). The Zabbix server cannot do this itself: it would have to resolve the
@@ -141,8 +156,8 @@ published on the desktop's loopback only.
 | Apache | Tomcat over AJP on 127.0.0.1 |
 | back office | Oracle as `bo_backoffice` |
 | b2-relay, b2-worker | Oracle as `bo_b2`, RabbitMQ as `b2`, Consul KV (one key), cbs-sim |
-| Zabbix agent 2 (every host) | the Zabbix server on mon01, TLS with the pre-shared key; the local Nginx and Apache status pages; on an edge host, its own Nginx on 127.0.0.1:443 under the public names |
-| Zabbix server | its PostgreSQL on mon01, Mailpit over SMTP, the Telegram Bot API, the RabbitMQ management API of every node as `zabbix` (monitoring tag, no rights in the vhost), the HTTP API of every Consul server with a read-only token |
+| Zabbix agent 2 (every host) | the Zabbix server on mon01, TLS with the pre-shared key; the local Nginx and Apache status pages; on an edge host, its own Nginx on 127.0.0.1:443 under the public names; on mon01, Oracle's container database as `C##ZABBIX_MON` |
+| Zabbix server | its PostgreSQL on mon01, Mailpit over SMTP, the Telegram Bot API, the RabbitMQ management API of every node as `zabbix` (monitoring tag, no rights in the vhost), the HTTP API of every Consul server with a read-only token, mon01's own agent on 127.0.0.1:10050 with the pre-shared key |
 | Zabbix frontend | its PostgreSQL on mon01 |
 | Zabbix Java gateway (mon01) | Tomcat's JMX port 9010 on bo01 and test01, as the read-only `zabbix` user; WildFly's management port 9990 on app01, app02 and test01, as `zabbix` in WildFly's Monitor role |
 | Ansible | everything, through SSH, the management APIs and `podman exec` |
@@ -185,7 +200,8 @@ no application can write a status the workflow does not allow.
   ready, so `make apps` cannot report ok while an application is down.
 - **Agents only connect out.** Zabbix agent 2 runs with an empty `Server`, so no host opens a
   port for monitoring, and every agent connection is TLS with a pre-shared key. A new host needs
-  no work in Zabbix: autoregistration places it by its metadata.
+  no work in Zabbix: autoregistration places it by its metadata. The exception is mon01's agent,
+  which takes the Oracle template's passive checks from its own server, on loopback only.
 - **Zabbix is configured through its API.** Host groups, actions, media types and users come
   from the zabbix_config role, so a rebuilt mon01 comes back the same. Mailpit stands in for
   the bank's mail relay, the way cbs-sim stands in for core banking.
@@ -212,15 +228,17 @@ payments, and the services between them.
 | A forged rule set | Only the rules token may write the key; the worker validates every version |
 | Secrets leak through the repository or logs | Generated per machine, never committed; `no_log` on every task that handles them |
 | A rogue agent registers a host or sends false data | Agents need the pre-shared key; autoregistration accepts PSK connections only |
-| Monitoring opens a way into the hosts | Agents listen on no port, and agent 2 refuses `system.run` by default; the JMX user is read-only in Tomcat and in WildFly's Monitor role; RabbitMQ's monitoring user cannot declare, publish or consume; Zabbix's Consul token only reads; the edge checks are fixed commands that take nothing from the server |
-| Monitoring credentials leak from Zabbix | Passwords are secret macros, which the API and the frontend never show |
+| Monitoring opens a way into the hosts | Agents listen on no port, mon01's only on its own loopback, and agent 2 refuses `system.run` by default; the JMX user is read-only in Tomcat and in WildFly's Monitor role; RabbitMQ's monitoring user cannot declare, publish or consume; Zabbix's Consul token only reads; Oracle's monitoring user reads the catalog and performance views, no application table; the edge checks are fixed commands that take nothing from the server |
+| Monitoring credentials leak from Zabbix | Passwords are secret macros, which the API and the frontend never show; Oracle's monitoring password is only in mon01's agent configuration (mode 0640, group zabbix) |
 
 **Known gaps, accepted for a lab:** hops inside the Podman networks are plain HTTP, AMQP and
 Oracle Net (Consul gossip is encrypted); the Traefik dashboard has no login, so it is published
 on loopback only; downloads are checked against their publishers' SHA-256 files over TLS, not
 against signatures; the Podman secret driver stores secrets unencrypted under the user's home;
 the lab CA key lives on the desktop; the Zabbix frontend is plain HTTP, published on loopback
-only, and all agents share one pre-shared key; JMX is authenticated but not encrypted.
+only, and all agents share one pre-shared key; JMX is authenticated but not encrypted; the Oracle
+monitoring user has SELECT_CATALOG_ROLE, which reads the whole data dictionary, as Zabbix's
+template needs.
 
 **Did we do a good job?** The Oracle integration test checks the grants (`ORA-41900`, a missing
 privilege, for what a user must not do, and that the attempt changed nothing), the API tests

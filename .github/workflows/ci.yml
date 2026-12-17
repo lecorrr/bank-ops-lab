@@ -55,7 +55,7 @@ jobs:
 
       - name: Generate throwaway database passwords
         run: |
-          for name in SYS OWNER WEB BACKOFFICE B2; do
+          for name in SYS OWNER WEB BACKOFFICE B2 ZABBIX; do
             value="P$(openssl rand -hex 12)"
             echo "::add-mask::$value"
             echo "ORACLE_${name}_PASSWORD=$value" >> "$GITHUB_ENV"
@@ -98,6 +98,29 @@ jobs:
           } | docker exec -i oracle sqlplus -s -l /nolog
           docker run --rm --network host -e FLYWAY_PASSWORD -v "$PWD/db/migrations:/flyway/sql:ro" "$FLYWAY_IMAGE" \
             -url=jdbc:oracle:thin:@//127.0.0.1:1521/BOTEST -user=bo_owner -validateMigrationNaming=true migrate
+
+      # Twice, as the lab's stage does on every run; then read the tablespaces of every container
+      # through the root, as Zabbix's tablespace discovery does.
+      - name: Create the monitoring user and read every container's tablespaces as it
+        run: |
+          for _ in 1 2; do
+            {
+              echo "WHENEVER OSERROR EXIT FAILURE"
+              echo "WHENEVER SQLERROR EXIT FAILURE"
+              echo "CONNECT / AS SYSDBA"
+              echo "DEFINE zabbix_password = '$ORACLE_ZABBIX_PASSWORD'"
+              cat db/admin/monitoring_user.sql
+            } | docker exec -i oracle sqlplus -s -l /nolog
+          done
+          containers=$({
+            echo "WHENEVER OSERROR EXIT FAILURE"
+            echo "WHENEVER SQLERROR EXIT FAILURE"
+            echo "CONNECT c##zabbix_mon/\"$ORACLE_ZABBIX_PASSWORD\"@//localhost:1521/FREE"
+            echo "SET HEADING OFF FEEDBACK OFF PAGESIZE 0"
+            echo "SELECT DISTINCT con\$name FROM cdb_tablespaces ORDER BY 1;"
+          } | docker exec -i oracle sqlplus -s -l /nolog)
+          echo "Containers whose tablespaces the monitoring user sees: $(tr -s '[:space:]' ' ' <<< "$containers")"
+          grep -qw BOTEST <<< "$containers"
 
       - name: Lint, type-check and test
         env:

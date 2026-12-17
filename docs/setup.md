@@ -76,10 +76,12 @@ mon01 runs Zabbix 7.0 LTS: the server, its PostgreSQL database and the frontend 
 http://127.0.0.1:8090. Every host, mon01 included, runs Zabbix agent 2 in active mode: the agent
 connects to the server over TLS with a pre-shared key and listens on no port. On first contact
 it registers itself, and its host metadata (environment and roles) decides its host group and
-templates, so a new host needs no work in the frontend. The Java servers, and the RabbitMQ and
-Consul clusters and nodes, are hosts of their own, which Ansible creates. Each edge host also checks
-bo-web and the back office through its own Nginx, as a client would. `make monitoring` ends by
-waiting until every host reports and every check has a value.
+templates, so a new host needs no work in the frontend. The Java servers, the RabbitMQ and Consul
+clusters and nodes, and the Oracle database are hosts of their own, which Ansible creates. Each
+edge host also checks bo-web and the back office through its own Nginx, as a client would.
+mon01's agent runs the Oracle checks, through Oracle Instant Client, and answers its own server
+for them on loopback. `make monitoring` ends by waiting until every host reports and every check
+has a value.
 
 Problems from Warning up go to the on-call user, by mail to Mailpit (the lab's stand-in mail
 server, http://127.0.0.1:18025) and to Telegram once a bot is connected:
@@ -191,6 +193,11 @@ rm -rf ~/.local/share/bank-ops-lab
   templates drop a failed read, so a Consul host shows no value and no error; the reason is in
   `podman exec mon01 grep ERROR /var/log/zabbix/zabbix_server.log`. An edge host whose check is
   unsupported has no check script or CA file: `make monitoring` installs them.
+- **`make monitoring` fails at "Require the database to answer the agent's Oracle plugin".** The
+  message carries the plugin's error. ORA-01017 means the monitoring user is missing or has
+  another password: `make middleware` sets it from `secrets/oracle-zabbix`. A connection error
+  means Oracle is down: `systemctl --user status oracle`. If the oracle host itself shows no
+  value, its ZBX icon in the frontend has the error of the agent connection.
 - **A Java server has no values in Zabbix.** The Java gateway's log names the JMX error:
   `podman exec mon01 tail /var/log/zabbix/zabbix_java_gateway.log`.
 - **A host does not report to Zabbix.** The agent's log says why:

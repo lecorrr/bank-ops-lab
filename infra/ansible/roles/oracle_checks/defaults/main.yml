@@ -1,0 +1,8 @@
+# The root of the container database, as the common monitoring user; Oracle's plugin takes user
+# names in capitals only.
+oracle_checks_uri: tcp://oracle:1521
+oracle_checks_service: FREE
+oracle_checks_user: C##ZABBIX_MON
+oracle_checks_config: /etc/zabbix/zabbix_agent2.d/bankops-oracle.conf
+# The pluggable databases whose tablespaces Zabbix must discover.
+oracle_checks_pdbs: "{{ bo_environments.values() | map(attribute='oracle_pdb') | list }}"

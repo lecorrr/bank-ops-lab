@@ -19,3 +19,5 @@ zabbix_agent2_settings:
   LogFile: /var/log/zabbix/zabbix_agent2.log
   # The agent rotates its own log at this size in MB and keeps one older file.
   LogFileSize: 4
+# Settings of one group's agents on top of those, set in the inventory.
+zabbix_agent2_extra_settings: {}

@@ -21,7 +21,7 @@
     path: /etc/zabbix/zabbix_agent2.conf
     regexp: "^#? ?{{ item.key }}="
     line: "{{ item.key }}={{ item.value }}"
-  loop: "{{ zabbix_agent2_settings | dict2items }}"
+  loop: "{{ zabbix_agent2_settings | combine(zabbix_agent2_extra_settings) | dict2items }}"
   loop_control:
     label: "{{ item.key }}"
   notify: Restart zabbix-agent2

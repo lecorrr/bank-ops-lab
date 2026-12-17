@@ -25,6 +25,13 @@
   verifying the certificate, and reports the days left on the edge certificate. Three failed
   checks in a row raise a problem; a certificate in its last 30 days raises a warning.
 - `make lab` issues a new edge certificate in the last 30 days of the old one.
+- Oracle: one Zabbix host for the database, read by mon01's agent 2 through Oracle Instant Client
+  and a named session, as `C##ZABBIX_MON`, a common read-only user that `make middleware`
+  creates. mon01's agent answers its own server's passive checks on loopback. `make monitoring`
+  checks that the plugin reaches the database and sees the tablespaces of every pluggable
+  database; CI creates the user twice and reads them as it.
+- Fixed: the DBA scripts exited with Oracle's error number, which the shell cuts to 0 to 255, so
+  an error numbered a multiple of 256 (ORA-01536, for one) exited 0. They exit 1 on any error.
 - Fixed: `make apps` deployed only when the release file on a node changed, so a server that had
   lost its application (a rebuilt WildFly configuration, a disabled deployment) stayed down
   while the run reported ok. It now deploys whatever the server is not running, and ends by

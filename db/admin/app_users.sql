@@ -11,7 +11,7 @@
 -- Safe to re-run: existing objects are kept and passwords are reset to the given values, which is
 -- also how a password rotation is applied.
 
-WHENEVER SQLERROR EXIT SQL.SQLCODE ROLLBACK
+WHENEVER SQLERROR EXIT FAILURE ROLLBACK
 SET VERIFY OFF FEEDBACK OFF HEADING OFF SERVEROUTPUT ON
 
 DECLARE

@@ -1,0 +1,5 @@
+WHENEVER OSERROR EXIT FAILURE
+WHENEVER SQLERROR EXIT FAILURE
+CONNECT / AS SYSDBA
+DEFINE zabbix_password = '{{ lookup('ansible.builtin.file', lab_secret_prefix ~ 'oracle-zabbix') }}'
+{{ lookup('ansible.builtin.file', lab_repo_root ~ '/db/admin/monitoring_user.sql') }}

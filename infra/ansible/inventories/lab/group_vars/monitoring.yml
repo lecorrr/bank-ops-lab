@@ -1,3 +1,10 @@
 # mon01 sits on both environment networks: the agents of each environment reach the Zabbix
 # server under the name mon01, and the server reaches both environments' services.
 lab_networks: "{{ bo_environments.values() | map(attribute='network') | list }}"
+
+# mon01's agent also answers passive checks, from its own Zabbix server on loopback only: the
+# Oracle checks are passive, and this agent runs them on the database's behalf
+# (roles/oracle_checks).
+zabbix_agent2_extra_settings:
+  Server: 127.0.0.1
+  ListenIP: 127.0.0.1

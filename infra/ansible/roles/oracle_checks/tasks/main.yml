@@ -1,0 +1,65 @@
+# mon01's agent runs the Oracle checks on the database's behalf. Zabbix's Oracle plugin needs
+# Oracle's client library, from Oracle's Instant Client repository for Oracle Linux 9.
+- name: Add Oracle's Instant Client repository
+  ansible.builtin.dnf:
+    name: oracle-instantclient-release-26ai-el9
+    state: present
+
+- name: Install Oracle Instant Client
+  ansible.builtin.dnf:
+    name: oracle-instantclient-basic
+    state: present
+
+- name: Give the agent its session for the database
+  ansible.builtin.template:
+    src: bankops-oracle.conf.j2
+    dest: "{{ oracle_checks_config }}"
+    owner: root
+    group: zabbix
+    mode: "0640"
+  no_log: true
+  diff: false
+  notify: Restart zabbix-agent2
+
+# Two of the template's checks, with the same parameters as its keys: the session's name, then an
+# empty user, password and service, which the plugin takes from the session. A test run prints
+# [s|<value>] for a check that worked, and exits 0 either way.
+- name: Run the template's version and tablespace checks through the session
+  ansible.builtin.command:
+    argv:
+      - zabbix_agent2
+      - -c
+      - /etc/zabbix/zabbix_agent2.conf
+      - -t
+      - '{{ item }}["{{ zabbix_oracle_session }}","","",""]'
+  register: oracle_checks_test
+  changed_when: false
+  failed_when: false
+  loop: [oracle.version, oracle.ts.discovery]
+
+- name: Require the database to answer the agent's Oracle plugin
+  vars:
+    oracle_checks_failed: "{{ oracle_checks_test.results | rejectattr('stdout', 'contains', '[s|') | list }}"
+  ansible.builtin.assert:
+    that: oracle_checks_failed | length == 0
+    fail_msg: >-
+      The Oracle plugin got no answer through the session {{ zabbix_oracle_session }}:
+      {{ oracle_checks_failed | map(attribute='stdout') | join(' ') }}
+      {{ oracle_checks_failed | map(attribute='stderr') | join(' ') }}
+    quiet: true
+
+# Zabbix discovers the tablespaces in CDB_TABLESPACES, which shows a pluggable database's rows only
+# to a user allowed to see that container's data, and only while it is open.
+- name: Require the tablespaces of every pluggable database
+  vars:
+    oracle_checks_discovery: >-
+      {{ (oracle_checks_test.results | selectattr('item', 'equalto', 'oracle.ts.discovery') | first).stdout }}
+    oracle_checks_unseen: >-
+      {{ oracle_checks_pdbs | reject('in', oracle_checks_discovery | regex_findall('CON_NAME[^:]*:[^"]*"([^"]+)"')) | list }}
+  ansible.builtin.assert:
+    that: oracle_checks_unseen | length == 0
+    fail_msg: >-
+      Zabbix would discover no tablespaces of {{ oracle_checks_unseen | join(', ') }}: the monitoring
+      user does not see their rows in CDB_TABLESPACES. db/admin/monitoring_user.sql sets its
+      CONTAINER_DATA; check that the pluggable databases are open.
+    quiet: true

@@ -188,8 +188,9 @@
   loop_control:
     label: "{{ item.name }}"
 
-# The service hosts, each with its lab template, macros and passwords, and a JMX interface where
-# it has one. A service host that exists is kept as it is.
+# The service hosts, each with its lab template, macros and passwords, and a JMX or an agent
+# interface where it has one; Zabbix reaches an agent interface with the pre-shared key. A service
+# host that exists is kept as it is.
 - name: Find the environments' host groups and the service hosts
   ansible.builtin.uri:
     url: "{{ zabbix_api_url }}"
@@ -214,12 +215,27 @@
 - name: Create the service hosts
   vars:
     zabbix_config_existing: "{{ zabbix_config_service_lookup.results[1].json.result | map(attribute='host') | list }}"
-    zabbix_config_group: >-
-      {{ zabbix_config_service_lookup.results[0].json.result | selectattr('name', 'equalto', 'bankops/' ~ item.env) | first }}
+    zabbix_config_groups: >-
+      {%- set groups = [] -%}
+      {%- for env_name in item.envs -%}
+      {%-   set group = zabbix_config_service_lookup.results[0].json.result | selectattr('name', 'equalto', 'bankops/' ~ env_name) | first -%}
+      {%-   set _ = groups.append({'groupid': group.groupid}) -%}
+      {%- endfor -%}
+      {{ groups }}
     zabbix_config_template: >-
       {{ zabbix_config_lab_templates.json.result | selectattr('host', 'equalto', item.template) | first }}
     zabbix_config_interfaces: >-
-      {{ [{'type': 4, 'main': 1, 'useip': 0, 'ip': '', 'dns': item.jmx.dns, 'port': item.jmx.port}] if item.jmx is defined else [] }}
+      {%- set interfaces = [] -%}
+      {%- if item.jmx is defined -%}
+      {%-   set _ = interfaces.append({'type': 4, 'main': 1, 'useip': 0, 'ip': '', 'dns': item.jmx.dns, 'port': item.jmx.port}) -%}
+      {%- endif -%}
+      {%- if item.agent is defined -%}
+      {%-   set _ = interfaces.append({'type': 1, 'main': 1, 'useip': 1, 'ip': item.agent.ip, 'dns': '', 'port': item.agent.port}) -%}
+      {%- endif -%}
+      {{ interfaces }}
+    zabbix_config_tls: >-
+      {{ {'tls_connect': 2, 'tls_accept': 2, 'tls_psk_identity': zabbix_psk_identity,
+          'tls_psk': lookup('ansible.builtin.file', lab_secret_prefix ~ 'zabbix-psk')} if item.agent is defined else {} }}
     zabbix_config_macros: >-
       {%- set macros = item.macros | list -%}
       {%- for macro in item.secret_macros -%}
@@ -238,13 +254,10 @@
       jsonrpc: "2.0"
       method: host.create
       id: 1
-      params:
-        host: "{{ item.host }}"
-        name: "{{ item.name }}"
-        groups: [{groupid: "{{ zabbix_config_group.groupid }}"}]
-        interfaces: "{{ zabbix_config_interfaces }}"
-        templates: [{templateid: "{{ zabbix_config_template.templateid }}"}]
-        macros: "{{ zabbix_config_macros }}"
+      params: >-
+        {{ {'host': item.host, 'name': item.name, 'groups': zabbix_config_groups, 'interfaces': zabbix_config_interfaces,
+            'templates': [{'templateid': zabbix_config_template.templateid}], 'macros': zabbix_config_macros}
+           | combine(zabbix_config_tls) }}
   register: zabbix_config_service_created
   failed_when: zabbix_config_service_created.json.error is defined
   changed_when: true
@@ -355,6 +368,7 @@
       id: 1
       params:
         output: [hostid, host]
+        selectInterfaces: [type, error]
         filter: {host: "{{ zabbix_config_probes.keys() | list }}"}
   register: zabbix_config_probe_hosts
   failed_when: zabbix_config_probe_hosts.json.error is defined
@@ -409,6 +423,8 @@
       roles/zabbix_config/defaults/main.yml).
     quiet: true
 
+# While Zabbix cannot reach an agent interface, the probe read through it gets no new value or
+# error: the interface holds the error that matters.
 - name: Require a value from every probe
   vars:
     zabbix_config_unread: >-
@@ -418,13 +434,18 @@
       {%-     set _ = found.update({probe.hosts[0].host: probe}) -%}
       {%-   endif -%}
       {%- endfor -%}
+      {%- set interface_errors = {} -%}
+      {%- for host in zabbix_config_probe_hosts.json.result -%}
+      {%-   set errors = host.interfaces | selectattr('type', 'equalto', '1') | map(attribute='error') | select | list -%}
+      {%-   set _ = interface_errors.update({host.host: errors | first | default('')}) -%}
+      {%- endfor -%}
       {%- set unread = [] -%}
       {%- for host in zabbix_config_probes | sort -%}
       {%-   set probe = found.get(host) -%}
       {%-   if probe is none -%}
       {%-     set _ = unread.append(host ~ ' (no ' ~ zabbix_config_probes[host] ~ ' item)') -%}
       {%-   elif probe.state != '0' or probe.lastclock == '0' -%}
-      {%-     set _ = unread.append(host ~ ' (' ~ (probe.error or 'no value yet') ~ ')') -%}
+      {%-     set _ = unread.append(host ~ ' (' ~ (interface_errors.get(host) or probe.error or 'no value yet') ~ ')') -%}
       {%-   endif -%}
       {%- endfor -%}
       {{ unread }}
@@ -432,8 +453,9 @@
     that: zabbix_config_unread | length == 0
     fail_msg: >-
       No value after 3 minutes from: {{ zabbix_config_unread | join('; ') }}. The error is the one
-      Zabbix shows for the host's probe item under Monitoring, Latest data. Consul's templates drop
-      a failed read without an error; the Zabbix server's log on mon01 has the reason.
+      Zabbix shows for the host's probe item under Monitoring, Latest data, or for its agent
+      interface on the host's ZBX availability icon. Consul's templates drop a failed read without
+      an error; the Zabbix server's log on mon01 has the reason.
     quiet: true
 
 - name: Close the session

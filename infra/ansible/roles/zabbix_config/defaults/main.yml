@@ -42,15 +42,18 @@ zabbix_config_role_templates:
     secret_macros:
       - {macro: "{$TOMCAT.PASSWORD}", secret: zabbix-jmx}
 
-# Zabbix hosts for what is not a lab machine, each linked to the lab template of its kind. A
-# Java server needs a JMX endpoint of its own: a Zabbix host has one, and test01 already uses its
-# own for Tomcat. So each WildFly server is a host named after its machine ("app01 WildFly");
-# WildFly answers JMX on its management port, over its remoting protocol. The RabbitMQ nodes and
-# Consul servers run on the desktop, and the Zabbix server reads their HTTP APIs over the lab
-# networks. macros say where a service host's service is; secret_macros become secret host
-# macros, valued from a file in the secrets directory. probe is the item whose first value shows
-# that Zabbix reads the service: it must keep history, as Zabbix records no last value for an
-# item that keeps none, such as the Consul templates' raw API reads.
+# Zabbix hosts for what is not a lab machine, each linked to the lab template of its kind and in
+# the host group of every environment it serves. A Java server needs a JMX endpoint of its own: a
+# Zabbix host has one, and test01 already uses its own for Tomcat. So each WildFly server is a
+# host named after its machine ("app01 WildFly"); WildFly answers JMX on its management port,
+# over its remoting protocol. The RabbitMQ nodes and Consul servers run on the desktop, and the
+# Zabbix server reads their HTTP APIs over the lab networks. Oracle's checks are agent 2 checks,
+# which mon01's agent runs for the Zabbix server (roles/oracle_checks): its host has an agent
+# interface on mon01's loopback, reached with the pre-shared key. macros say where a service
+# host's service is; secret_macros become secret host macros, valued from a file in the secrets
+# directory. probe is the item whose first value shows that Zabbix reads the service: it must
+# keep history, as Zabbix records no last value for an item that keeps none, such as the Consul
+# templates' raw API reads.
 zabbix_config_service_templates:
   - name: bank-ops-lab WildFly
     link: [WildFly Server by JMX]
@@ -82,10 +85,27 @@ zabbix_config_service_templates:
       # template's script refuses a plain URL.
       - {macro: "{$HTTP.TLS.VERIFY}", value: none}
     probe: consul.version
+  - name: bank-ops-lab Oracle
+    link: [Oracle by Zabbix agent 2]
+    macros:
+      # The keys name the session of mon01's agent, which holds the user, the password and the
+      # service; the template's other connection macros stay empty.
+      - {macro: "{$ORACLE.CONNSTRING}", value: "{{ zabbix_oracle_session }}"}
+      - {macro: "{$ORACLE.USER}", value: ""}
+      - {macro: "{$ORACLE.PASSWORD}", value: ""}
+      - {macro: "{$ORACLE.SERVICE}", value: ""}
+      # The datafiles grow on their own (AUTOEXTEND), so used against allocated space is high by
+      # design. Used against the maximum size, and allocated against it, still alert.
+      - {macro: "{$ORACLE.TBS.USED.PCT.MAX.WARN}", value: "100"}
+      - {macro: "{$ORACLE.TBS.USED.PCT.MAX.HIGH}", value: "100"}
+      # A log switch needs one redo log group free to switch into, and the database waits when
+      # none is. The default of three would warn all the time on a database with three groups.
+      - {macro: "{$ORACLE.REDO.MIN.WARN}", value: "1"}
+    probe: oracle.instance_status
 zabbix_config_wildfly_hosts: >-
   {%- set hosts = [] -%}
   {%- for machine in groups['wildfly'] -%}
-  {%-   set _ = hosts.append({'host': machine ~ '-wildfly', 'name': machine ~ ' WildFly', 'env': hostvars[machine].bo_env,
+  {%-   set _ = hosts.append({'host': machine ~ '-wildfly', 'name': machine ~ ' WildFly', 'envs': [hostvars[machine].bo_env],
                              'template': 'bank-ops-lab WildFly', 'jmx': {'dns': machine, 'port': '9990'}, 'macros': [],
                              'secret_macros': [{'macro': '{$WILDFLY.PASSWORD}', 'secret': 'zabbix-jmx'}]}) -%}
   {%- endfor -%}
@@ -96,12 +116,12 @@ zabbix_config_rabbitmq_hosts: >-
   {%- set hosts = [] -%}
   {%- for env_name, env in bo_environments.items() -%}
   {%-   set password = {'macro': '{$RABBITMQ.API.PASSWORD}', 'secret': env_name ~ '-rabbitmq-zabbix'} -%}
-  {%-   set _ = hosts.append({'host': 'rabbitmq-' ~ env_name, 'name': 'RabbitMQ ' ~ env_name, 'env': env_name,
+  {%-   set _ = hosts.append({'host': 'rabbitmq-' ~ env_name, 'name': 'RabbitMQ ' ~ env_name, 'envs': [env_name],
                              'template': 'bank-ops-lab RabbitMQ cluster',
                              'macros': [{'macro': '{$RABBITMQ.API.CLUSTER_HOST}', 'value': env.rabbit_nodes[0]}],
                              'secret_macros': [password]}) -%}
   {%-   for node in env.rabbit_nodes -%}
-  {%-     set _ = hosts.append({'host': node, 'name': node, 'env': env_name, 'template': 'bank-ops-lab RabbitMQ node',
+  {%-     set _ = hosts.append({'host': node, 'name': node, 'envs': [env_name], 'template': 'bank-ops-lab RabbitMQ node',
                                'macros': [{'macro': '{$RABBITMQ.API.HOST}', 'value': node},
                                           {'macro': '{$RABBITMQ.NODE.NAME}', 'value': node}],
                                'secret_macros': [password]}) -%}
@@ -114,19 +134,29 @@ zabbix_config_consul_hosts: >-
   {%- set hosts = [] -%}
   {%- for env_name, env in bo_environments.items() -%}
   {%-   set token = {'macro': '{$CONSUL.TOKEN}', 'secret': env_name ~ '-consul-zabbix-secret'} -%}
-  {%-   set _ = hosts.append({'host': 'consul-cluster-' ~ env_name, 'name': 'Consul ' ~ env_name, 'env': env_name,
+  {%-   set _ = hosts.append({'host': 'consul-cluster-' ~ env_name, 'name': 'Consul ' ~ env_name, 'envs': [env_name],
                              'template': 'bank-ops-lab Consul cluster',
                              'macros': [{'macro': '{$CONSUL.CLUSTER.URL}', 'value': 'http://' ~ env.consul_servers[0] ~ ':8500'}],
                              'secret_macros': [token]}) -%}
   {%-   for node in env.consul_servers -%}
-  {%-     set _ = hosts.append({'host': node, 'name': node, 'env': env_name, 'template': 'bank-ops-lab Consul node',
+  {%-     set _ = hosts.append({'host': node, 'name': node, 'envs': [env_name], 'template': 'bank-ops-lab Consul node',
                                'macros': [{'macro': '{$CONSUL.NODE.API.URL}', 'value': 'http://' ~ node ~ ':8500'}],
                                'secret_macros': [token]}) -%}
   {%-   endfor -%}
   {%- endfor -%}
   {{ hosts }}
+# One database serves both environments.
+zabbix_config_oracle_hosts:
+  - host: oracle
+    name: Oracle Database
+    envs: "{{ bo_env_names }}"
+    template: bank-ops-lab Oracle
+    agent: {ip: 127.0.0.1, port: "10050"}
+    macros: []
+    secret_macros: []
 zabbix_config_service_hosts: >-
-  {{ zabbix_config_wildfly_hosts + zabbix_config_rabbitmq_hosts + zabbix_config_consul_hosts }}
+  {{ zabbix_config_wildfly_hosts + zabbix_config_rabbitmq_hosts + zabbix_config_consul_hosts
+     + zabbix_config_oracle_hosts }}
 # The probe item of each host that has one: lab hosts by the lab template of their group, service
 # hosts by their own. One probe per host.
 zabbix_config_probes: >-

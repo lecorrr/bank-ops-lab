@@ -15,12 +15,21 @@
   loop_control:
     label: "{{ item | basename }}"
 
+# The module compares the macros, as a list, with Zabbix's export, which orders them by name
+# without the braces. In any other order it would report a change on every run.
 - name: Create the lab's templates
+  vars:
+    zabbix_config_macros_by_name: >-
+      {%- set by_name = {} -%}
+      {%- for macro in item.macros -%}
+      {%-   set _ = by_name.update({macro.macro[2:-1]: macro}) -%}
+      {%- endfor -%}
+      {{ by_name }}
   community.zabbix.zabbix_template:
     template_name: "{{ item.name }}"
     template_groups: ["{{ zabbix_config_template_group }}"]
     link_templates: "{{ item.link }}"
-    macros: "{{ item.macros }}"
+    macros: "{{ zabbix_config_macros_by_name | dictsort(case_sensitive=true) | map('last') | list }}"
     state: present
   loop: "{{ zabbix_config_role_templates + zabbix_config_service_templates }}"
   loop_control:

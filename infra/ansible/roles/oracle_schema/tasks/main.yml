@@ -1,6 +1,25 @@
-# Per environment: the DBA script creates the owner and the application users, Flyway applies
-# the migrations as the owner, and the lab data is merged in. Passwords travel on stdin or as
-# Podman secrets, never on a command line.
+# Zabbix's monitoring user, once for the container database. Then per environment: the DBA script
+# creates the owner and the application users, Flyway applies the migrations as the owner, and the
+# lab data is merged in. Passwords travel on stdin or as Podman secrets, never on a command line.
+# no_log hides a DBA script's whole result, so its check shows only the ORA- and SP2- lines; with
+# VERIFY off, sqlplus never prints a password.
+- name: Create the monitoring user in the container database
+  ansible.builtin.command:
+    cmd: podman exec -i oracle sqlplus -s -l /nolog
+    stdin: "{{ lookup('ansible.builtin.template', 'monitoring_user_stdin.sql.j2') }}"
+  register: oracle_schema_monitoring_user
+  changed_when: false
+  failed_when: false
+  no_log: true
+
+- name: Require the monitoring user script to succeed
+  ansible.builtin.assert:
+    that: oracle_schema_monitoring_user.rc == 0
+    fail_msg: >-
+      db/admin/monitoring_user.sql failed (exit {{ oracle_schema_monitoring_user.rc }}):
+      {{ oracle_schema_monitoring_user.stdout_lines | select('search', 'ORA-|SP2-') | join(' ') }}
+    quiet: true
+
 - name: Create the schema owner, application users and roles
   ansible.builtin.command:
     cmd: podman exec -i oracle sqlplus -s -l /nolog
@@ -8,8 +27,20 @@
   vars:
     oracle_schema_env: "{{ bo_environments[item] }}"
   loop: "{{ bo_env_names }}"
+  register: oracle_schema_app_users
   changed_when: false
+  failed_when: false
   no_log: true
+
+- name: Require the application users script to succeed
+  vars:
+    oracle_schema_failed: "{{ oracle_schema_app_users.results | rejectattr('rc', 'equalto', 0) | list }}"
+  ansible.builtin.assert:
+    that: oracle_schema_failed | length == 0
+    fail_msg: >-
+      db/admin/app_users.sql failed for {{ oracle_schema_failed | map(attribute='item') | join(', ') }}:
+      {{ oracle_schema_failed | map(attribute='stdout_lines') | flatten | select('search', 'ORA-|SP2-') | join(' ') }}
+    quiet: true
 
 - name: Store the schema owner password for Flyway
   containers.podman.podman_secret:
