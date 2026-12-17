@@ -27,7 +27,9 @@ zabbix_config_registrations:
 # hosts. Nginx's status page is on port 81 (roles/nginx); Apache's defaults already match.
 # jmx_port gives the group's hosts a JMX interface; secret_macros become secret host macros,
 # valued from a file in the secrets directory. probe is the item whose first value shows that the
-# template's checks run (the edge's come from roles/edge_checks).
+# template's checks run (the edge's come from roles/edge_checks). A host in several groups gets
+# the template of each. Logstash and Filebeat answer their agents on loopback (roles/logstash,
+# roles/filebeat).
 zabbix_config_template_group: Templates/bank-ops-lab
 zabbix_config_role_templates:
   - name: bank-ops-lab edge
@@ -45,6 +47,16 @@ zabbix_config_role_templates:
     jmx_port: "{{ tomcat_jmx_port }}"
     secret_macros:
       - {macro: "{$TOMCAT.PASSWORD}", secret: zabbix-jmx}
+  - name: bank-ops-lab Logstash
+    group: logging
+    link: [bank-ops-lab Logstash checks]
+    macros: []
+    probe: bankops.logstash.queue.events
+  - name: bank-ops-lab Filebeat
+    group: filebeat
+    link: [bank-ops-lab Filebeat checks]
+    macros: []
+    probe: bankops.filebeat.events.pending
 
 # Zabbix hosts for what is not a lab machine, each linked to the lab template of its kind and in
 # the host group of every environment it serves, or in bankops/monitoring for the lab's own
@@ -204,19 +216,19 @@ zabbix_config_logging_hosts:
 zabbix_config_service_hosts: >-
   {{ zabbix_config_wildfly_hosts + zabbix_config_rabbitmq_hosts + zabbix_config_consul_hosts
      + zabbix_config_oracle_hosts + zabbix_config_workflow_hosts + zabbix_config_logging_hosts }}
-# The probe item of each host that has one: lab hosts by the lab template of their group, service
-# hosts by their own. One probe per host.
+# The probe items, as host and item key: a lab host has the probe of each lab template its groups
+# give it, a service host the probe of its own template.
 zabbix_config_probes: >-
-  {%- set probes = {} -%}
+  {%- set probes = [] -%}
   {%- for template in zabbix_config_role_templates if template.probe is defined -%}
   {%-   for host in groups[template.group] -%}
-  {%-     set _ = probes.update({host: template.probe}) -%}
+  {%-     set _ = probes.append({'host': host, 'key': template.probe}) -%}
   {%-   endfor -%}
   {%- endfor -%}
   {%- for host in zabbix_config_service_hosts -%}
   {%-   set template = zabbix_config_service_templates | selectattr('name', 'equalto', host.template) | first -%}
   {%-   if template.probe is defined -%}
-  {%-     set _ = probes.update({host.host: template.probe}) -%}
+  {%-     set _ = probes.append({'host': host.host, 'key': template.probe}) -%}
   {%-   endif -%}
   {%- endfor -%}
   {{ probes }}

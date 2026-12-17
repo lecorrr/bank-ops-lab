@@ -66,8 +66,8 @@ the production profile. In CI the Python suites also run against real RabbitMQ a
 - 0.2: monitoring. Done: Zabbix 7.0 LTS with agents on every host, alerting, Nginx, Apache, Tomcat,
   WildFly, RabbitMQ, Consul, Oracle, checks of the API through the edge, and the payment flow
   (payments stuck in B2 or waiting for review, the outbox), and the logs of every environment host
-  in Elasticsearch through Filebeat and Logstash. Next: Zabbix checks of the log pipeline, the
-  desktop services' logs, then Grafana
+  in Elasticsearch through Filebeat and Logstash, which Zabbix watches for logs that stop
+  arriving. Next: the desktop services' logs, then Grafana
 - 0.3: OKD 4 on a single node, with bo-web deployed there as well
 - 0.4: vendor-style releases rolled from test to prod with a database migration, a smoke test and rollback
 - 0.5: incident drills with runbooks and postmortems

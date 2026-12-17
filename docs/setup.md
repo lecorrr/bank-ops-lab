@@ -142,6 +142,9 @@ curl --cacert $S/pki/ca.crt -u "elastic:$(cat $S/secrets/elasticsearch-elastic)"
      'https://127.0.0.1:19200/_cluster/health?pretty'
 ```
 
+Zabbix raises a problem when logs stop arriving: Filebeat's problems show on the host that holds
+the logs, Logstash's on log01, and each problem's description names the log to read first.
+
 ## 5. Where things are
 
 Generated once per machine, never in the repository:
@@ -255,7 +258,10 @@ rm -rf ~/.local/share/bank-ops-lab
   another password: `make middleware` creates it from `secrets/<env>-rabbitmq-zabbix`. Consul's
   templates drop a failed read, so a Consul host shows no value and no error; the reason is in
   `podman exec mon01 grep ERROR /var/log/zabbix/zabbix_server.log`. An edge host whose check is
-  unsupported has no check script or CA file: `make monitoring` installs them.
+  unsupported has no check script or CA file: `make monitoring` installs them. A Filebeat or
+  Logstash probe with "connection refused" means that service is down, or that Filebeat runs
+  without its counters endpoint, which `make logging` turns on: run `make logging`, then
+  `make monitoring` again.
 - **`make monitoring` fails at "Require the database to answer the agent's Oracle plugin".** The
   message carries the plugin's error. ORA-01017 means the monitoring user is missing or has
   another password: `make middleware` sets it from `secrets/oracle-zabbix`. ORA-01045 or

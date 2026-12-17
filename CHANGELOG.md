@@ -51,6 +51,11 @@
   policy keeps them for about a week, and Kibana has a data view per environment.
 - Traefik's access log keeps the request ID Nginx sets, so one search follows a request through
   the edge.
+- Zabbix watches log delivery through counters that Filebeat and Logstash keep on loopback. A
+  problem is raised for a host whose logs Logstash has not acknowledged for ten minutes, a
+  Logstash that takes logs and delivers none for ten minutes or receives none for fifteen, any
+  document Elasticsearch refuses, and a Filebeat or Logstash that stops answering. A host in
+  several inventory groups now gets the lab template of each, with a probe per template.
 - After a power cut: `make lab` writes new secrets, keys and certificates to disk at once, stops
   on an empty secret and names it, reissues a server certificate it cannot read, and never
   replaces the CA key. `make telegram` writes its two files to disk before it reports success.

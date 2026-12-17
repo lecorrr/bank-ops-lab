@@ -2,6 +2,7 @@
 node.name: {{ inventory_hostname }}
 path.data: /var/lib/logstash
 path.logs: /var/log/logstash
-# The monitoring API stays on loopback; nothing outside log01 needs it.
+# The monitoring API stays on loopback, where log01's Zabbix agent reads the pipeline's counters
+# (template bank-ops-lab Logstash checks, which names this port).
 api.http.host: 127.0.0.1
 api.http.port: 9600

@@ -112,6 +112,10 @@
   environment:
     ES_PWD: pipeline-check
     LS_JAVA_OPTS: -Xms256m -Xmx256m
+  # The logstash user cannot read the SSH user's working directory, so the module moves to its
+  # temporary directory, which by default it would create in logstash's home, owned by root.
+  vars:
+    ansible_remote_tmp: /tmp
   become: true
   become_user: logstash
   when: logstash_pipelines.results[0].stat.checksum != logstash_pipelines.results[1].stat.checksum | default('')

@@ -1,0 +1,144 @@
+zabbix_export:
+  version: '7.0'
+  template_groups:
+    - uuid: 278558a655954118a1440be22169c91a
+      name: Templates/bank-ops-lab
+  templates:
+    - uuid: d196afa2b27743bc80e61d3aae48eacc
+      template: 'bank-ops-lab Logstash checks'
+      name: 'bank-ops-lab Logstash checks'
+      description: 'Whether Logstash takes the hosts'' logs and delivers them to Elasticsearch: the counters of its bankops pipeline, which the host''s agent reads from Logstash''s API on loopback. See roles/logstash.'
+      groups:
+        - name: Templates/bank-ops-lab
+      items:
+        - uuid: 6d4ab9c86dd84dffa50368445b667ced
+          name: 'Logstash: events Elasticsearch refused'
+          type: DEPENDENT
+          key: bankops.logstash.es.rejected
+          delay: '0'
+          history: 7d
+          description: 'Events Elasticsearch refused for good since the last check, which Logstash then drops; 0 while there are none.'
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - '$.pipelines.bankops.plugins.outputs[?(@.id == "elasticsearch")].documents.non_retryable_failures.first()'
+              error_handler: CUSTOM_VALUE
+              error_handler_params: '0'
+            - type: SIMPLE_CHANGE
+              parameters:
+                - ''
+          master_item:
+            key: 'web.page.get[127.0.0.1,/_node/stats/pipelines/bankops,9600]'
+          tags:
+            - tag: component
+              value: logging
+          triggers:
+            - uuid: ed2be799e9a84db1acf83350c490ecc7
+              expression: 'sum(/bank-ops-lab Logstash checks/bankops.logstash.es.rejected,15m)>0'
+              name: 'Elasticsearch refused logs from Logstash'
+              priority: AVERAGE
+              description: 'Logstash dropped events that Elasticsearch refused, usually for logstash_writer''s privileges. Logstash''s log names the reason: podman exec log01 grep -i "could not index" /var/log/logstash/logstash-plain.log'
+              tags:
+                - tag: scope
+                  value: availability
+        - uuid: 122cad8d89764011aefc01f69da14375
+          name: 'Logstash: events in'
+          type: DEPENDENT
+          key: bankops.logstash.events.in
+          delay: '0'
+          history: 7d
+          value_type: FLOAT
+          units: events/s
+          description: 'Events the pipeline took from Filebeat, per second.'
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.pipelines.bankops.events.in
+            - type: CHANGE_PER_SECOND
+              parameters:
+                - ''
+          master_item:
+            key: 'web.page.get[127.0.0.1,/_node/stats/pipelines/bankops,9600]'
+          tags:
+            - tag: component
+              value: logging
+          triggers:
+            - uuid: 10afe244159b4ac8850addb8a247572f
+              expression: 'max(/bank-ops-lab Logstash checks/bankops.logstash.events.in,15m)=0'
+              name: 'Logstash has received no logs for 15 minutes'
+              priority: WARNING
+              description: 'The edges log the Zabbix checks'' requests every minute, so some host always has logs to send. Either no Filebeat reaches Logstash (look at Filebeat''s problems on the hosts) or the Beats input stopped: podman exec log01 tail /var/log/logstash/logstash-plain.log'
+              tags:
+                - tag: scope
+                  value: availability
+        - uuid: 3d5e97c50f25473d90ff6839b605e0f2
+          name: 'Logstash: events out'
+          type: DEPENDENT
+          key: bankops.logstash.events.out
+          delay: '0'
+          history: 7d
+          value_type: FLOAT
+          units: events/s
+          description: 'Events the pipeline handed to Elasticsearch, per second.'
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.pipelines.bankops.events.out
+            - type: CHANGE_PER_SECOND
+              parameters:
+                - ''
+          master_item:
+            key: 'web.page.get[127.0.0.1,/_node/stats/pipelines/bankops,9600]'
+          tags:
+            - tag: component
+              value: logging
+        - uuid: 8b0339005ff54e32b85f087bf650a909
+          name: 'Logstash: events in the queue'
+          type: DEPENDENT
+          key: bankops.logstash.queue.events
+          delay: '0'
+          history: 7d
+          description: 'Events in the persistent queue that the pipeline has not processed yet. Near 0 while Elasticsearch keeps up; it grows while Elasticsearch is away, and the events wait there.'
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.pipelines.bankops.queue.events
+          master_item:
+            key: 'web.page.get[127.0.0.1,/_node/stats/pipelines/bankops,9600]'
+          tags:
+            - tag: component
+              value: logging
+          triggers:
+            - uuid: 2618ffef1de44ecda607abaff3a87daf
+              expression: 'nodata(/bank-ops-lab Logstash checks/bankops.logstash.queue.events,5m)=1'
+              name: 'Logstash does not answer'
+              priority: AVERAGE
+              description: 'Logstash''s API on log01 has not answered for 5 minutes, so Logstash is down or starting over and over: podman exec log01 journalctl -u logstash -n 50. Filebeat keeps the hosts'' logs until it is back.'
+              tags:
+                - tag: scope
+                  value: availability
+        - uuid: 5ecbe817e1504603a03de38f970c4c8b
+          name: 'Logstash: pipeline statistics'
+          type: ZABBIX_ACTIVE
+          key: 'web.page.get[127.0.0.1,/_node/stats/pipelines/bankops,9600]'
+          history: '0'
+          value_type: TEXT
+          trends: '0'
+          description: 'The bankops pipeline''s statistics from Logstash''s API, without the HTTP headers. The items below take their values from it.'
+          preprocessing:
+            - type: REGEX
+              parameters:
+                - '(?s)\r?\n\r?\n(.*)'
+                - \1
+          tags:
+            - tag: component
+              value: logging
+  triggers:
+    - uuid: c74a7bad3861432ebf311fe3b693ba00
+      expression: 'max(/bank-ops-lab Logstash checks/bankops.logstash.events.out,10m)=0 and max(/bank-ops-lab Logstash checks/bankops.logstash.events.in,10m)>0'
+      name: 'Logstash takes logs but delivers none'
+      priority: AVERAGE
+      description: 'Logs reach Logstash but none has reached Elasticsearch for 10 minutes. They wait in the persistent queue (512 MB) until Elasticsearch takes them again. Look at Elasticsearch''s problems and at podman exec log01 tail /var/log/logstash/logstash-plain.log'
+      tags:
+        - tag: scope
+          value: availability

@@ -350,10 +350,10 @@
       podman exec mon01 tail /var/log/zabbix/zabbix_java_gateway.log
     quiet: true
 
-# Checks run once their host's probe item has a value without an error; for a service host that
-# means Zabbix reads the service. The Zabbix server picks up a new host within seconds, and an
-# agent its new checks, and either runs a check at most a minute later. A probe item that keeps
-# no history never shows a value, so the wait stops at once on one.
+# Checks run once each probe item has a value without an error; for a service host that means
+# Zabbix reads the service. The Zabbix server picks up a new host within seconds, and an agent its
+# new checks, and either runs a check at most a minute later. A probe item that keeps no history
+# never shows a value, so the wait stops at once on one.
 - name: Find the hosts that have a probe
   ansible.builtin.uri:
     url: "{{ zabbix_api_url }}"
@@ -369,7 +369,7 @@
       params:
         output: [hostid, host]
         selectInterfaces: [type, error]
-        filter: {host: "{{ zabbix_config_probes.keys() | list }}"}
+        filter: {host: "{{ zabbix_config_probes | map(attribute='host') | unique | list }}"}
   register: zabbix_config_probe_hosts
   failed_when: zabbix_config_probe_hosts.json.error is defined
 
@@ -377,10 +377,12 @@
   vars:
     zabbix_config_probes_read: >-
       {%- set read = [] -%}
-      {%- for probe in zabbix_config_probe_items.json.result | default([]) -%}
-      {%-   if zabbix_config_probes.get(probe.hosts[0].host) == probe.key_ and probe.state == '0' and probe.lastclock != '0' -%}
-      {%-     set _ = read.append(probe.hosts[0].host) -%}
-      {%-   endif -%}
+      {%- for probe in zabbix_config_probes -%}
+      {%-   for found in zabbix_config_probe_items.json.result | default([])
+                | selectattr('key_', 'equalto', probe.key) | selectattr('hosts.0.host', 'equalto', probe.host)
+                if found.state == '0' and found.lastclock != '0' -%}
+      {%-     set _ = read.append(probe) -%}
+      {%-   endfor -%}
       {%- endfor -%}
       {{ read }}
     zabbix_config_probes_historyless: >-
@@ -401,7 +403,7 @@
         output: [key_, lastclock, state, error, history]
         selectHosts: [host]
         hostids: "{{ zabbix_config_probe_hosts.json.result | map(attribute='hostid') | list }}"
-        filter: {key_: "{{ zabbix_config_probes.values() | unique | list }}"}
+        filter: {key_: "{{ zabbix_config_probes | map(attribute='key') | unique | list }}"}
   register: zabbix_config_probe_items
   until: >-
     zabbix_config_probes_read | length == zabbix_config_probes | length
@@ -428,24 +430,20 @@
 - name: Require a value from every probe
   vars:
     zabbix_config_unread: >-
-      {%- set found = {} -%}
-      {%- for probe in zabbix_config_probe_items.json.result | default([]) -%}
-      {%-   if zabbix_config_probes.get(probe.hosts[0].host) == probe.key_ -%}
-      {%-     set _ = found.update({probe.hosts[0].host: probe}) -%}
-      {%-   endif -%}
-      {%- endfor -%}
       {%- set interface_errors = {} -%}
       {%- for host in zabbix_config_probe_hosts.json.result -%}
       {%-   set errors = host.interfaces | selectattr('type', 'equalto', '1') | map(attribute='error') | select | list -%}
       {%-   set _ = interface_errors.update({host.host: errors | first | default('')}) -%}
       {%- endfor -%}
       {%- set unread = [] -%}
-      {%- for host in zabbix_config_probes | sort -%}
-      {%-   set probe = found.get(host) -%}
-      {%-   if probe is none -%}
-      {%-     set _ = unread.append(host ~ ' (no ' ~ zabbix_config_probes[host] ~ ' item)') -%}
-      {%-   elif probe.state != '0' or probe.lastclock == '0' -%}
-      {%-     set _ = unread.append(host ~ ' (' ~ (interface_errors.get(host) or probe.error or 'no value yet') ~ ')') -%}
+      {%- for probe in zabbix_config_probes | sort(attribute='host,key') -%}
+      {%-   set found = zabbix_config_probe_items.json.result | default([])
+                | selectattr('key_', 'equalto', probe.key) | selectattr('hosts.0.host', 'equalto', probe.host) | list -%}
+      {%-   if found | length == 0 -%}
+      {%-     set _ = unread.append(probe.host ~ ' (no ' ~ probe.key ~ ' item)') -%}
+      {%-   elif found[0].state != '0' or found[0].lastclock == '0' -%}
+      {%-     set _ = unread.append(probe.host ~ ', ' ~ probe.key ~ ' ('
+                ~ (interface_errors.get(probe.host) or found[0].error or 'no value yet') ~ ')') -%}
       {%-   endif -%}
       {%- endfor -%}
       {{ unread }}

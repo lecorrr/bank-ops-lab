@@ -168,6 +168,15 @@ after it rolled over, and no replica until a second node could hold one. Nginx g
 request an ID, which Traefik and Apache log as well, so one search in Kibana follows a request
 through the edge and into the back office; bo-web does not log it yet.
 
+A log that never arrives raises nothing in Kibana, so Zabbix watches the delivery itself. Filebeat
+and Logstash keep counters on loopback, which each host's agent reads (`bank-ops-lab Filebeat`
+and `bank-ops-lab Logstash`). A problem is raised when a host holds logs that Logstash has not
+acknowledged for ten minutes, when Logstash takes logs but has delivered none for ten minutes,
+when it has received nothing for fifteen (the edge checks alone add access log lines every
+minute), when Elasticsearch refuses a document, which Logstash then drops, and when Filebeat or
+Logstash stops answering. While Elasticsearch is away, the logs wait in Logstash's persistent
+queue, whose size Zabbix records as well.
+
 ## Environments and ports
 
 prod and test share one Oracle instance (one PDB each) and nothing else. Every port is
@@ -198,7 +207,7 @@ published on the desktop's loopback only.
 | Apache | Tomcat over AJP on 127.0.0.1 |
 | back office | Oracle as `bo_backoffice` |
 | b2-relay, b2-worker | Oracle as `bo_b2`, RabbitMQ as `b2`, Consul KV (one key), cbs-sim |
-| Zabbix agent 2 (every host) | the Zabbix server on mon01, TLS with the pre-shared key; the local Nginx and Apache status pages; on an edge host, its own Nginx on 127.0.0.1:443 under the public names; on mon01, Oracle as `C##ZABBIX_MON`: the container database, and `workflow_backlog` in each PDB |
+| Zabbix agent 2 (every host) | the Zabbix server on mon01, TLS with the pre-shared key; the local Nginx and Apache status pages; Filebeat's counters on 127.0.0.1:5066; on an edge host, its own Nginx on 127.0.0.1:443 under the public names; on mon01, Oracle as `C##ZABBIX_MON`: the container database, and `workflow_backlog` in each PDB; on log01, Logstash's API on 127.0.0.1:9600 |
 | Zabbix server | its PostgreSQL on mon01, Mailpit over SMTP, the Telegram Bot API, the RabbitMQ management API of every node as `zabbix` (monitoring tag, no rights in the vhost), the HTTP API of every Consul server with a read-only token, mon01's own agent on 127.0.0.1:10050 with the pre-shared key, Elasticsearch's API on log01 as zabbix (cluster monitor only), Kibana's status page |
 | Zabbix frontend | its PostgreSQL on mon01 |
 | Kibana (log01) | Elasticsearch on the same host as kibana_system, verifying its certificate against the lab CA |
@@ -277,7 +286,7 @@ payments, and the services between them.
 | A forged rule set | Only the rules token may write the key; the worker validates every version |
 | Secrets leak through the repository or logs | Generated per machine, never committed; `no_log` on every task that handles them |
 | A rogue agent registers a host or sends false data | Agents need the pre-shared key; autoregistration accepts PSK connections only |
-| Monitoring opens a way into the hosts | Agents listen on no port, mon01's only on its own loopback, and agent 2 refuses `system.run` by default; the JMX user is read-only in Tomcat and in WildFly's Monitor role; RabbitMQ's monitoring user cannot declare, publish or consume; Zabbix's Consul token only reads; Oracle's monitoring user reads the catalog, the performance views and the workflow's counts and ages, never a payment; the edge checks are fixed commands that take nothing from the server |
+| Monitoring opens a way into the hosts | Agents listen on no port, mon01's only on its own loopback, and agent 2 refuses `system.run` by default; the JMX user is read-only in Tomcat and in WildFly's Monitor role; RabbitMQ's monitoring user cannot declare, publish or consume; Zabbix's Consul token only reads; Oracle's monitoring user reads the catalog, the performance views and the workflow's counts and ages, never a payment; the edge checks are fixed commands that take nothing from the server; Filebeat's and Logstash's counters are on loopback only |
 | Monitoring credentials leak from Zabbix | Passwords are secret macros, which the API and the frontend never show; Oracle's monitoring password is only in mon01's agent configuration (mode 0640, group zabbix) |
 | Someone reads or changes the logs | Every Elasticsearch caller logs in over TLS; Kibana and the API are published on loopback only; Zabbix's user may only monitor the cluster, Logstash's only add documents to the lab's data streams; the superuser's password is only in the secrets directory and the node's keystore |
 | A host sends logs under another host's name, or into the other environment | Logstash accepts only clients with a certificate from the lab CA, takes the host's name from the certificate and its environment from the inventory, and tags events whose reported name differed |
@@ -291,8 +300,8 @@ only, and all agents share one pre-shared key; JMX is authenticated but not encr
 monitoring user has SELECT_CATALOG_ROLE, which reads the whole data dictionary, as Zabbix's
 template needs; Kibana is plain HTTP, published on loopback only, and Zabbix does not verify
 Elasticsearch's certificate; Kibana's keystore and the file that gives Logstash its password are
-protected by file permissions only; Zabbix does not watch Logstash and Filebeat yet; the JSON access logs on
-the edge and back office hosts fall outside the packages' rotation rules, so they only grow.
+protected by file permissions only; the JSON access logs on the edge and back office hosts fall
+outside the packages' rotation rules, so they only grow.
 
 **Did we do a good job?** The Oracle integration test checks the grants (`ORA-41900`, a missing
 privilege, for what a user must not do, and that the attempt changed nothing; the monitoring role
