@@ -8,12 +8,17 @@
   changed_when: false
   failed_when: false
 
+# Without a terminal crc logs key=value lines (level=error msg="..."), with one "ERRO ...".
 - name: Ask for make okd-setup
+  vars:
+    okd_cluster_setup_lines: "{{ (okd_cluster_setup.stderr_lines + okd_cluster_setup.stdout_lines) | select | list }}"
+    okd_cluster_setup_errors: >-
+      {{ okd_cluster_setup_lines | select('search', '(level=error|^ERRO) ')
+         | map('regex_replace', '^.*level=error msg="(.*)"$', '\1') | map('regex_replace', '^ERRO ', '') | list }}
   ansible.builtin.assert:
     that: okd_cluster_setup.rc == 0
     fail_msg: >-
-      crc setup has not finished on this desktop:
-      {{ ((okd_cluster_setup.stderr_lines + okd_cluster_setup.stdout_lines) | select | list)[-3:] | join(' / ') }}.
+      crc setup has not finished on this desktop: {{ (okd_cluster_setup_errors or okd_cluster_setup_lines[-1:]) | join(' / ') }}.
       Run make okd-setup; when it asks you to log in again, reboot and run it once more.
     quiet: true
 

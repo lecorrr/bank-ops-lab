@@ -30,10 +30,12 @@
 
 - name: Create the directories on the VM's way to its disk
   ansible.builtin.file:
-    path: "{{ item }}"
+    path: "{{ item.path }}"
     state: directory
-    mode: "0750"
+    mode: "{{ item.mode }}"
   loop: "{{ okd_host_vm_dirs }}"
+  loop_control:
+    label: "{{ item.path }}"
 
 - name: Create the download cache
   ansible.builtin.file:
@@ -107,7 +109,9 @@
 
 - name: Let libvirt's QEMU user pass through CRC's directories, and the ones created below them
   vars:
-    okd_host_acl_dirs: "{{ okd_host_vm_dirs + ([okd_host_bundle_dir] if okd_host_bundle.stat.exists else []) }}"
+    okd_host_acl_dirs: >-
+      {{ okd_host_vm_dirs | map(attribute='path') | list
+         + ([okd_host_bundle_dir] if okd_host_bundle.stat.exists else []) }}
   ansible.posix.acl:
     path: "{{ item.0 }}"
     entity: libvirt-qemu
