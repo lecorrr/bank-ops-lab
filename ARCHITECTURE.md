@@ -177,10 +177,13 @@ The services on the desktop write to your journal, where podman puts what each Q
 prints: B2's relays and workers, RabbitMQ and the Consul servers one JSON object per record, the
 simulator plain lines. A Filebeat container, `filebeat-desktop`, ships them. It sits on both
 environment networks like log01, as only containers there reach Logstash, and runs as your own
-user with the journal mounted read-only, so it reads only what you may read. Each of its inputs
-covers one service of one environment and names that environment, since the desktop runs both.
-Logstash accepts the name only from the client whose certificate says desktop, and only if it is
-one of the lab's environments.
+user with the journal mounted read-only, so it reads only what you may read. It selects records
+by container name, so podman's own lines in a unit (container ids, events) stay out. Each of its
+inputs covers one service of one environment and names that environment, since the desktop runs
+both. Logstash accepts the name only from the client whose certificate says desktop, and only if
+it is one of the lab's environments. The datasets are one list in the inventory
+(`log_datasets`): Logstash files any other name under `bankops.unknown`, and the shippers' roles
+refuse a dataset that is not on it.
 
 Elasticsearch's own template for `logs-*-*` reads the component template `logs@custom`, which
 the lab uses for its lifecycle policy: a new backing index each day or at 1 GB, deleted a week

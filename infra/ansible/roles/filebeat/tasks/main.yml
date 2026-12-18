@@ -1,5 +1,14 @@
 # Filebeat from Elastic's package on each environment host. It sends the host's logs to Logstash
 # over mutual TLS, proving with a certificate from the lab CA which host it ships for.
+- name: Require Logstash to know every dataset the hosts ship
+  ansible.builtin.assert:
+    that: filebeat_sources | map(attribute='dataset') | difference(log_datasets) | length == 0
+    fail_msg: >-
+      Logstash would file {{ filebeat_sources | map(attribute='dataset') | difference(log_datasets) | join(', ') }}
+      under bankops.unknown: add it to log_datasets (group_vars/all/logs.yml).
+    quiet: true
+  run_once: true
+
 - name: Install Filebeat
   ansible.builtin.dnf:
     name: filebeat-{{ elastic_version }}

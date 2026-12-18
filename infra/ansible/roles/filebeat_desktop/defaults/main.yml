@@ -7,16 +7,27 @@ filebeat_desktop_logstash: "{{ groups['logging'][0] }}:{{ hostvars[groups['loggi
 # Elasticsearch as published on the desktop, where the play checks that the logs arrive.
 filebeat_desktop_elasticsearch_url: >-
   https://127.0.0.1:{{ (hostvars[groups['logging'][0]].lab_publish | select('match', '.*:9200$') | first).split(':')[1] }}
-# The services whose logs it ships: per environment, the user units of each dataset. The
-# simulator writes plain lines, so a Python traceback is joined to the record it belongs to.
+# The services whose logs it ships: per environment, the containers of each dataset, named like
+# their units. The simulator writes plain lines, so a Python traceback is joined to the record it
+# belongs to.
 filebeat_desktop_sources: >-
   {%- set sources = [] -%}
   {%- for env_name, env in bo_environments.items() -%}
-  {%-   set b2_units = b2_roles | map('regex_replace', '^(.*)$', 'b2-\\1-' ~ env_name) | list -%}
-  {%-   set _ = sources.append({'environment': env_name, 'dataset': 'bankops.b2', 'units': b2_units}) -%}
-  {%-   set _ = sources.append({'environment': env_name, 'dataset': 'bankops.cbssim', 'units': ['cbs-sim-' ~ env_name],
+  {%-   set b2_containers = b2_roles | map('regex_replace', '^(.*)$', 'b2-\\1-' ~ env_name) | list -%}
+  {%-   set _ = sources.append({'environment': env_name, 'dataset': 'bankops.b2', 'containers': b2_containers}) -%}
+  {%-   set _ = sources.append({'environment': env_name, 'dataset': 'bankops.cbssim', 'containers': ['cbs-sim-' ~ env_name],
                                'multiline': '^\\d{4}-\\d{2}-\\d{2} '}) -%}
-  {%-   set _ = sources.append({'environment': env_name, 'dataset': 'bankops.rabbitmq', 'units': env.rabbit_nodes}) -%}
-  {%-   set _ = sources.append({'environment': env_name, 'dataset': 'bankops.consul', 'units': env.consul_servers}) -%}
+  {%-   set _ = sources.append({'environment': env_name, 'dataset': 'bankops.rabbitmq', 'containers': env.rabbit_nodes}) -%}
+  {%-   set _ = sources.append({'environment': env_name, 'dataset': 'bankops.consul', 'containers': env.consul_servers}) -%}
   {%- endfor -%}
   {{ sources }}
+# Each data stream the shipper feeds, as a filter for the check that the desktop's logs arrive
+# there and not in logs-bankops.unknown-<environment>.
+filebeat_desktop_streams: >-
+  {%- set streams = {} -%}
+  {%- for source in filebeat_desktop_sources -%}
+  {%-   set _ = streams.update({'logs-' ~ source.dataset ~ '-' ~ source.environment:
+                               {'bool': {'filter': [{'term': {'data_stream.dataset': source.dataset}},
+                                                    {'term': {'data_stream.namespace': source.environment}}]}}}) -%}
+  {%- endfor -%}
+  {{ streams }}

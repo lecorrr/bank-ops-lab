@@ -6,7 +6,8 @@ filebeat.inputs:
 {% for source in filebeat_desktop_sources %}
   - type: journald
     id: {{ source.dataset | replace('.', '-') }}-{{ source.environment }}
-    include_matches.match: {{ source.units | map('regex_replace', '^(.*)$', '_SYSTEMD_USER_UNIT=\\1.service') | list | to_json }}
+    # What the container wrote, without podman's own lines from the unit (container ids, events).
+    include_matches.match: {{ source.containers | map('regex_replace', '^(.*)$', 'CONTAINER_NAME=\\1') | list | to_json }}
 {% if source.multiline is defined %}
     parsers:
       - multiline:

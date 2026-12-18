@@ -1,6 +1,14 @@
 # Filebeat for the services that run on the desktop as Quadlet units. It reads their logs from
 # your journal and ships them like the hosts' Filebeat, from a container on the lab networks, as
 # only containers there reach log01.
+- name: Require Logstash to know every dataset the desktop ships
+  ansible.builtin.assert:
+    that: filebeat_desktop_sources | map(attribute='dataset') | difference(log_datasets) | length == 0
+    fail_msg: >-
+      Logstash would file {{ filebeat_desktop_sources | map(attribute='dataset') | difference(log_datasets) | join(', ') }}
+      under bankops.unknown: add it to log_datasets (group_vars/all/logs.yml).
+    quiet: true
+
 - name: Check for the shipper's client certificate
   ansible.builtin.stat:
     path: "{{ lab_state_dir }}/pki/filebeat-{{ filebeat_desktop_host }}.crt"
@@ -73,26 +81,34 @@
          else 'started' }}
     scope: user
 
-# On first start the shipper sends what the journal holds of each service, so the desktop's logs
-# show up in Elasticsearch soon after it starts.
-- name: Wait until the desktop's logs reach Elasticsearch
+# On first start the shipper sends what the journal holds of each service, so each data stream it
+# feeds has the desktop's logs soon after it starts. Each stream is counted on its own: logs that
+# arrive but land in bankops.unknown do not count.
+- name: Wait until the desktop's logs reach their data streams
   block:
-    - name: Count the desktop's documents in the lab's data streams
+    - name: Count the desktop's documents in each data stream it feeds
       ansible.builtin.uri:
-        url: "{{ filebeat_desktop_elasticsearch_url }}/logs-bankops.*-*/_count"
+        url: "{{ filebeat_desktop_elasticsearch_url }}/logs-bankops.*-*/_search"
         method: POST
         body_format: json
         body:
+          size: 0
           query:
             term:
               host.name: "{{ filebeat_desktop_host }}"
+          aggs:
+            streams:
+              filters:
+                filters: "{{ filebeat_desktop_streams }}"
         url_username: elastic
         url_password: "{{ lookup('ansible.builtin.file', lab_secret_prefix ~ 'elasticsearch-elastic') }}"
         force_basic_auth: true
         ca_path: "{{ lab_state_dir }}/pki/ca.crt"
         use_proxy: false
       register: filebeat_desktop_arrived
-      until: filebeat_desktop_arrived.json.count | default(0) > 0
+      until: >-
+        (filebeat_desktop_arrived.json.aggregations.streams.buckets | default({})).values()
+        | map(attribute='doc_count') | select('gt', 0) | list | length == filebeat_desktop_streams | length
       retries: 30
       delay: 10
   rescue:
@@ -102,9 +118,14 @@
       changed_when: false
       failed_when: false
 
-    - name: Report that the desktop's logs do not arrive
+    - name: Report the data streams the desktop's logs do not reach
+      vars:
+        filebeat_desktop_counts: "{{ filebeat_desktop_arrived.json.aggregations.streams.buckets | default({}) }}"
       ansible.builtin.fail:
         msg: >-
-          No log of the desktop services reached Elasticsearch in 5 minutes. The shipper's log
-          ends with:
+          After 5 minutes Elasticsearch has no logs from the desktop in
+          {{ filebeat_desktop_streams.keys() | reject('in', filebeat_desktop_counts | dict2items
+             | selectattr('value.doc_count', 'gt', 0) | map(attribute='key') | list) | join(', ') }}.
+          Logs of a dataset that Logstash does not know land in logs-bankops.unknown-<environment>.
+          The shipper's log ends with:
           {{ filebeat_desktop_log.stdout_lines | default([]) | map('truncate', 300) | join(' | ') }}

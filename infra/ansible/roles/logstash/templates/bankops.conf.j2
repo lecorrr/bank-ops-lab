@@ -32,9 +32,9 @@ filter {
     mutate { id => "host-name" replace => { "[host][name]" => "%{[@metadata][client]}" } }
   }
 
-  # The environment comes from the inventory, and the dataset must be one of the lab's. The
-  # desktop runs services of both environments, so its shipper names each event's environment,
-  # which must be one of the lab's too.
+  # The environment comes from the inventory, and the dataset must be one of the lab's
+  # (log_datasets). The desktop runs services of both environments, so its shipper names each
+  # event's environment, which must be one of the lab's too.
   if [host][name] == "{{ filebeat_desktop_host }}" {
     if [data_stream][namespace] !~ /^({{ bo_env_names | join('|') }})$/ {
       mutate { id => "desktop-environment-unknown" replace => { "[data_stream][namespace]" => "unknown" } }
@@ -53,7 +53,7 @@ filter {
       override => true
     }
   }
-  if [data_stream][dataset] !~ /^bankops\.[a-z]+$/ {
+  if [data_stream][dataset] !~ /^({{ log_datasets | map('regex_escape') | join('|') }})$/ {
     mutate { id => "dataset-unknown" replace => { "[data_stream][dataset]" => "bankops.unknown" } }
   }
 

@@ -70,6 +70,13 @@
   replaces the CA key. `make telegram` writes its two files to disk before it reports success.
 - Fixed: the DBA scripts exited with Oracle's error number, which the shell cuts to 0 to 255, so
   an error numbered a multiple of 256 (ORA-01536, for one) exited 0. They exit 1 on any error.
+- Fixed: Logstash filed the B2 services' logs under `bankops.unknown`, because its check of
+  dataset names allowed letters only. The lab's datasets are now one list (`log_datasets`) that
+  the pipeline checks against and every shipper's role requires, and `make logging` checks that
+  the desktop's logs reach each data stream it feeds, not just any. Records filed under
+  `bankops.unknown` before the fix go when their week is up.
+- The desktop's shipper selects records by container name, so podman's own lines in a unit
+  (container ids, events) no longer reach the services' datasets.
 - Fixed: at one boot podman's ready signal for Oracle never reached systemd, although the database
   answered within a minute, so systemd held the B2 services back for 20 minutes and then stopped
   and restarted Oracle at its start timeout. Oracle's unit no longer waits for its health check;

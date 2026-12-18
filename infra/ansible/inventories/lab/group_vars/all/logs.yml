@@ -1,0 +1,12 @@
+# The datasets of the lab's logs, each the data stream logs-<dataset>-<environment>. Logstash
+# files anything else under bankops.unknown, and every shipper's datasets must be in this list.
+log_datasets:
+  - bankops.nginx
+  - bankops.traefik
+  - bankops.wildfly
+  - bankops.apache
+  - bankops.tomcat
+  - bankops.consul
+  - bankops.b2
+  - bankops.cbssim
+  - bankops.rabbitmq
