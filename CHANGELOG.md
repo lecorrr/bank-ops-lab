@@ -70,6 +70,8 @@
   replaces the CA key. `make telegram` writes its two files to disk before it reports success.
 - Fixed: the DBA scripts exited with Oracle's error number, which the shell cuts to 0 to 255, so
   an error numbered a multiple of 256 (ORA-01536, for one) exited 0. They exit 1 on any error.
+- The overview dashboard no longer draws Zabbix's lines across a time the lab was off: points
+  more than 90 minutes apart are not joined, so a power cut shows as a gap instead of a slope.
 - Fixed: Logstash filed the B2 services' logs under `bankops.unknown`, because its check of
   dataset names allowed letters only. The lab's datasets are now one list (`log_datasets`) that
   the pipeline checks against and every shipper's role requires, and `make logging` checks that
