@@ -2,6 +2,8 @@
 # environment; both environment networks reach it under the name "oracle".
 [Unit]
 Description=bank-ops-lab Oracle Database Free ({{ oracle_db_pdbs | join(', ') }})
+# Every start of Oracle, by Ansible, at boot or after a crash, runs the readiness check again.
+Wants=oracle-ready.service
 
 [Container]
 ContainerName=oracle
@@ -20,12 +22,14 @@ HealthInterval=30s
 HealthTimeout=20s
 HealthRetries=5
 HealthStartPeriod=15m
-Notify=healthy
+# Readiness is not signalled with Notify=healthy: when podman's signal goes missing, systemd
+# stops a healthy database at the start timeout. oracle-ready.service waits for the health
+# check instead, and its timeout leaves Oracle running.
 PodmanArgs=--memory=3g
 
 [Service]
-# The first start creates the databases and takes several minutes.
-TimeoutStartSec=1200
+# The start ends once the container runs; this covers pulling the image on a first install.
+TimeoutStartSec=900
 Restart=on-failure
 
 [Install]

@@ -2,8 +2,9 @@
 {% set env = bo_environments[item.env] %}
 [Unit]
 Description=bank-ops-lab B2 {{ item.role }} ({{ item.env }})
-Wants=oracle.service {{ env.rabbit_nodes[0] }}.service {{ env.consul_servers[0] }}.service cbs-sim-{{ item.env }}.service
-After=oracle.service {{ env.rabbit_nodes[0] }}.service {{ env.consul_servers[0] }}.service cbs-sim-{{ item.env }}.service
+# oracle-ready rather than oracle: Oracle's unit is active as soon as its container runs.
+Wants=oracle-ready.service {{ env.rabbit_nodes[0] }}.service {{ env.consul_servers[0] }}.service cbs-sim-{{ item.env }}.service
+After=oracle-ready.service {{ env.rabbit_nodes[0] }}.service {{ env.consul_servers[0] }}.service cbs-sim-{{ item.env }}.service
 
 [Container]
 ContainerName=b2-{{ item.role }}-{{ item.env }}

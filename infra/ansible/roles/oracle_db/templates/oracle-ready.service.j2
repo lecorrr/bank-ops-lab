@@ -1,0 +1,14 @@
+# Managed by Ansible (bank-ops-lab). Active once Oracle answers its health check: the B2 services
+# start after it, and Ansible starts it to wait for Oracle. A timeout fails only this unit, never
+# Oracle. It stops with Oracle and runs again on Oracle's next start.
+[Unit]
+Description=bank-ops-lab Oracle answers
+BindsTo=oracle.service
+After=oracle.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh -c 'until /usr/bin/podman healthcheck run oracle >/dev/null 2>&1; do sleep 5; done'
+# The first start creates the pluggable databases, which takes several minutes.
+TimeoutStartSec=1200

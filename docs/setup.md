@@ -228,7 +228,9 @@ After a reboot or a power cut everything comes back by itself: lingering keeps y
 services running without a login, Quadlet units start with the user session, and
 `podman-restart.service` starts the hosts. The hosts are up long before Oracle has opened its
 databases, so for a minute or two bo-web and the back office report not ready and Traefik keeps
-them out. `make smoke` then tells you whether it all works again.
+them out. The B2 services wait for `oracle-ready.service`, which turns active once Oracle
+answers its health check; `systemctl --user status oracle-ready` shows when that was.
+`make smoke` then tells you whether it all works again.
 
 A power cut in the middle of a run can also leave the files written in its last half minute
 empty. Check the repository first, as a pull just before the cut is the likeliest victim:

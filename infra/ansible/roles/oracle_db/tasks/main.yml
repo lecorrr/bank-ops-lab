@@ -20,14 +20,33 @@
     oracle_db_pdbs: "{{ bo_environments.values() | map(attribute='oracle_pdb') | list }}"
   register: oracle_db_unit
 
+- name: Create the directory of user units
+  ansible.builtin.file:
+    path: "{{ lab_systemd_user_dir }}"
+    state: directory
+    mode: "0755"
+
+- name: Install the unit that waits until Oracle answers
+  ansible.builtin.template:
+    src: oracle-ready.service.j2
+    dest: "{{ lab_systemd_user_dir }}/oracle-ready.service"
+    mode: "0644"
+
 # Quadlet turns the .container files into services on every daemon-reload.
 - name: Let systemd generate the unit
   ansible.builtin.systemd_service:
     daemon_reload: true
     scope: user
 
-- name: Start Oracle and wait until it reports healthy
+- name: Start Oracle
   ansible.builtin.systemd_service:
     name: oracle.service
     state: "{{ 'restarted' if oracle_db_unit.changed else 'started' }}"
     scope: user
+
+# Returns once the health check passes; on the first start that includes creating the databases.
+# Starting Oracle has usually begun the check already, and systemctl then waits for that job,
+# where the systemd module would see the unit activating and return at once.
+- name: Wait until Oracle answers  # noqa: command-instead-of-module (the module does not wait for a running job)
+  ansible.builtin.command: systemctl --user start oracle-ready.service
+  changed_when: false

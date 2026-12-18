@@ -70,6 +70,11 @@
   replaces the CA key. `make telegram` writes its two files to disk before it reports success.
 - Fixed: the DBA scripts exited with Oracle's error number, which the shell cuts to 0 to 255, so
   an error numbered a multiple of 256 (ORA-01536, for one) exited 0. They exit 1 on any error.
+- Fixed: at one boot podman's ready signal for Oracle never reached systemd, although the database
+  answered within a minute, so systemd held the B2 services back for 20 minutes and then stopped
+  and restarted Oracle at its start timeout. Oracle's unit no longer waits for its health check;
+  `oracle-ready.service`, a oneshot that runs the check, is what the B2 services and Ansible wait
+  for, and its timeout leaves Oracle running.
 - Fixed: `make apps` deployed only when the release file on a node changed, so a server that had
   lost its application (a rebuilt WildFly configuration, a disabled deployment) stayed down
   while the run reported ok. It now deploys whatever the server is not running, and ends by

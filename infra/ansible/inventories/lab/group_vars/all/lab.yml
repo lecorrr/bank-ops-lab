@@ -5,6 +5,7 @@ lab_state_dir: "{{ lookup('ansible.builtin.env', 'HOME') }}/.local/share/bank-op
 lab_secret_dir: "{{ lab_state_dir }}/secrets"
 lab_downloads_dir: "{{ lab_state_dir }}/downloads"
 lab_quadlet_dir: "{{ lookup('ansible.builtin.env', 'HOME') }}/.config/containers/systemd"
+lab_systemd_user_dir: "{{ lookup('ansible.builtin.env', 'HOME') }}/.config/systemd/user"
 lab_timezone: Europe/Kyiv
 lab_data: "{{ lookup('ansible.builtin.file', lab_repo_root ~ '/config/lab-data.yml') | from_yaml }}"
 

@@ -252,9 +252,14 @@ workflow does not allow.
   edited in the frontend and kept as its YAML export in `roles/zabbix_config/files/templates`;
   the module imports a file only when it differs from what Zabbix has.
 - **Hosts are long-lived systemd containers, middleware is Quadlet.** The hosts stand in for
-  VMs: Ansible installs packages and services over SSH and the result survives restarts.
-  Oracle, RabbitMQ, Consul and the Python services are what a team would run from images, so
-  they are Quadlet units with their state in named volumes and `Notify=healthy`.
+  VMs: Ansible installs packages and services over SSH and the result survives restarts. Oracle,
+  RabbitMQ, Consul and the Python services are what a team would run from images, so they are
+  Quadlet units with their state in named volumes. RabbitMQ, cbs-sim, Mailpit and B2 report
+  ready when their health check passes (`Notify=healthy`). Oracle does not: when podman's ready
+  signal goes missing, systemd stops the unit at its start timeout, and Oracle's must cover
+  creating the databases, so one boot lost 20 minutes and ended with a healthy database stopped.
+  Its readiness is `oracle-ready.service`, a oneshot that runs the health check: the B2 services
+  start after it, Ansible waits for it, and its timeout leaves Oracle running.
 - **Ops owns the messaging topology.** Exchanges, quorum queues, bindings and the
   delivery-limit policy are declared by Ansible through the management API. The services only
   check that they exist, and their RabbitMQ user cannot declare anything.
