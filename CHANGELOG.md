@@ -70,6 +70,10 @@
   replaces the CA key. `make telegram` writes its two files to disk before it reports success.
 - Fixed: the DBA scripts exited with Oracle's error number, which the shell cuts to 0 to 255, so
   an error numbered a multiple of 256 (ORA-01536, for one) exited 0. They exit 1 on any error.
+- Fixed: Elasticsearch was yellow from the start, which Zabbix reported, because three empty
+  indices that Kibana creates for threat intelligence ask for a replica one node cannot hold.
+  `make logging` now gives every such index a replica only once a second node can hold it, and
+  requires a green cluster.
 - The overview dashboard no longer draws Zabbix's lines across a time the lab was off: points
   more than 90 minutes apart are not joined, so a power cut shows as a gap instead of a slope.
 - Fixed: Logstash filed the B2 services' logs under `bankops.unknown`, because its check of

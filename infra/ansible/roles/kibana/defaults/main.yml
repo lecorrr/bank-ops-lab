@@ -3,6 +3,8 @@ kibana_heap_mb: 1024
 # Where people open Kibana: its port as published on the desktop's loopback.
 kibana_public_url: http://127.0.0.1:{{ (lab_publish | select('match', '.*:5601$') | first).split(':')[1] }}
 kibana_url: http://localhost:5601
+# Elasticsearch's API on the same host, for the settings of the indices Kibana creates.
+kibana_elasticsearch_url: https://localhost:9200
 kibana_tls_dir: /etc/kibana/tls
 # Secure settings, kept in Kibana's keystore rather than kibana.yml, each from the secret named.
 kibana_secure_settings:

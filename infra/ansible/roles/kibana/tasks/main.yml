@@ -121,5 +121,8 @@
       {{ kibana_log.stdout_lines | default([]) | map('truncate', 300) | join(' | ') }}
     quiet: true
 
+- name: Keep the cluster green on one node
+  ansible.builtin.include_tasks: replicas.yml
+
 - name: Create the data views of the lab's logs
   ansible.builtin.include_tasks: data_views.yml
