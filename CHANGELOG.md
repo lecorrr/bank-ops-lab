@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 - 2026-12-18
+
+Monitoring and logs: Zabbix and Grafana watch every host, service and the payment flow, and
+Elasticsearch keeps the logs of both environments and of the desktop's services.
 
 - mon01: Zabbix 7.0 LTS server and frontend on PostgreSQL 16, installed from the Zabbix
   repository and configured through its API.
