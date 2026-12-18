@@ -1,0 +1,162 @@
+# Everything OKD needs on the desktop that does not need root: CRC itself, its settings, the
+# lab's helpers and their units. crc setup does the rest with sudo (make okd-setup).
+
+- name: Read which of the VM's packages are installed
+  vars:
+    okd_host_dpkg_query: [dpkg-query, --show, "--showformat=${Package} ${db:Status-Abbrev}\\n"]
+  ansible.builtin.command:
+    argv: "{{ okd_host_dpkg_query + okd_host_packages }}"
+  register: okd_host_dpkg
+  changed_when: false
+  failed_when: false
+
+- name: Ask for the packages once
+  vars:
+    okd_host_installed: "{{ okd_host_dpkg.stdout_lines | select('search', ' ii ?$') | map('split') | map('first') | list }}"
+    okd_host_missing: "{{ okd_host_packages | difference(okd_host_installed) }}"
+  ansible.builtin.assert:
+    that: okd_host_missing | length == 0
+    fail_msg: >-
+      Install once what CRC's VM needs, then run this again:
+      sudo apt install {{ okd_host_missing | join(' ') }}
+    quiet: true
+
+- name: Create the directories of CRC's download and the lab's helpers
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0750"
+  loop: ["{{ okd_state_dir }}", "{{ okd_bin_dir }}"]
+
+- name: Create the directories on the VM's way to its disk
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0750"
+  loop: "{{ okd_host_vm_dirs }}"
+
+- name: Create the download cache
+  ansible.builtin.file:
+    path: "{{ lab_downloads_dir }}"
+    state: directory
+    mode: "0755"
+
+- name: Download CRC, checked against its pinned checksum, version {{ crc_version }}
+  ansible.builtin.get_url:
+    url: "{{ crc_download.url }}"
+    dest: "{{ lab_downloads_dir }}/{{ crc_download.file }}"
+    checksum: "{{ crc_download.checksum }}"
+    mode: "0644"
+    timeout: 120
+
+- name: Unpack CRC {{ crc_version }}
+  ansible.builtin.unarchive:
+    src: "{{ lab_downloads_dir }}/{{ crc_download.file }}"
+    dest: "{{ okd_state_dir }}"
+    remote_src: true
+    creates: "{{ okd_crc_binary }}"
+
+# A power cut while unpacking leaves a binary that exists but does not run.
+- name: Check that the unpacked crc runs
+  ansible.builtin.command:
+    argv: ["{{ okd_crc_binary }}", version]
+  register: okd_host_crc_version
+  changed_when: false
+  failed_when: false
+
+- name: Require crc {{ crc_version }}
+  ansible.builtin.assert:
+    that: "okd_host_crc_version.rc == 0 and ('CRC version: ' ~ crc_version) in okd_host_crc_version.stdout"
+    fail_msg: >-
+      {{ okd_crc_binary }} does not run as CRC {{ crc_version }}
+      ({{ (okd_host_crc_version.stderr or okd_host_crc_version.stdout or 'no output') | trim }}).
+      Remove {{ okd_crc_binary | dirname }} and run this again.
+    quiet: true
+
+- name: Point the lab's crc command at this version
+  ansible.builtin.file:
+    src: "{{ okd_crc_binary }}"
+    dest: "{{ okd_crc }}"
+    state: link
+
+# CRC reads its settings from this file; the lab owns it, so `crc config set` changes last until
+# the next run. The passwords make it secret.
+- name: Configure CRC for OKD
+  ansible.builtin.template:
+    src: crc.json.j2
+    dest: "{{ okd_crc_dir }}/crc.json"
+    mode: "0600"
+  no_log: true
+  diff: false
+
+# libvirt runs the VM as libvirt-qemu, which must reach its disk under ~/.crc, and Ubuntu creates
+# home directories 0750. Search permission lets it pass through to a path it knows without
+# listing or reading anything; the default entries hand it on to the directories CRC creates.
+- name: Let libvirt's QEMU user pass through your home directory
+  ansible.posix.acl:
+    path: "{{ okd_home }}"
+    entity: libvirt-qemu
+    etype: user
+    permissions: x
+    state: present
+
+- name: Find the unpacked OKD bundle
+  ansible.builtin.stat:
+    path: "{{ okd_host_bundle_dir }}"
+  register: okd_host_bundle
+
+- name: Let libvirt's QEMU user pass through CRC's directories, and the ones created below them
+  vars:
+    okd_host_acl_dirs: "{{ okd_host_vm_dirs + ([okd_host_bundle_dir] if okd_host_bundle.stat.exists else []) }}"
+  ansible.posix.acl:
+    path: "{{ item.0 }}"
+    entity: libvirt-qemu
+    etype: user
+    permissions: x
+    default: "{{ item.1 }}"
+    state: present
+  loop: "{{ okd_host_acl_dirs | product([false, true]) | list }}"
+  loop_control:
+    label: "{{ item.0 }}{{ ' (default for new ones)' if item.1 else '' }}"
+
+- name: Install the lab's OKD helpers
+  ansible.builtin.copy:
+    src: "{{ lab_repo_root }}/tools/okd/src/okdtools/{{ item.source }}"
+    dest: "{{ okd_bin_dir }}/{{ item.name }}"
+    mode: "0755"
+  loop:
+    - {source: crc_ports.py, name: okd-ports}
+    - {source: memory.py, name: okd-memory}
+
+- name: Create the directory of user units
+  ansible.builtin.file:
+    path: "{{ lab_systemd_user_dir }}"
+    state: directory
+    mode: "0755"
+
+- name: Install the units of OKD and of the port watcher
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "{{ lab_systemd_user_dir }}/{{ item }}"
+    mode: "0644"
+  loop: [okd.service, okd-ports.service]
+
+# What `systemctl --user enable` would do, without needing crc-daemon.service, which only crc setup
+# creates: the watcher starts whenever CRC's daemon starts, however that happens.
+- name: Create the list of units CRC's daemon pulls in
+  ansible.builtin.file:
+    path: "{{ lab_systemd_user_dir }}/crc-daemon.service.wants"
+    state: directory
+    mode: "0755"
+
+- name: Start the port watcher with CRC's daemon
+  ansible.builtin.file:
+    src: ../okd-ports.service
+    dest: "{{ lab_systemd_user_dir }}/crc-daemon.service.wants/okd-ports.service"
+    state: link
+    force: true
+
+- name: Let systemd read the units
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+    scope: user

@@ -1,0 +1,14 @@
+# Moves every port that CRC's daemon forwards from beyond loopback to 127.0.0.1, for as long as
+# the daemon runs. crc-daemon.service.wants/ starts it with the daemon, however that is started.
+[Unit]
+Description=bank-ops-lab keeps OKD's forwarded ports on loopback
+BindsTo=crc-daemon.service
+After=crc-daemon.service
+
+[Service]
+ExecStart=/usr/bin/python3 -I {{ okd_bin_dir }}/okd-ports watch
+Restart=on-failure
+RestartSec=5s
+
+[Install]
+WantedBy=crc-daemon.service

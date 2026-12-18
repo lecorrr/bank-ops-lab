@@ -1,6 +1,6 @@
 # Secrets the lab generates once per desktop; an existing file is never overwritten, so
 # re-running keeps every password. kind decides the format:
-#   password  24 letters and digits (Oracle, RabbitMQ, Apache, WildFly, Zabbix, Elasticsearch)
+#   password  24 letters and digits (Oracle, RabbitMQ, Apache, WildFly, Zabbix, Elasticsearch, OKD)
 #   token     40 letters and digits (the cbs-sim admin token)
 #   uuid      a UUID (Consul ACL token SecretID and AccessorID)
 #   gossip    32 random bytes, base64 (Consul gossip encryption key)
@@ -25,6 +25,8 @@ lab_secrets_global:
   - {name: grafana-secret-key, kind: psk}
   - {name: zabbix-grafana, kind: password}
   - {name: elasticsearch-grafana, kind: password}
+  - {name: okd-kubeadmin, kind: password}
+  - {name: okd-developer, kind: password}
 
 lab_secrets_per_env:
   - {name: db-owner, kind: password}

@@ -1,0 +1,178 @@
+# Starts OKD when it does not run and checks it: on loopback only, settled, its console answering
+# under a certificate that verifies, and no pod able to reach the desktop.
+
+- name: Check that crc setup has prepared this desktop
+  ansible.builtin.command:
+    argv: ["{{ okd_crc }}", setup, --check-only]
+  register: okd_cluster_setup
+  changed_when: false
+  failed_when: false
+
+- name: Ask for make okd-setup
+  ansible.builtin.assert:
+    that: okd_cluster_setup.rc == 0
+    fail_msg: >-
+      crc setup has not finished on this desktop:
+      {{ ((okd_cluster_setup.stderr_lines + okd_cluster_setup.stdout_lines) | select | list)[-3:] | join(' / ') }}.
+      Run make okd-setup; when it asks you to log in again, reboot and run it once more.
+    quiet: true
+
+- name: Read whether OKD runs
+  ansible.builtin.systemd_service:
+    name: okd.service
+    scope: user
+  register: okd_cluster_unit
+
+- name: Remember whether OKD ran before this run
+  ansible.builtin.set_fact:
+    okd_cluster_running: "{{ okd_cluster_unit.status.ActiveState == 'active' }}"
+
+- name: Check that the VM's memory is available, with room to spare
+  ansible.builtin.command:
+    argv:
+      - /usr/bin/python3
+      - -I
+      - "{{ okd_bin_dir }}/okd-memory"
+      - guard
+      - --need-mib={{ okd_memory_mib }}
+      - --headroom-mib={{ okd_memory_headroom_mib }}
+  register: okd_cluster_memory
+  changed_when: false
+  failed_when: false
+  when: not okd_cluster_running
+
+- name: Report what uses the memory OKD needs
+  ansible.builtin.fail:
+    msg: "{{ okd_cluster_memory.stdout_lines }}"
+  when: not okd_cluster_running and okd_cluster_memory.rc != 0
+
+- name: Read the listening TCP sockets and their owners
+  ansible.builtin.command: ss -ltnpH
+  register: okd_cluster_sockets
+  changed_when: false
+  when: not okd_cluster_running
+
+# CRC opens 443 and the HTTP port on every interface, so any listener on those ports is in the
+# way. CRC's own daemon may still hold its forwards from a VM that stopped some other way; crc
+# start reuses them, and okd-ports release clears the rest.
+- name: Require the ports CRC opens to be free
+  vars:
+    okd_cluster_taken: >-
+      {{ okd_cluster_sockets.stdout_lines
+         | select('search', '[]:](' ~ okd_cluster_ports | join('|') ~ ') ')
+         | reject('search', 'users:.."crc",') | list }}
+  ansible.builtin.assert:
+    that: okd_cluster_taken | length == 0
+    fail_msg: >-
+      CRC needs ports {{ okd_cluster_ports | join(', ') }}, and something else listens on
+      {{ okd_cluster_taken | map('split') | map(attribute='3') | join(', ') }}. Find it with
+      sudo ss -ltnp; docker-proxy means a Docker container: docker ps --filter publish=PORT.
+    quiet: true
+  when: not okd_cluster_running
+
+- name: Start OKD
+  when: not okd_cluster_running
+  block:
+    - name: Start the VM and the cluster (10 minutes or more on the first start)  # noqa: command-instead-of-module (a failure needs the journal, below)
+      ansible.builtin.command: systemctl --user start okd.service
+      changed_when: true
+
+  rescue:
+    - name: Read why OKD did not start
+      ansible.builtin.command: journalctl --user --unit okd.service --since -40min --no-pager --output cat --lines 25
+      register: okd_cluster_journal
+      changed_when: false
+
+    - name: Report why OKD did not start
+      ansible.builtin.fail:
+        msg: "{{ [ansible_failed_result.stderr | default('')] + okd_cluster_journal.stdout_lines }}"
+
+- name: Read CRC's forwards until each listens on loopback, the router's HTTPS port among them
+  ansible.builtin.command:
+    argv: [/usr/bin/python3, -I, "{{ okd_bin_dir }}/okd-ports", check, "--expect=127.0.0.1:{{ okd_ingress_https_port }}"]
+  register: okd_cluster_forwards
+  changed_when: false
+  failed_when: false
+  retries: 5
+  delay: 2
+  until: okd_cluster_forwards.rc == 0
+
+- name: Require every forward on loopback, the router's HTTPS port among them
+  ansible.builtin.assert:
+    that: okd_cluster_forwards.rc == 0
+    fail_msg: >-
+      {{ okd_cluster_forwards.stdout_lines | select('match', 'FAIL: ') | map('regex_replace', '^FAIL: ', '')
+         | join('; ') or okd_cluster_forwards.stderr }}. okd-ports should have moved them;
+      journalctl --user -u okd-ports says why it did not.
+    quiet: true
+
+- name: Read the listening TCP sockets again
+  ansible.builtin.command: ss -ltnH
+  register: okd_cluster_listening
+  changed_when: false
+
+# The daemon's list above is one source; the kernel's sockets are another.
+- name: Require the kernel to agree that OKD's ports listen on loopback only
+  vars:
+    okd_cluster_exposed: >-
+      {{ okd_cluster_listening.stdout_lines | map('split') | map(attribute='3')
+         | select('search', ':(' ~ okd_cluster_ports | join('|') ~ ')$')
+         | reject('match', '(127.0.0.1|.::1.):') | list }}
+  ansible.builtin.assert:
+    that: okd_cluster_exposed | length == 0
+    fail_msg: >-
+      Listening beyond loopback: {{ okd_cluster_exposed | join(', ') }}. okd-ports should have moved
+      them; journalctl --user -u okd-ports says why it did not.
+    quiet: true
+
+- name: Wait until CRC reports the cluster running
+  ansible.builtin.command:
+    argv: ["{{ okd_crc }}", status, --output, json]
+  register: okd_cluster_status
+  changed_when: false
+  failed_when: false
+  retries: 60
+  delay: 10
+  until: okd_cluster_status.rc == 0 and (okd_cluster_status.stdout | from_json).openshiftStatus | default('') == 'Running'
+
+- name: Read the router's certificate authority
+  ansible.builtin.command:
+    argv: ["{{ okd_oc }}", get, configmap, default-ingress-cert, --namespace=openshift-config-managed, "--output=jsonpath={.data.ca-bundle\\.crt}"]
+  environment: "{{ okd_cluster_env }}"
+  register: okd_cluster_ingress_ca
+  changed_when: false
+
+- name: Keep the router's certificate authority for curl and the browser
+  ansible.builtin.copy:
+    content: "{{ okd_cluster_ingress_ca.stdout | trim }}\n"
+    dest: "{{ okd_state_dir }}/ingress-ca.crt"
+    mode: "0644"
+
+# crc start maps the console's name to 127.0.0.1 in /etc/hosts.
+- name: Check that the console answers on loopback, under a certificate that verifies
+  ansible.builtin.uri:
+    url: https://{{ okd_console_host }}/
+    ca_path: "{{ okd_state_dir }}/ingress-ca.crt"
+    status_code: 200
+  register: okd_cluster_console
+  retries: 12
+  delay: 5
+  until: okd_cluster_console.status == 200
+
+- name: Fence the desktop off from the pods
+  ansible.builtin.import_tasks: fence.yml
+
+- name: Report how to reach OKD
+  vars:
+    okd_cluster_report: "{{ okd_cluster_status.stdout | from_json }}"
+  ansible.builtin.debug:
+    msg:
+      - "OKD {{ okd_cluster_report.openshiftVersion | default(okd_version) }} runs, on loopback only."
+      - >-
+        Memory in the VM: {{ '%.1f' | format(okd_cluster_report.ramUsage | default(0) / 2**30) }} of
+        {{ '%.1f' | format(okd_cluster_report.ramSize | default(0) / 2**30) }} GiB in use;
+        disk {{ '%.1f' | format(okd_cluster_report.diskUsage | default(0) / 2**30) }} of
+        {{ '%.1f' | format(okd_cluster_report.diskSize | default(0) / 2**30) }} GiB.
+      - "Console: https://{{ okd_console_host }} as kubeadmin, password in {{ lab_secret_prefix }}okd-kubeadmin"
+      - "oc: export KUBECONFIG={{ okd_kubeconfig }} and run {{ okd_oc }} (system:admin)"
+      - "{{ okd_cluster_fence_report }}"

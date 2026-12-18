@@ -37,6 +37,10 @@ The lab publishes loopback ports 1521, 2201 to 2207, 5672, 5673, 8088, 8089, 809
 running; the first playbook stops with the port and the command to find its owner if something
 already listens there.
 
+OKD, when it runs, adds 443, 2222, 6443 and 18480 on loopback. While its VM boots, CRC opens 443
+and 18480 on every interface for up to two seconds, so nothing else may listen on those two at
+all; `make okd-up` names whatever does.
+
 ### Memory maps
 
 Elasticsearch on log01 needs the kernel to allow at least 262144 memory maps per process, a
@@ -159,7 +163,52 @@ Zabbix raises a problem when logs stop arriving: Filebeat's problems show on the
 the logs (the desktop's on the host **Desktop Filebeat**), Logstash's on log01, and each
 problem's description names the log to read first.
 
-## 5. Where things are
+## 5. OKD, on demand
+
+OKD 4.22 runs as a single node in a VM that CRC 2.64.0 manages. It is not part of `make site` and
+does not start at boot: the VM needs at least 10.5 GiB and keeps all of it while it runs, so it
+runs while you work with it.
+
+Once per desktop, install libvirt, QEMU and the VM's firmware, then let CRC prepare the host:
+
+```bash
+sudo apt install libvirt-daemon-system libvirt-clients qemu-system-x86 ovmf acl
+make okd-setup
+```
+
+`make okd-setup` downloads CRC, writes its settings and runs `crc setup`, which asks for your
+password for its own changes: your user joins the libvirt group, the crc binary may open ports
+below 1024, /dev/vsock gets a udev rule and its module loads at boot, AppArmor's libvirt template
+gets a line for CRC's disk images, and a setuid helper in `~/.crc/bin` keeps the cluster's names
+in /etc/hosts. The first run stops and asks you to log in again: reboot instead, so that your user
+services get the libvirt group as well, and run `make okd-setup` once more. That run downloads
+the OKD bundle, about 5 GB, and checks its signature.
+
+Then, whenever you need OKD:
+
+```bash
+make okd-up      # 10 minutes or more on the first start
+make okd-down
+```
+
+`make okd-up` starts nothing while less than the VM's memory and 2 GiB more is available, and
+lists what uses memory instead. Once OKD runs, it checks that every port CRC forwards listens on
+loopback only, that the console answers under a certificate that verifies, and from a pod that
+no pod reaches the desktop.
+
+| Open | Log in with |
+|---|---|
+| https://console-openshift-console.apps-crc.testing | `kubeadmin`, password in `secrets/okd-kubeadmin` |
+| `oc` on the desktop | `export KUBECONFIG=~/.crc/machines/crc/kubeconfig`, then `~/.crc/bin/oc/oc`: system:admin |
+
+The router's certificates come from OKD's own CA, which `make okd-up` saves; to trust it in
+Chrome:
+
+```bash
+certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n okd-ingress -i ~/.local/share/bank-ops-lab/okd/ingress-ca.crt
+```
+
+## 6. Where things are
 
 Generated once per machine, never in the repository:
 
@@ -170,7 +219,9 @@ Generated once per machine, never in the repository:
 | `pki/edge-<env>.crt`, `pki/log01.crt` | the edges' and log01's certificates, valid for 397 days; `make lab` issues a new one in the last 30 days, and `make hosts` and `make logging` install them |
 | `pki/filebeat-<host>.crt` | each environment host's client certificate, which names the host to Logstash; `make logging` installs them |
 | `ssh/id_ed25519`, `known_hosts` | Ansible's key for the hosts and their pinned host keys |
-| `downloads/` | WildFly, Tomcat, the Oracle driver and Traefik, checked against their checksums |
+| `downloads/` | WildFly, Tomcat, the Oracle driver, Traefik and CRC, checked against their checksums |
+| `okd/` | the unpacked CRC, and OKD's router CA (`ingress-ca.crt`) |
+| `bin/` | `crc`, and the lab's `okd-ports` and `okd-memory` |
 
 | Open | Log in with |
 |---|---|
@@ -200,7 +251,7 @@ curl --cacert $S/pki/ca.crt -H "Authorization: Bearer $(cat $S/secrets/prod-clie
      https://bo.localhost:8443/bo-web/api/v1/documents
 ```
 
-## 6. Day to day
+## 7. Day to day
 
 ```bash
 systemctl --user list-units 'oracle*' 'rabbit*' 'consul*' 'cbs-sim-*' 'b2-*' mailpit
@@ -242,6 +293,20 @@ may not start: remove it with `podman rm -f <host>` and run `make lab` again. A 
 `make hosts` unpacks WildFly, Tomcat or Traefik can leave a partial install that later runs take
 as done: remove its directory under `/opt` on that host and run `make hosts` again.
 
+OKD:
+
+```bash
+systemctl --user status okd okd-ports
+journalctl --user -u okd -u okd-ports            # crc start's progress, every port moved
+~/.local/share/bank-ops-lab/bin/crc status
+~/.local/share/bank-ops-lab/bin/okd-ports check  # CRC's forwards, all on loopback
+~/.local/share/bank-ops-lab/bin/okd-memory report
+```
+
+OKD does not come back after a reboot or a power cut, as it never starts at boot: run
+`make okd-up` again. If its VM does not start after a power cut, delete it and let the next start
+create a new one: `~/.local/share/bank-ops-lab/bin/crc delete`, then `make okd-up`.
+
 After changing code, `make apps` rebuilds and redeploys: bo-web one node at a time, the B2
 images only if they changed. A change to WildFly's configuration script restarts WildFly from a
 clean configuration without bo-web, so run `make hosts apps` together.
@@ -249,7 +314,19 @@ clean configuration without bo-web, so run `make hosts apps` together.
 The hosts are created once and only started afterwards, so a new port or memory limit in the
 inventory needs the host recreated: `podman rm -f app01`, then `make lab hosts apps`.
 
-## 7. Starting over
+## 8. Starting over
+
+OKD first, as the last step below removes `crc` with the rest. `crc cleanup` undoes what
+`crc setup` changed and asks for your password:
+
+```bash
+make okd-down
+~/.local/share/bank-ops-lab/bin/crc delete
+~/.local/share/bank-ops-lab/bin/crc cleanup
+rm ~/.config/systemd/user/{okd,okd-ports}.service ~/.config/systemd/user/crc-daemon.service.wants/okd-ports.service
+```
+
+Then the lab:
 
 ```bash
 systemctl --user stop 'b2-*' 'cbs-sim-*' 'rabbit*' 'consul*' oracle mailpit
@@ -264,6 +341,21 @@ rm -rf ~/.local/share/bank-ops-lab
 
 ## Troubleshooting
 
+- **`make okd-up` fails at "Ask for make okd-setup".** The message ends with what `crc setup`
+  found missing. "logout, re-login" means the libvirt group is not active yet: reboot, then
+  `make okd-setup` again.
+- **`make okd-up` fails at "Report what uses the memory OKD needs".** The message lists the lab's
+  containers, Docker's and your apps by memory; close or stop what you can do without, or run
+  `make okd-up` when you need less of the rest.
+- **`make okd-up` fails at "Require the ports CRC opens to be free".** The message names the
+  address; `sudo ss -ltnp 'sport = :443'` names the program.
+- **`make okd-up` fails at "Report why OKD did not start".** The message ends with crc start's own
+  lines. "Cannot access storage file" means libvirt-qemu cannot reach the VM's disk: compare
+  `getfacl ~ ~/.crc ~/.crc/machines ~/.crc/machines/crc` with the ACLs in ARCHITECTURE.md.
+- **`make okd-up` fails at "Require CRC's API out of every pod's reach".** A pod reached CRC's
+  daemon at 192.168.127.254: `oc get adminnetworkpolicy bankops-desktop -o yaml` shows whether the
+  fence is there. "The probe pod did not run" means it never started, often an image pull:
+  `oc get events -n bankops-probe`.
 - **The middleware playbook waits on Oracle for minutes.** Expected on the first start; follow
   it with `journalctl --user -u oracle -f`.
 - **A RabbitMQ node does not join.** `podman exec rabbit1 rabbitmq-diagnostics cluster_status`.

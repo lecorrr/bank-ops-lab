@@ -1,0 +1,26 @@
+# OKD runs as a single node in a VM that CRC manages, on demand: make okd-up starts it and
+# make okd-down stops it. The VM keeps all of its memory while it runs.
+okd_cpus: 6
+okd_memory_mib: 10752  # CRC's minimum for OKD
+okd_disk_gib: 40
+# What must stay available beside the VM before okd-up starts it.
+okd_memory_headroom_mib: 2048
+
+# CRC forwards the router's ports from every interface of the desktop; okd-ports moves them to
+# 127.0.0.1 right away. Port 80 is taken on the desktop, so the HTTP one gets a free port.
+okd_ingress_http_port: 18480
+okd_ingress_https_port: 443
+
+okd_home: "{{ lookup('ansible.builtin.env', 'HOME') }}"
+okd_crc_dir: "{{ okd_home }}/.crc"
+okd_state_dir: "{{ lab_state_dir }}/okd"
+okd_bin_dir: "{{ lab_state_dir }}/bin"
+okd_crc: "{{ okd_bin_dir }}/crc"
+okd_crc_binary: "{{ okd_state_dir }}/crc-linux-{{ crc_version }}-amd64/crc"
+# Both are CRC's own: the oc client it unpacks, and a kubeconfig of system:admin with a client
+# certificate, which Ansible uses.
+okd_oc: "{{ okd_crc_dir }}/bin/oc/oc"
+okd_kubeconfig: "{{ okd_crc_dir }}/machines/crc/kubeconfig"
+okd_console_host: console-openshift-console.apps-crc.testing
+# CRC's virtual network: the address at which the VM reaches the desktop's loopback.
+okd_desktop_address: 192.168.127.254

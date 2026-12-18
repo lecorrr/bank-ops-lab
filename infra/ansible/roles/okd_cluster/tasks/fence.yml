@@ -1,0 +1,80 @@
+# CRC's daemon answers inside the VM's network at the desktop's address; an AdminNetworkPolicy
+# keeps every pod away from it, and a pod checks that it stays out of reach.
+
+- name: Find the AdminNetworkPolicy API
+  ansible.builtin.command:
+    argv: ["{{ okd_oc }}", api-resources, --api-group=policy.networking.k8s.io, --output=name]
+  environment: "{{ okd_cluster_env }}"
+  register: okd_cluster_policy_api
+  changed_when: false
+
+- name: Require the AdminNetworkPolicy API
+  ansible.builtin.assert:
+    that: "'adminnetworkpolicies.policy.networking.k8s.io' in okd_cluster_policy_api.stdout_lines"
+    fail_msg: >-
+      This cluster has no AdminNetworkPolicy API. In policy.networking.k8s.io it serves:
+      {{ okd_cluster_policy_api.stdout_lines | join(', ') or 'nothing' }}.
+    quiet: true
+
+- name: Create the namespace for probes
+  ansible.builtin.command:
+    argv: ["{{ okd_oc }}", apply, --filename=-]
+    stdin: "{{ lookup('ansible.builtin.template', 'probe-namespace.yaml.j2') }}"
+  environment: "{{ okd_cluster_env }}"
+  register: okd_cluster_probe_ns
+  changed_when: okd_cluster_probe_ns.stdout is not search('unchanged$')
+
+- name: Find the image of the cluster's own oc client, which has bash
+  ansible.builtin.command:
+    argv: ["{{ okd_oc }}", get, istag, "cli:latest", --namespace=openshift, "--output=jsonpath={.image.dockerImageReference}"]
+  environment: "{{ okd_cluster_env }}"
+  register: okd_cluster_cli_image
+  changed_when: false
+
+- name: Read whether the fence exists
+  ansible.builtin.command:
+    argv: ["{{ okd_oc }}", get, adminnetworkpolicy, bankops-desktop, --ignore-not-found, --output=name]
+  environment: "{{ okd_cluster_env }}"
+  register: okd_cluster_fence_found
+  changed_when: false
+
+# On the first start the fence does not exist yet, and a probe shows what it is about to close.
+- name: Try CRC's API from a pod, before the fence
+  ansible.builtin.include_tasks: probe.yml
+  vars:
+    okd_cluster_probe_label: before
+  when: okd_cluster_fence_found.stdout == ''
+
+- name: Put up the fence
+  ansible.builtin.command:
+    argv: ["{{ okd_oc }}", apply, --filename=-]
+    stdin: "{{ lookup('ansible.builtin.template', 'desktop-fence.yaml.j2') }}"
+  environment: "{{ okd_cluster_env }}"
+  register: okd_cluster_fence
+  changed_when: okd_cluster_fence.stdout is not search('unchanged$')
+
+- name: Try CRC's API from a pod, behind the fence
+  ansible.builtin.include_tasks: probe.yml
+  vars:
+    okd_cluster_probe_label: behind
+
+- name: Require CRC's API out of every pod's reach
+  ansible.builtin.assert:
+    that:
+      - "'probe-started' in okd_cluster_probes.behind"
+      - "'probe-reached' not in okd_cluster_probes.behind"
+    fail_msg: >-
+      {{ 'A pod reached' if 'probe-reached' in okd_cluster_probes.behind else
+         'The probe pod did not run, so nothing shows whether pods reach' }}
+      CRC's API at {{ okd_desktop_address }}:80. Its output: {{ okd_cluster_probes.behind | trim }}
+    quiet: true
+
+- name: Summarize the fence
+  vars:
+    okd_cluster_before: "{{ okd_cluster_probes.before | default('') }}"
+  ansible.builtin.set_fact:
+    okd_cluster_fence_report: >-
+      Pods are fenced off from the desktop ({{ okd_desktop_address }}): a probe pod is blocked from
+      CRC's API{{ ', which it reached before the fence went up' if 'probe-reached' in okd_cluster_before
+      else ', which it could not reach before the fence either' if 'probe-started' in okd_cluster_before
+      else '' }}.

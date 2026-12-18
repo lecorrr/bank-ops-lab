@@ -1,0 +1,18 @@
+# OKD {{ okd_version }} through CRC {{ crc_version }}; make okd-up starts it, and it never starts at
+# boot. Starting it pulls in the port watcher and with it CRC's daemon.
+[Unit]
+Description=bank-ops-lab OKD {{ okd_version }}
+Requires=okd-ports.service
+After=okd-ports.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStartPre=/usr/bin/python3 -I {{ okd_bin_dir }}/okd-memory guard --need-mib {{ okd_memory_mib }} --headroom-mib {{ okd_memory_headroom_mib }}
+ExecStartPre=/usr/bin/python3 -I {{ okd_bin_dir }}/okd-ports release
+# crc start ends by printing the kubeadmin and developer passwords on stdout, so only its stderr,
+# where its progress goes, reaches the journal. The passwords are in the lab's secrets.
+ExecStart=/bin/sh -c 'exec {{ okd_crc }} start >/dev/null'
+ExecStop={{ okd_crc }} stop
+TimeoutStartSec=30min
+TimeoutStopSec=10min

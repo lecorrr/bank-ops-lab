@@ -1,0 +1,15 @@
+- name: Stop OKD and give its memory back
+  hosts: controller
+  gather_facts: false
+  tasks:
+    # ExecStop is crc stop: it shuts the VM down and removes every forward of CRC's daemon.
+    - name: Stop the cluster and the VM
+      ansible.builtin.systemd_service:
+        name: okd.service
+        state: stopped
+        scope: user
+
+    - name: Require that nothing CRC forwarded is left listening beyond loopback
+      ansible.builtin.command:
+        argv: [/usr/bin/python3, -I, "{{ okd_bin_dir }}/okd-ports", check]
+      changed_when: false

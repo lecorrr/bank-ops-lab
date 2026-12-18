@@ -203,6 +203,51 @@ checks alone add access log lines every minute), when Elasticsearch refuses a do
 Logstash then drops, and when Filebeat or Logstash stops answering. While Elasticsearch is away,
 the logs wait in Logstash's persistent queue, whose size Zabbix records as well.
 
+## OKD
+
+OKD 4.22 runs as a single node in a VM that CRC 2.64.0 manages, the last CRC release whose OKD
+bundle is 4.x. It runs on demand: the VM needs at least 10.5 GiB and keeps all of it while it runs,
+more than the desktop can spare for good beside the lab and everything else on it. `make okd-up`
+starts it once the VM's memory and 2 GiB more are available, and lists what uses memory when they
+are not; `make okd-down` stops it.
+
+```
+ desktop                                         CRC's VM (192.168.127.2)
+ crc daemon (user service) --forwards--------->  API 6443, SSH 22, router 443 and 80
+   127.0.0.1:6443, :2222, :443, :18480           pods --egress--> 192.168.127.254 = desktop loopback
+ okd-ports: moves every forward to loopback         (AdminNetworkPolicy: denied)
+```
+
+CRC networks the VM in user mode: its daemon, a user service, runs the VM's network in userspace
+and forwards ports from the desktop into it. It forwards the API and SSH on loopback, but the
+router's ports on every interface of the desktop, before it boots the VM. okd-ports, a user
+service that starts whenever the daemon does, moves each forward that listens beyond loopback to
+127.0.0.1 on the same port within two seconds, before anything in the VM answers behind it. The
+desktop's port 80 is taken, so the router's HTTP port is 18480; the HTTPS one stays 443, where
+the console and OAuth expect it. `make okd-up` checks the result in the daemon's list of
+forwards and in the kernel's listening sockets. crc start maps the cluster's names to 127.0.0.1
+in /etc/hosts.
+
+With host access on, which is how bo-web on OKD will reach Oracle, the VM reaches the desktop's
+loopback at 192.168.127.254 (host.crc.testing). At the same address CRC's daemon serves its port-forwarding
+API to the VM, without authentication: whatever reaches it can open ports on the desktop's
+interfaces, close the loopback ones, or replace a file in your home with a socket. An
+AdminNetworkPolicy, which takes precedence over every namespace's own policies, denies all pods
+that address. On the first start `make okd-up` runs a pod against the API before the fence goes
+up and again behind it, and every run checks that it stays out of reach. Processes on the node's
+own network (the node itself and host-network pods) are not subject to the policy.
+
+libvirt runs the VM as libvirt-qemu, which must reach its disk under `~/.crc`, and Ubuntu creates
+home directories 0750. The lab gives libvirt-qemu search permission on your home and on CRC's
+directories through ACLs: it can pass through to a path it knows, never list or read them. CRC
+would create the VM's own directory 0700, which no ACL gets through, so the lab creates it first.
+
+CRC's settings are a file the lab writes (`~/.crc/crc.json`), so they come from the repository:
+the OKD preset, 6 CPUs, 10.5 GiB, user-mode networking with host access, no home directory shared
+into the VM, no telemetry, and the kubeadmin and developer passwords generated per machine
+(CRC's default developer password is `developer`). Ansible works on the cluster as system:admin
+through CRC's kubeconfig, which authenticates with a client certificate.
+
 ## Environments and ports
 
 prod and test share one Oracle instance (one PDB each) and nothing else. Every port is
@@ -223,6 +268,8 @@ published on the desktop's loopback only.
 | Logstash's Beats input on log01 | 5044, on both environment networks, not published | |
 | Counters of the desktop's Filebeat | 5066, on both environment networks, not published | |
 | Mailpit web inbox | 18025 (both environments) | |
+| OKD's router (console, OAuth, routes), HTTPS and HTTP | | 443, 18480 |
+| OKD's API, SSH to its VM | | 6443, 2222 |
 
 ## Who may call whom
 
@@ -242,7 +289,8 @@ published on the desktop's loopback only.
 | Filebeat (every environment host, and the desktop's shipper) | Logstash's Beats input on log01, with its client certificate |
 | Logstash (log01) | Elasticsearch on the same host as logstash_writer, which may only add documents to `logs-bankops.*-*` |
 | Zabbix Java gateway (mon01) | Tomcat's JMX port 9010 on bo01 and test01, as the read-only `zabbix` user; WildFly's management port 9990 on app01, app02 and test01, as `zabbix` in WildFly's Monitor role |
-| Ansible | everything, through SSH, the management APIs and `podman exec` |
+| pods in OKD | not the desktop: an AdminNetworkPolicy denies them 192.168.127.254 |
+| Ansible | everything, through SSH, the management APIs and `podman exec`; OKD as system:admin |
 
 The database grants mirror this: `bo_web` reads clients and accounts and inserts submissions,
 `bo_backoffice` reads documents and executes `bo_review`, `bo_b2` executes `bo_processing` and
@@ -302,6 +350,13 @@ workflow does not allow.
 - **The desktop's logs stay in the journal.** The services keep podman's journal logging, so
   `journalctl --user` shows them as before, and the shipper reads the same journal instead of
   each service writing a file for it.
+- **OKD runs on demand.** The VM keeps all of its 10.5 GiB while it runs, which the desktop
+  cannot spare for good beside the lab, so `make okd-up` starts it when there is room and
+  `make okd-down` gives the memory back. It never starts at boot.
+- **Nothing CRC forwards listens beyond loopback.** CRC has no setting for it, so a user service
+  moves the router's ports as soon as CRC opens them, and `make okd-up` checks the daemon's list
+  and the kernel's sockets. A firewall rule would have done it too, next to Docker's rules in the
+  same tables.
 - **Secrets are generated per machine.** The lab_secrets role writes them to
   `~/.local/share/bank-ops-lab/secrets` (mode 0600) and nothing secret enters the repository or
   a command line: passwords reach Oracle on stdin, containers get Podman secrets, files on the
@@ -330,6 +385,9 @@ payments, and the services between them.
 | Grafana leaks or changes monitoring data | Its admin password and encryption key are generated per machine and reach it as files (mode 0640, group grafana); its Zabbix and Elasticsearch users may only read; sign-up and anonymous access are off; it listens on loopback and is published through mon01's Nginx on the desktop's loopback |
 | Someone reads or changes the logs | Every Elasticsearch caller logs in over TLS; Kibana and the API are published on loopback only; Zabbix's user may only monitor the cluster, Logstash's only add documents to the lab's data streams; the superuser's password is only in the secrets directory and the node's keystore |
 | A host sends logs under another host's name, or into the other environment | Logstash accepts only clients with a certificate from the lab CA, takes the host's name from the certificate and its environment from the inventory, and tags events whose reported name differed; only the desktop's shipper names the environment, and only the lab's are accepted |
+| OKD is reachable from the home network | okd-ports moves every port CRC forwards to 127.0.0.1 within two seconds, before the VM answers; `make okd-up` checks the daemon's forwards and the kernel's sockets |
+| A pod reaches the desktop | An AdminNetworkPolicy denies every pod 192.168.127.254, where CRC's daemon serves its API and the desktop's loopback; `make okd-up` checks it from a pod |
+| The VM reads your files | No directory is shared into the VM; libvirt's QEMU user may only pass through your home and CRC's directories |
 
 **Known gaps, accepted for a lab:** hops inside the Podman networks are plain HTTP, AMQP and
 Oracle Net (Consul gossip is encrypted); the Traefik dashboard has no login, so it is published
@@ -344,7 +402,11 @@ port with; Kibana's keystore and the file that gives Logstash its password are p
 permissions only; the JSON access logs on the edge and back office hosts fall outside the
 packages' rotation rules, so they only grow; the desktop's shipper could read all of your
 journal, not only the lab's services; Oracle's alert log stays in its container and Mailpit's
-log in the journal, unshipped.
+log in the journal, unshipped. For OKD: crc setup leaves a setuid-root helper in `~/.crc/bin` that
+edits /etc/hosts, and the capability to open ports below 1024 on the crc binary; the router's
+ports listen on every interface for up to two seconds while the VM boots; the node itself and
+host-network pods can still reach CRC's daemon API; the CRC download is checked against a
+SHA-256 pinned in the repository, and the OKD bundle against its signature by CRC itself.
 
 **Did we do a good job?** The Oracle integration test checks the grants (`ORA-41900`, a missing
 privilege, for what a user must not do, and that the attempt changed nothing; the monitoring role
@@ -360,5 +422,5 @@ test01 3072 (both application servers); B2 relays and workers 4 x 256; cbs-sim 2
 2048 (PostgreSQL, the Zabbix server and its Java gateway, PHP-FPM, Nginx and Grafana); log01
 5120 (Elasticsearch with a 1 GB heap, Kibana with 1 GB, Logstash with 512 MB); Mailpit 128; the
 desktop's Filebeat 256. About 22 GB of limits. Before monitoring the lab used 8 to 9 GB; with
-Zabbix running, mon01 uses about 470 MB and Mailpit 15 MB. That leaves room for the single-node
-OKD of 0.3 (about 14 GB) on a 32 GB desktop if the test environment is stopped.
+Zabbix running, mon01 uses about 470 MB and Mailpit 15 MB; with the logs, the lab's containers
+use about 9.5 GB. OKD's VM takes 10.5 GiB more while it runs, which is why it runs on demand.

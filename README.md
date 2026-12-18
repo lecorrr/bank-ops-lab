@@ -28,6 +28,7 @@ every host, Filebeat, Logstash, Elasticsearch and Kibana for the logs, and Grafa
 | Elasticsearch 9.6 (one node, TLS from the lab CA), Kibana and Logstash | log01 | log01 |
 | Filebeat, shipping each host's logs to Logstash over mutual TLS | edge01, app01, app02, bo01 | test01 |
 | Filebeat for the desktop services' logs, from the journal | filebeat-desktop | filebeat-desktop |
+| OKD 4.22 on one node, in a VM through CRC 2.64.0, started on demand | | `make okd-up` |
 
 The hosts are Oracle Linux 9 containers with systemd and SSH, so Ansible treats them as
 servers. [ARCHITECTURE.md](ARCHITECTURE.md) has the data flow, ports, decisions and the threat
@@ -44,6 +45,8 @@ make smoke ENV=test
 ```
 
 Step by step, with the URLs and where the generated credentials live: [docs/setup.md](docs/setup.md).
+OKD is separate and runs on demand (`make okd-setup` once, then `make okd-up` and `make okd-down`):
+section 5 there.
 
 ## Layout
 
@@ -55,13 +58,15 @@ config/          Lab clients and accounts, B2 rule sets per environment
 infra/ansible/   Inventory, roles and playbooks for the whole lab
 infra/images/    The Oracle Linux 9 host image
 tools/           smoke.py, the end-to-end check
+tools/okd/       Python helpers for OKD: its ports kept on loopback, the desktop's memory guarded
 ```
 
 ## Checks
 
 `make check` runs what the pipeline runs: the Maven build with an Oracle integration test in
-Testcontainers, ruff, strict mypy and pytest for both Python services, and ansible-lint with
-the production profile. In CI the Python suites also run against real RabbitMQ and Oracle.
+Testcontainers, ruff, strict mypy and pytest for both Python services and the OKD helpers, and
+ansible-lint with the production profile. In CI the Python suites also run against real RabbitMQ
+and Oracle.
 
 ## Roadmap
 

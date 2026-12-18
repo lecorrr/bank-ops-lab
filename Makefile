@@ -5,8 +5,11 @@ SHELL := /bin/bash
 
 ENV ?= prod
 PLAYBOOK := cd infra/ansible && uv run --locked ansible-playbook
+# The crc of the version in versions.yml, which make okd-setup installs.
+CRC := $(HOME)/.local/share/bank-ops-lab/bin/crc
 
-.PHONY: help check lint-ansible build site lab middleware hosts apps logging monitoring telegram smoke
+.PHONY: help check lint-ansible build site lab middleware hosts apps logging monitoring telegram smoke \
+	okd-setup okd-up okd-down
 
 help: ## List the targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-13s %s\n", $$1, $$2}'
@@ -15,11 +18,12 @@ check: ## Everything the pipeline runs (Oracle and RabbitMQ tests skip unless TE
 	cd apps && ./mvnw -B -ntp verify
 	$(MAKE) -C services/b2-side check
 	$(MAKE) -C services/cbs-sim check
+	$(MAKE) -C tools/okd check
 	$(MAKE) lint-ansible
 
 lint-ansible: ## ansible-lint and a syntax check of every playbook
 	cd infra/ansible && uv run --locked ansible-lint
-	$(PLAYBOOK) --syntax-check playbooks/site.yml
+	$(PLAYBOOK) --syntax-check playbooks/site.yml playbooks/okd.yml playbooks/okd-down.yml
 
 build: ## Build the two WARs that the apps playbook deploys
 	cd apps && ./mvnw -B -ntp -DskipITs package
@@ -50,3 +54,13 @@ telegram: ## Connect Zabbix alerts to a Telegram bot (asks for its token), then 
 
 smoke: ## A payment end to end through the edge: make smoke ENV=prod|test
 	uv run tools/smoke.py --env $(ENV)
+
+okd-setup: ## OKD, once per desktop: CRC and its settings, then crc setup (asks for your password)
+	$(PLAYBOOK) playbooks/okd.yml --tags host
+	$(CRC) setup
+
+okd-up: ## Start OKD (10 minutes or more) and check that it answers on loopback only
+	$(PLAYBOOK) playbooks/okd.yml
+
+okd-down: ## Stop OKD and give its memory back
+	$(PLAYBOOK) playbooks/okd-down.yml

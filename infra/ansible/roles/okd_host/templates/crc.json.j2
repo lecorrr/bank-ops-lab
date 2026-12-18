@@ -1,0 +1,19 @@
+{#- CRC's settings, written by Ansible (roles/okd_host). Network mode user: CRC's daemon runs the
+    VM's network in userspace and forwards ports into it; with host access the VM reaches the
+    desktop's loopback at host.crc.testing. No shared directories: the VM sees nothing of your
+    home. The router's HTTPS port keeps CRC's default, 443. -#}
+{
+  "preset": "okd",
+  "cpus": {{ okd_cpus }},
+  "memory": {{ okd_memory_mib }},
+  "disk-size": {{ okd_disk_gib }},
+  "network-mode": "user",
+  "host-network-access": true,
+  "ingress-http-port": {{ okd_ingress_http_port }},
+  "enable-shared-dirs": false,
+  "enable-cluster-monitoring": false,
+  "consent-telemetry": "no",
+  "disable-update-check": true,
+  "kubeadmin-password": {{ lookup('ansible.builtin.file', lab_secret_prefix ~ 'okd-kubeadmin') | to_json }},
+  "developer-password": {{ lookup('ansible.builtin.file', lab_secret_prefix ~ 'okd-developer') | to_json }}
+}

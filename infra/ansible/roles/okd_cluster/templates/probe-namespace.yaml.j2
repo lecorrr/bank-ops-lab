@@ -1,0 +1,7 @@
+# Where okd-up runs its short-lived probe pods.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ okd_cluster_probe_namespace }}
+  labels:
+    app.kubernetes.io/part-of: bank-ops-lab

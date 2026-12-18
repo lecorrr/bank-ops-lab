@@ -1,0 +1,18 @@
+# Ansible works on the cluster as system:admin through CRC's kubeconfig.
+okd_cluster_env:
+  KUBECONFIG: "{{ okd_kubeconfig }}"
+
+# The ports CRC forwards: the router's HTTPS and HTTP ones on every interface, the API and the
+# VM's SSH on loopback.
+okd_cluster_ports: ["{{ okd_ingress_https_port }}", "{{ okd_ingress_http_port }}", "6443", "2222"]
+
+# A pod that tries CRC's API at the desktop's address, and says how far it got.
+okd_cluster_probe_namespace: bankops-probe
+okd_cluster_probe_script: |
+  echo probe-started
+  if timeout 8 bash -c 'exec 3<>/dev/tcp/{{ okd_desktop_address }}/80 &&
+      printf "GET /services/forwarder/all HTTP/1.0\r\n\r\n" >&3 && head -c 64 <&3'; then
+    echo; echo probe-reached
+  else
+    echo probe-blocked
+  fi

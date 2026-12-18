@@ -1,5 +1,24 @@
 # Changelog
 
+## Unreleased
+
+- OKD 4.22 on a single node through CRC 2.64.0, started on demand: `make okd-setup` once, then
+  `make okd-up` and `make okd-down`. CRC is checked against a SHA-256 pinned in the repository,
+  and its settings come from Ansible, with the kubeadmin and developer passwords generated per
+  machine.
+- `make okd-up` starts nothing while less than the VM's memory and 2 GiB more is available, and
+  lists what uses memory: the lab's containers, Docker's and the desktop's apps.
+- okd-ports, a user service that starts with CRC's daemon, moves every port CRC forwards from
+  beyond loopback to 127.0.0.1 within two seconds; `make okd-up` checks the daemon's forwards and
+  the kernel's sockets.
+- An AdminNetworkPolicy denies every pod the address through which the VM reaches the desktop,
+  where CRC's daemon serves an unauthenticated port-forwarding API; `make okd-up` checks it from a
+  pod.
+- libvirt's QEMU user may pass through your home and CRC's directories, search only, by ACL;
+  Ubuntu's 0750 home directories otherwise keep the VM from its disk.
+- `make check` and CI run the OKD helpers' checks, among them the port watcher against a fake
+  CRC daemon.
+
 ## 0.2.0 - 2026-12-18
 
 Monitoring and logs: Zabbix and Grafana watch every host, service and the payment flow, and

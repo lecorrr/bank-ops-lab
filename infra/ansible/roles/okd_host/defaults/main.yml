@@ -1,0 +1,14 @@
+# What CRC's VM needs from Ubuntu: libvirt and QEMU, the UEFI firmware the VM boots with, and
+# setfacl for the permissions below.
+okd_host_packages: [libvirt-daemon-system, libvirt-clients, qemu-system-x86, ovmf, acl]
+
+# The directories on the way from your home to the VM's disk and to the bundle's image it is
+# based on. CRC would create the VM's own directory 0700, which no ACL gets through, so the lab
+# creates them first (CRC decides that a VM exists by a marker file, not by its directory).
+okd_host_vm_dirs:
+  - "{{ okd_crc_dir }}"
+  - "{{ okd_crc_dir }}/cache"
+  - "{{ okd_crc_dir }}/machines"
+  - "{{ okd_crc_dir }}/machines/crc"
+# crc setup unpacks the bundle here, mode 0755.
+okd_host_bundle_dir: "{{ okd_crc_dir }}/cache/crc_okd_libvirt_{{ okd_version }}_amd64"

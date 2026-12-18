@@ -1,0 +1,11 @@
+# OKD on demand: make okd-setup runs the host tag and then crc setup, make okd-up all of it.
+- name: Run OKD on the desktop
+  hosts: controller
+  gather_facts: false
+  roles:
+    - role: lab_secrets
+      tags: [host]
+    - role: okd_host
+      tags: [host]
+    - role: okd_cluster
+      tags: [cluster]

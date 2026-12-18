@@ -1,0 +1,19 @@
+# The VM reaches the desktop at {{ okd_desktop_address }}, where CRC's daemon serves its
+# port-forwarding API without authentication and, with host access, every service on the
+# desktop's loopback. No pod may go there. Pods on the node's own network are not subject to
+# AdminNetworkPolicy; the priority leaves room above it for the exceptions bo-web will need.
+apiVersion: policy.networking.k8s.io/v1alpha1
+kind: AdminNetworkPolicy
+metadata:
+  name: bankops-desktop
+  labels:
+    app.kubernetes.io/part-of: bank-ops-lab
+spec:
+  priority: 50
+  subject:
+    namespaces: {}
+  egress:
+    - name: no-pod-reaches-the-desktop
+      action: Deny
+      to:
+        - networks: ["{{ okd_desktop_address }}/32"]

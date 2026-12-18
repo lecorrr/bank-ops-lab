@@ -1,0 +1,30 @@
+# Runs okd_cluster_probe_script in a short-lived pod and keeps its output in
+# okd_cluster_probes[okd_cluster_probe_label].
+- name: Run the probe pod ({{ okd_cluster_probe_label }})
+  ansible.builtin.command:
+    argv:
+      - "{{ okd_oc }}"
+      - run
+      - desktop-probe
+      - --namespace={{ okd_cluster_probe_namespace }}
+      - --image={{ okd_cluster_cli_image.stdout }}
+      - --restart=Never
+      - --rm
+      - --stdin
+      - --quiet
+      - --pod-running-timeout=5m
+      - --command
+      - --
+      - bash
+      - -c
+      - "{{ okd_cluster_probe_script }}"
+  environment: "{{ okd_cluster_env }}"
+  register: okd_cluster_probe
+  changed_when: false
+  failed_when: false
+
+- name: Keep what the probe pod said
+  ansible.builtin.set_fact:
+    okd_cluster_probes: >-
+      {{ okd_cluster_probes | default({}) | combine({okd_cluster_probe_label:
+         okd_cluster_probe.stdout ~ ' ' ~ okd_cluster_probe.stderr}) }}

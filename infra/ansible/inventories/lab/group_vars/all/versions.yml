@@ -28,6 +28,11 @@ elastic_series: "{{ elastic_version.split('.')[0] }}.x"
 grafana_version: 13.4.0
 grafana_zabbix_plugin_version: 6.13.0
 
+# OKD 4 on a single node, through CRC. 2.64.0 is the last CRC release whose OKD bundle is 4.x;
+# 2.65 moved to OKD 5. crc setup pulls the bundle and checks its signature itself.
+crc_version: 2.64.0
+okd_version: 4.22.0-okd-scos.10
+
 wildfly_version: 42.0.1.Final
 tomcat_version: 10.1.63
 ojdbc_version: 23.26.4.0.0
@@ -50,3 +55,10 @@ lab_downloads:
   - file: traefik_v{{ traefik_version }}_linux_amd64.tar.gz
     url: https://github.com/traefik/traefik/releases/download/v{{ traefik_version }}/traefik_v{{ traefik_version }}_linux_amd64.tar.gz
     checksum: sha256:https://github.com/traefik/traefik/releases/download/v{{ traefik_version }}/traefik_v{{ traefik_version }}_checksums.txt
+
+# CRC is checked against the SHA-256 from the mirror's sha256sum.txt for its version, pinned here
+# so that a changed file on the mirror stops the download.
+crc_download:
+  file: crc-linux-{{ crc_version }}-amd64.tar.xz
+  url: https://mirror.openshift.com/pub/openshift-v4/clients/crc/{{ crc_version }}/crc-linux-amd64.tar.xz
+  checksum: sha256:bd170b5c66b1c703f292168249408c95c3c1d101ea93e17ca0387ab3715d0c90
