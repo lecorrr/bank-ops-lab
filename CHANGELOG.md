@@ -11,9 +11,13 @@
 - okd-ports, a user service that starts with CRC's daemon, moves every port CRC forwards from
   beyond loopback to 127.0.0.1 within two seconds; `make okd-up` checks the daemon's forwards and
   the kernel's sockets.
-- An AdminNetworkPolicy denies every pod the address through which the VM reaches the desktop,
-  where CRC's daemon serves an unauthenticated port-forwarding API; `make okd-up` checks it from a
-  pod.
+- Two fences keep every pod away from the address through which the VM reaches the desktop,
+  where CRC's daemon serves an unauthenticated port-forwarding API. An AdminNetworkPolicy drops a
+  pod's packets once OVN-Kubernetes has applied it to the pod, which took up to a second; an
+  nftables rule on the node turns them away from the first one. For the rule to see the pods'
+  traffic, OVN-Kubernetes runs in local gateway mode. `make okd-up` checks both fences on every
+  run from a probe pod held to the restricted profile, and reads the probe's output once it has
+  finished rather than attaching to it, which lost what a fast pod printed first.
 - libvirt's QEMU user may pass through your home and CRC's directories, search only, by ACL;
   Ubuntu's 0750 home directories otherwise keep the VM from its disk.
 - `make check` and CI run the OKD helpers' checks, among them the port watcher against a fake

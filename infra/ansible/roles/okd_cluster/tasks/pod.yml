@@ -1,0 +1,86 @@
+# Runs okd_cluster_pod_manifest, a pod named okd_cluster_pod_name in okd_cluster_pod_namespace, to
+# its end, and keeps its phase, log and events in okd_cluster_pod. The log is read once the pod
+# has finished: attaching to a pod (oc run --stdin) loses whatever it printed before the attach,
+# which for a pod this quick can be everything.
+
+- name: Clear what an earlier run left of {{ okd_cluster_pod_name }}
+  ansible.builtin.command:
+    argv:
+      - "{{ okd_oc }}"
+      - delete
+      - pod
+      - "{{ okd_cluster_pod_name }}"
+      - --namespace={{ okd_cluster_pod_namespace }}
+      - --ignore-not-found
+      - --wait=true
+      - --timeout=60s
+  environment: "{{ okd_cluster_env }}"
+  changed_when: false
+
+- name: Start {{ okd_cluster_pod_name }}
+  ansible.builtin.command:
+    argv: ["{{ okd_oc }}", create, --filename=-]
+    stdin: "{{ okd_cluster_pod_manifest }}"
+  environment: "{{ okd_cluster_env }}"
+  changed_when: false
+
+# Five minutes leave room for a first pull of the image.
+- name: Wait until the pod has run, {{ okd_cluster_pod_name }}
+  ansible.builtin.command:
+    argv:
+      - "{{ okd_oc }}"
+      - get
+      - pod
+      - "{{ okd_cluster_pod_name }}"
+      - --namespace={{ okd_cluster_pod_namespace }}
+      - --output=jsonpath={.status.phase}
+  environment: "{{ okd_cluster_env }}"
+  register: okd_cluster_pod_phase
+  changed_when: false
+  failed_when: false
+  retries: 100
+  delay: 3
+  until: okd_cluster_pod_phase.stdout in ['Succeeded', 'Failed']
+
+- name: Read the log of {{ okd_cluster_pod_name }}
+  ansible.builtin.command:
+    argv: ["{{ okd_oc }}", logs, "pod/{{ okd_cluster_pod_name }}", "--namespace={{ okd_cluster_pod_namespace }}"]
+  environment: "{{ okd_cluster_env }}"
+  register: okd_cluster_pod_log
+  changed_when: false
+  failed_when: false
+
+- name: Read the events of a pod that did not succeed, {{ okd_cluster_pod_name }}
+  ansible.builtin.command:
+    argv:
+      - "{{ okd_oc }}"
+      - get
+      - events
+      - --namespace={{ okd_cluster_pod_namespace }}
+      - --field-selector=involvedObject.name={{ okd_cluster_pod_name }}
+      - '--output=jsonpath={range .items[*]}{.reason}: {.message}{"\n"}{end}'
+  environment: "{{ okd_cluster_env }}"
+  register: okd_cluster_pod_events
+  changed_when: false
+  failed_when: false
+  when: okd_cluster_pod_phase.stdout != 'Succeeded'
+
+- name: Remove {{ okd_cluster_pod_name }}
+  ansible.builtin.command:
+    argv:
+      - "{{ okd_oc }}"
+      - delete
+      - pod
+      - "{{ okd_cluster_pod_name }}"
+      - --namespace={{ okd_cluster_pod_namespace }}
+      - --ignore-not-found
+      - --wait=false
+  environment: "{{ okd_cluster_env }}"
+  changed_when: false
+
+- name: Keep what the pod did, {{ okd_cluster_pod_name }}
+  ansible.builtin.set_fact:
+    okd_cluster_pod:
+      phase: "{{ okd_cluster_pod_phase.stdout or 'missing' }}"
+      log: "{{ okd_cluster_pod_log.stdout }}"
+      events: "{{ okd_cluster_pod_events.stdout_lines | default([]) }}"

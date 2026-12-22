@@ -1,0 +1,13 @@
+# bank-ops-lab, written by make okd-up. In local gateway mode OVN-Kubernetes routes every packet
+# a pod sends out of the cluster through this node's kernel, so it passes the forward hook; the
+# node's own processes do not. None of those packets may reach the desktop at
+# {{ okd_desktop_address }}, where CRC's daemon serves its port-forwarding API without
+# authentication. The first two lines make loading this file replace the table in one step.
+table ip bankops_fence
+delete table ip bankops_fence
+table ip bankops_fence {
+	chain forward {
+		type filter hook forward priority filter - 10; policy accept;
+		ip daddr {{ okd_desktop_address }} counter reject with icmp type admin-prohibited
+	}
+}

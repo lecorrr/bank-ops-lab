@@ -1,7 +1,10 @@
 # The VM reaches the desktop at {{ okd_desktop_address }}, where CRC's daemon serves its
 # port-forwarding API without authentication and, with host access, every service on the
-# desktop's loopback. No pod may go there. Pods on the node's own network are not subject to
-# AdminNetworkPolicy; the priority leaves room above it for the exceptions bo-web will need.
+# desktop's loopback. No pod may go there. This policy is the second fence: OVN-Kubernetes drops
+# a pod's packets once it has added the pod to the policy, which took up to a second when
+# measured, and until then the node's nftables rule (fence.nft.j2) turns them away. Pods on the
+# node's own network are not subject to AdminNetworkPolicy; the priority leaves room above it for
+# the exceptions bo-web will need.
 apiVersion: policy.networking.k8s.io/v1alpha1
 kind: AdminNetworkPolicy
 metadata:

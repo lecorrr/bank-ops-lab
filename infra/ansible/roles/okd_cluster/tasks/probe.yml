@@ -1,30 +1,18 @@
-# Runs okd_cluster_probe_script in a short-lived pod and keeps its output in
+# Runs files/desktop-probe.sh in a probe pod and keeps its phase, log and summary in
 # okd_cluster_probes[okd_cluster_probe_label].
-- name: Run the probe pod ({{ okd_cluster_probe_label }})
-  ansible.builtin.command:
-    argv:
-      - "{{ okd_oc }}"
-      - run
-      - desktop-probe
-      - --namespace={{ okd_cluster_probe_namespace }}
-      - --image={{ okd_cluster_cli_image.stdout }}
-      - --restart=Never
-      - --rm
-      - --stdin
-      - --quiet
-      - --pod-running-timeout=5m
-      - --command
-      - --
-      - bash
-      - -c
-      - "{{ okd_cluster_probe_script }}"
-  environment: "{{ okd_cluster_env }}"
-  register: okd_cluster_probe
-  changed_when: false
-  failed_when: false
 
-- name: Keep what the probe pod said
+- name: Try CRC's API from a probe pod ({{ okd_cluster_probe_label }})
+  ansible.builtin.include_tasks: pod.yml
+  vars:
+    okd_cluster_pod_name: desktop-probe-{{ okd_cluster_probe_label }}
+    okd_cluster_pod_namespace: "{{ okd_cluster_probe_namespace }}"
+    okd_cluster_pod_manifest: "{{ lookup('ansible.builtin.template', 'probe-pod.yaml.j2') }}"
+
+# The summary's values stay strings: "none", for one, is a value.
+- name: Keep what the probe pod found ({{ okd_cluster_probe_label }})
+  vars:
+    okd_cluster_summary_line: "{{ okd_cluster_pod.log.splitlines() | select('match', '^summary ') | last | default('') }}"
   ansible.builtin.set_fact:
     okd_cluster_probes: >-
-      {{ okd_cluster_probes | default({}) | combine({okd_cluster_probe_label:
-         okd_cluster_probe.stdout ~ ' ' ~ okd_cluster_probe.stderr}) }}
+      {{ okd_cluster_probes | default({}) | combine({okd_cluster_probe_label: okd_cluster_pod | combine({
+           'summary': dict(okd_cluster_summary_line.split()[1:] | map('split', '=', 1) | list)})}) }}

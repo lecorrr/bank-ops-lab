@@ -193,8 +193,10 @@ make okd-down
 
 `make okd-up` starts nothing while less than the VM's memory and 2 GiB more is available, and
 lists what uses memory instead. Once OKD runs, it checks that every port CRC forwards listens on
-loopback only, that the console answers under a certificate that verifies, and from a pod that
-no pod reaches the desktop.
+loopback only and that the console answers under a certificate that verifies. Then it puts up the
+two fences that keep pods away from the desktop, an AdminNetworkPolicy and an nftables rule on
+the node, and checks both from a pod. The first time, it also switches OVN-Kubernetes to local
+gateway mode, which restarts its node agent: a few minutes more, once.
 
 | Open | Log in with |
 |---|---|
@@ -352,10 +354,20 @@ rm -rf ~/.local/share/bank-ops-lab
 - **`make okd-up` fails at "Report why OKD did not start".** The message ends with crc start's own
   lines. "Cannot access storage file" means libvirt-qemu cannot reach the VM's disk: compare
   `getfacl ~ ~/.crc ~/.crc/machines ~/.crc/machines/crc` with the ACLs in ARCHITECTURE.md.
-- **`make okd-up` fails at "Require CRC's API out of every pod's reach".** A pod reached CRC's
-  daemon at 192.168.127.254: `oc get adminnetworkpolicy bankops-desktop -o yaml` shows whether the
-  fence is there. "The probe pod did not run" means it never started, often an image pull:
-  `oc get events -n bankops-probe`.
+- **The first `make okd-up` after the fences came in waits at "Wait until OVN-Kubernetes' node
+  agent runs in local gateway mode".** Expected once: OVN-Kubernetes restarts its node agent to
+  route the pods' traffic through the node, a few minutes, during which pods may lose their
+  network for a moment. If it fails there, `oc get clusteroperator network` and
+  `oc get pods -n openshift-ovn-kubernetes` show where the change stands.
+- **`make okd-up` fails at "Require the node's fence in place".** The message quotes node-fence.sh
+  from the node. `oc debug node/crc -- chroot /host systemctl status bankops-fence` shows the unit,
+  and `oc debug node/crc -- chroot /host nft list table ip bankops_fence` the rule and its counter.
+- **`make okd-up` fails at "Require CRC's API out of every pod's reach, from its first packet".**
+  The message says which check failed, then the probe's log: a pod that reached CRC's daemon at
+  192.168.127.254, a rule on the node that turned none of the probe's packets away, or a policy
+  that dropped none. `oc get adminnetworkpolicy bankops-desktop -o yaml` shows the policy, and the
+  commands above the node's rule. "The probe pod did not run to its end" means it never started,
+  often an image pull: `oc get events -n bankops-probe`.
 - **The middleware playbook waits on Oracle for minutes.** Expected on the first start; follow
   it with `journalctl --user -u oracle -f`.
 - **A RabbitMQ node does not join.** `podman exec rabbit1 rabbitmq-diagnostics cluster_status`.

@@ -1,0 +1,14 @@
+# bank-ops-lab, written by make okd-up: loads the node's fence (/etc/bankops/fence.nft) before
+# CRI-O and the kubelet start, so that no pod runs without it.
+[Unit]
+Description=bank-ops-lab: keep pods away from the desktop at {{ okd_desktop_address }}
+Before=crio.service kubelet.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft --file /etc/bankops/fence.nft
+ExecReload=/usr/sbin/nft --file /etc/bankops/fence.nft
+
+[Install]
+WantedBy=kubelet.service

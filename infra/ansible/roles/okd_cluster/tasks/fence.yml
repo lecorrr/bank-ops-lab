@@ -1,5 +1,9 @@
-# CRC's daemon answers inside the VM's network at the desktop's address; an AdminNetworkPolicy
-# keeps every pod away from it, and a pod checks that it stays out of reach.
+# CRC's daemon answers inside the VM's network at the desktop's address, without authentication.
+# Two fences keep every pod away from it. On the node, an nftables rule turns away whatever the
+# node forwards there, a pod's first packet included; OVN-Kubernetes in local gateway mode routes
+# the pods' traffic through the node's kernel. In OVN-Kubernetes, an AdminNetworkPolicy drops the
+# pod's packets once it covers the pod, which took up to a second when measured. A probe pod checks
+# both on every run.
 
 - name: Find the AdminNetworkPolicy API
   ansible.builtin.command:
@@ -16,13 +20,13 @@
       {{ okd_cluster_policy_api.stdout_lines | join(', ') or 'nothing' }}.
     quiet: true
 
-- name: Create the namespace for probes
+- name: Create the namespaces for okd-up's own pods
   ansible.builtin.command:
     argv: ["{{ okd_oc }}", apply, --filename=-]
-    stdin: "{{ lookup('ansible.builtin.template', 'probe-namespace.yaml.j2') }}"
+    stdin: "{{ lookup('ansible.builtin.template', 'namespaces.yaml.j2') }}"
   environment: "{{ okd_cluster_env }}"
-  register: okd_cluster_probe_ns
-  changed_when: okd_cluster_probe_ns.stdout is not search('unchanged$')
+  register: okd_cluster_namespaces
+  changed_when: okd_cluster_namespaces.stdout_lines | reject('search', ' unchanged$') | list | length > 0
 
 - name: Find the image of the cluster's own oc client, which has bash
   ansible.builtin.command:
@@ -31,21 +35,37 @@
   register: okd_cluster_cli_image
   changed_when: false
 
-- name: Read whether the fence exists
+- name: Find the node
+  ansible.builtin.command:
+    argv: ["{{ okd_oc }}", get, nodes, "--output=jsonpath={.items[*].metadata.name}"]
+  environment: "{{ okd_cluster_env }}"
+  register: okd_cluster_nodes
+  changed_when: false
+
+- name: Require a single node
+  ansible.builtin.assert:
+    that: okd_cluster_nodes.stdout.split() | length == 1
+    fail_msg: "CRC runs OKD on one node, and this cluster has: {{ okd_cluster_nodes.stdout.split() | join(', ') or 'none' }}."
+    quiet: true
+
+- name: Read whether the AdminNetworkPolicy exists
   ansible.builtin.command:
     argv: ["{{ okd_oc }}", get, adminnetworkpolicy, bankops-desktop, --ignore-not-found, --output=name]
   environment: "{{ okd_cluster_env }}"
   register: okd_cluster_fence_found
   changed_when: false
 
-# On the first start the fence does not exist yet, and a probe shows what it is about to close.
-- name: Try CRC's API from a pod, before the fence
+# On the first start nothing fences the pods yet, and a probe shows what the fences are about to
+# close.
+- name: Try CRC's API from a pod, before the fences
   ansible.builtin.include_tasks: probe.yml
   vars:
     okd_cluster_probe_label: before
+    okd_cluster_probe_watch_ms: 0
   when: okd_cluster_fence_found.stdout == ''
 
-- name: Put up the fence
+# The policy goes up first: should a later step fail, it still keeps pods away.
+- name: Put up the AdminNetworkPolicy
   ansible.builtin.command:
     argv: ["{{ okd_oc }}", apply, --filename=-]
     stdin: "{{ lookup('ansible.builtin.template', 'desktop-fence.yaml.j2') }}"
@@ -53,28 +73,81 @@
   register: okd_cluster_fence
   changed_when: okd_cluster_fence.stdout is not search('unchanged$')
 
-- name: Try CRC's API from a pod, behind the fence
+- name: Route the pods' traffic through the node's kernel
+  ansible.builtin.import_tasks: gateway.yml
+
+- name: Put up the fence on the node
+  ansible.builtin.include_tasks: node-fence.yml
+  vars:
+    okd_cluster_node_fence_mode: install
+
+- name: Try CRC's API from a new pod, behind the fences
   ansible.builtin.include_tasks: probe.yml
   vars:
     okd_cluster_probe_label: behind
 
-- name: Require CRC's API out of every pod's reach
+# The probe's first packet leaves before the policy covers it; the rule's counter shows the node
+# took it.
+- name: Count what the node's rule turned away
+  ansible.builtin.include_tasks: node-fence.yml
+  vars:
+    okd_cluster_node_fence_mode: status
+
+# Each check is a pair: whether it found a problem, and what to say about it.
+- name: Judge the probe behind the fences
+  vars:
+    okd_cluster_probe: "{{ okd_cluster_probes.behind }}"
+    okd_cluster_found: "{{ okd_cluster_probe.summary }}"
+    okd_cluster_ran: "{{ okd_cluster_found.control is defined }}"
+    okd_cluster_counted: "{{ okd_cluster_node_fences.status.packets - okd_cluster_node_fences.install.packets }}"
+    okd_cluster_checks:
+      - - "{{ not okd_cluster_ran }}"
+        - >-
+          The probe pod did not run to its end ({{ okd_cluster_probe.phase }}; events:
+          {{ okd_cluster_probe.events | join(' / ') or 'none' }}).
+      - - "{{ okd_cluster_ran and okd_cluster_found.control != 'open' }}"
+        - >-
+          The probe pod had no network of its own: the cluster's API did not answer it either
+          ({{ okd_cluster_found.control | default('') }}), so its tries prove nothing.
+      - - "{{ okd_cluster_found.reached | default('0') != '0' }}"
+        - >-
+          A new pod reached CRC's API at {{ okd_desktop_address }}:80: {{ okd_cluster_found.reached | default('') }}
+          of its {{ okd_cluster_found.tries | default('') }} tries got through.
+      - - "{{ okd_cluster_found.errors | default('0') != '0' }}"
+        - >-
+          Some tries failed in a way the probe does not know:
+          {{ okd_cluster_probe.log.splitlines() | select('match', 'try [0-9]+ [0-9]+ error ') | join(' / ') }}.
+      - - "{{ okd_cluster_ran and okd_cluster_counted | int < 1 }}"
+        - >-
+          The node's rule turned away none of the probe's packets: either OVN-Kubernetes does not route
+          the pods' traffic through the node, or the AdminNetworkPolicy covered the pod before its first
+          packet. Run make okd-up again; if this repeats, the node does not see the pods' traffic.
+      - - "{{ okd_cluster_ran and okd_cluster_found.dropped | default('0') == '0' }}"
+        - >-
+          The AdminNetworkPolicy dropped none of the probe's packets within
+          {{ okd_cluster_probe_watch_ms // 1000 }} s; only the node's rule turned them away.
+          oc get adminnetworkpolicy bankops-desktop -o yaml shows the policy's state.
+  ansible.builtin.set_fact:
+    okd_cluster_turned_away: "{{ okd_cluster_counted | int }}"
+    okd_cluster_fence_problems: "{{ okd_cluster_checks | selectattr('0') | map(attribute='1') | list }}"
+
+- name: Require CRC's API out of every pod's reach, from its first packet
   ansible.builtin.assert:
-    that:
-      - "'probe-started' in okd_cluster_probes.behind"
-      - "'probe-reached' not in okd_cluster_probes.behind"
+    that: okd_cluster_fence_problems | length == 0
     fail_msg: >-
-      {{ 'A pod reached' if 'probe-reached' in okd_cluster_probes.behind else
-         'The probe pod did not run, so nothing shows whether pods reach' }}
-      CRC's API at {{ okd_desktop_address }}:80. Its output: {{ okd_cluster_probes.behind | trim }}
+      {{ okd_cluster_fence_problems | join(' ') }} The probe's log:
+      {{ okd_cluster_probes.behind.log.splitlines() | join(' / ') or 'empty' }}
     quiet: true
 
-- name: Summarize the fence
+- name: Summarize the fences
   vars:
-    okd_cluster_before: "{{ okd_cluster_probes.before | default('') }}"
+    okd_cluster_before: "{{ okd_cluster_probes.before.summary | default({}) }}"
+    okd_cluster_before_note: >-
+      {{ ', which a pod reached before the fences went up' if okd_cluster_before.reached | default('0') != '0'
+         else ', which a pod could not reach before the fences either' if okd_cluster_before.control is defined
+         else '' }}
   ansible.builtin.set_fact:
     okd_cluster_fence_report: >-
-      Pods are fenced off from the desktop ({{ okd_desktop_address }}): a probe pod is blocked from
-      CRC's API{{ ', which it reached before the fence went up' if 'probe-reached' in okd_cluster_before
-      else ', which it could not reach before the fence either' if 'probe-started' in okd_cluster_before
-      else '' }}.
+      Pods are fenced off from CRC's API at {{ okd_desktop_address }}{{ okd_cluster_before_note }}: the
+      node turned a new pod's packets away from the first one ({{ okd_cluster_turned_away }} in all),
+      and the AdminNetworkPolicy dropped them once it covered the pod.

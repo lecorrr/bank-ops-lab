@@ -215,7 +215,7 @@ are not; `make okd-down` stops it.
  desktop                                         CRC's VM (192.168.127.2)
  crc daemon (user service) --forwards--------->  API 6443, SSH 22, router 443 and 80
    127.0.0.1:6443, :2222, :443, :18480           pods --egress--> 192.168.127.254 = desktop loopback
- okd-ports: moves every forward to loopback         (AdminNetworkPolicy: denied)
+ okd-ports: moves every forward to loopback         (denied: node's nftables rule, then policy)
 ```
 
 CRC networks the VM in user mode: its daemon, a user service, runs the VM's network in userspace
@@ -229,13 +229,38 @@ forwards and in the kernel's listening sockets. crc start maps the cluster's nam
 in /etc/hosts.
 
 With host access on, which is how bo-web on OKD will reach Oracle, the VM reaches the desktop's
-loopback at 192.168.127.254 (host.crc.testing). At the same address CRC's daemon serves its port-forwarding
-API to the VM, without authentication: whatever reaches it can open ports on the desktop's
-interfaces, close the loopback ones, or replace a file in your home with a socket. An
-AdminNetworkPolicy, which takes precedence over every namespace's own policies, denies all pods
-that address. On the first start `make okd-up` runs a pod against the API before the fence goes
-up and again behind it, and every run checks that it stays out of reach. Processes on the node's
-own network (the node itself and host-network pods) are not subject to the policy.
+loopback at 192.168.127.254 (host.crc.testing). At the same address CRC's daemon serves its
+port-forwarding API to the VM, without authentication: whatever reaches it can open ports on the
+desktop's interfaces, close the loopback ones, or replace a file in your home with a socket. Two
+fences keep pods away from that address:
+
+- An AdminNetworkPolicy, which takes precedence over every namespace's own policies, denies all
+  pods the address. OVN-Kubernetes applies it to a new pod only once it has added the pod to the
+  policy: in three runs on this desktop, a new pod reached the API for its first 0.26 to 1.03 s.
+- An nftables rule on the node closes that window. OVN-Kubernetes runs in local gateway mode
+  (`routingViaHost: true`): it routes the pods' traffic for outside the cluster through the
+  node's kernel, where shared gateway mode would send it straight out of Open vSwitch, past
+  netfilter. The rule turns away every packet the node forwards to 192.168.127.254, a pod's
+  first among them. bankops-fence.service loads it before CRI-O and the kubelet start.
+  `make okd-up` writes both onto the node through a privileged pod, the way `oc debug node`
+  works, since a MachineConfig would reboot the single node; a new VM gets them on its first
+  `make okd-up`.
+
+The node's own processes and host-network pods pass neither fence: the policy does not apply to
+them, and the node's own packets do not take the forward hook.
+
+Every `make okd-up` checks both fences with a probe pod, as unprivileged as the restricted profile
+allows. It tries the API as its first act, checks its own network against the cluster's API, and
+keeps trying until the policy drops it. The run fails unless no try got through, the rule's
+counter on the node grew (the node turned the first packets away), and the policy dropped the
+later ones. On the first start a probe runs before the fences go up as well, to show what they
+close.
+
+CRC's daemon also answers at the gateway, 192.168.127.1:80, but only to callers that send its
+token, which CRC keeps in a Secret in openshift-ingress for its routes-controller. That controller
+also asks the API at 192.168.127.254 to forward every NodePort to the desktop, and the fences
+refuse it as they refuse any pod: NodePorts stay inside the VM, and routes or `oc port-forward`
+reach the services instead.
 
 libvirt runs the VM as libvirt-qemu, which must reach its disk under `~/.crc`, and Ubuntu creates
 home directories 0750. The lab gives libvirt-qemu search permission on your home and on CRC's
@@ -289,7 +314,7 @@ published on the desktop's loopback only.
 | Filebeat (every environment host, and the desktop's shipper) | Logstash's Beats input on log01, with its client certificate |
 | Logstash (log01) | Elasticsearch on the same host as logstash_writer, which may only add documents to `logs-bankops.*-*` |
 | Zabbix Java gateway (mon01) | Tomcat's JMX port 9010 on bo01 and test01, as the read-only `zabbix` user; WildFly's management port 9990 on app01, app02 and test01, as `zabbix` in WildFly's Monitor role |
-| pods in OKD | not the desktop: an AdminNetworkPolicy denies them 192.168.127.254 |
+| pods in OKD | not the desktop: the node's nftables rule and an AdminNetworkPolicy deny them 192.168.127.254 |
 | Ansible | everything, through SSH, the management APIs and `podman exec`; OKD as system:admin |
 
 The database grants mirror this: `bo_web` reads clients and accounts and inserts submissions,
@@ -386,7 +411,7 @@ payments, and the services between them.
 | Someone reads or changes the logs | Every Elasticsearch caller logs in over TLS; Kibana and the API are published on loopback only; Zabbix's user may only monitor the cluster, Logstash's only add documents to the lab's data streams; the superuser's password is only in the secrets directory and the node's keystore |
 | A host sends logs under another host's name, or into the other environment | Logstash accepts only clients with a certificate from the lab CA, takes the host's name from the certificate and its environment from the inventory, and tags events whose reported name differed; only the desktop's shipper names the environment, and only the lab's are accepted |
 | OKD is reachable from the home network | okd-ports moves every port CRC forwards to 127.0.0.1 within two seconds, before the VM answers; `make okd-up` checks the daemon's forwards and the kernel's sockets |
-| A pod reaches the desktop | An AdminNetworkPolicy denies every pod 192.168.127.254, where CRC's daemon serves its API and the desktop's loopback; `make okd-up` checks it from a pod |
+| A pod reaches the desktop | Two fences deny every pod 192.168.127.254, where CRC's daemon serves its API and the desktop's loopback: an nftables rule on the node from a pod's first packet, and an AdminNetworkPolicy once it covers the pod; `make okd-up` checks both from a pod |
 | The VM reads your files | No directory is shared into the VM; libvirt's QEMU user may only pass through your home and CRC's directories |
 
 **Known gaps, accepted for a lab:** hops inside the Podman networks are plain HTTP, AMQP and

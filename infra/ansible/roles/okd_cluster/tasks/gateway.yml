@@ -1,0 +1,117 @@
+# By default OVN-Kubernetes sends the pods' traffic for outside the cluster straight out of Open
+# vSwitch (shared gateway mode), past the node's netfilter. In local gateway mode it routes that
+# traffic through the node's kernel, where the node's fence sees every packet. The switch restarts
+# OVN-Kubernetes' node agent, so pods may lose their network for a moment, once.
+
+- name: Read how OVN-Kubernetes routes the pods' traffic out of the cluster
+  ansible.builtin.command:
+    argv:
+      - "{{ okd_oc }}"
+      - get
+      - network.operator.openshift.io
+      - cluster
+      - --output=jsonpath={.spec.defaultNetwork.ovnKubernetesConfig.gatewayConfig.routingViaHost}
+  environment: "{{ okd_cluster_env }}"
+  register: okd_cluster_routing
+  changed_when: false
+
+- name: Switch OVN-Kubernetes to local gateway mode
+  when: okd_cluster_routing.stdout != 'true'
+  block:
+    - name: Read the generation of OVN-Kubernetes' node agents
+      ansible.builtin.command:
+        argv: ["{{ okd_oc }}", get, daemonset, ovnkube-node, --namespace=openshift-ovn-kubernetes, "--output=jsonpath={.metadata.generation}"]
+      environment: "{{ okd_cluster_env }}"
+      register: okd_cluster_ovnkube_before
+      changed_when: false
+
+    - name: Route the pods' traffic through the node's kernel
+      ansible.builtin.command:
+        argv:
+          - "{{ okd_oc }}"
+          - patch
+          - network.operator.openshift.io
+          - cluster
+          - --type=merge
+          - '--patch={"spec":{"defaultNetwork":{"ovnKubernetesConfig":{"gatewayConfig":{"routingViaHost":true}}}}}'
+      environment: "{{ okd_cluster_env }}"
+      changed_when: true
+
+    - name: Wait until the network operator hands the node agents the new mode
+      ansible.builtin.command:
+        argv: ["{{ okd_oc }}", get, daemonset, ovnkube-node, --namespace=openshift-ovn-kubernetes, "--output=jsonpath={.metadata.generation}"]
+      environment: "{{ okd_cluster_env }}"
+      register: okd_cluster_ovnkube_after
+      changed_when: false
+      failed_when: false
+      retries: 60
+      delay: 5
+      until: okd_cluster_ovnkube_after.stdout | int > okd_cluster_ovnkube_before.stdout | int
+
+    - name: Require the network operator to have passed the change on
+      ansible.builtin.assert:
+        that: okd_cluster_ovnkube_after.stdout | int > okd_cluster_ovnkube_before.stdout | int
+        fail_msg: >-
+          The network operator did not update OVN-Kubernetes' node agents within five minutes.
+          oc get clusteroperator network, then oc logs -n openshift-network-operator
+          deployment/network-operator, say why.
+        quiet: true
+
+    - name: Wait until OVN-Kubernetes' control plane runs in local gateway mode
+      ansible.builtin.command:
+        argv: ["{{ okd_oc }}", rollout, status, deployment/ovnkube-control-plane, --namespace=openshift-ovn-kubernetes, --timeout=10m]
+      environment: "{{ okd_cluster_env }}"
+      changed_when: false
+
+    - name: Wait until OVN-Kubernetes' node agent runs in local gateway mode
+      ansible.builtin.command:
+        argv: ["{{ okd_oc }}", rollout, status, daemonset/ovnkube-node, --namespace=openshift-ovn-kubernetes, --timeout=10m]
+      environment: "{{ okd_cluster_env }}"
+      changed_when: false
+
+- name: Read the network operator's conditions until the network is settled
+  ansible.builtin.command:
+    argv:
+      - "{{ okd_oc }}"
+      - get
+      - clusteroperator
+      - network
+      - --output=jsonpath={range .status.conditions[*]}{.type}={.status}{" "}{end}
+  environment: "{{ okd_cluster_env }}"
+  register: okd_cluster_network_operator
+  changed_when: false
+  failed_when: false
+  retries: 60
+  delay: 10
+  until: >-
+    ['Available=True', 'Progressing=False', 'Degraded=False']
+    | difference(okd_cluster_network_operator.stdout.split()) | length == 0
+
+- name: Require the network settled
+  ansible.builtin.assert:
+    that: >-
+      ['Available=True', 'Progressing=False', 'Degraded=False']
+      | difference(okd_cluster_network_operator.stdout.split()) | length == 0
+    fail_msg: >-
+      The network operator reports {{ okd_cluster_network_operator.stdout | trim or 'nothing' }} after
+      ten minutes. oc get clusteroperator network -o yaml says why.
+    quiet: true
+
+- name: Read OVN-Kubernetes' configuration
+  ansible.builtin.command:
+    argv: ["{{ okd_oc }}", get, configmap, ovnkube-config, --namespace=openshift-ovn-kubernetes, "--output=jsonpath={.data.ovnkube\\.conf}"]
+  environment: "{{ okd_cluster_env }}"
+  register: okd_cluster_ovnkube_config
+  changed_when: false
+
+# mode is the [gateway] section's key; no other section has one.
+- name: Require local gateway mode in OVN-Kubernetes' configuration
+  vars:
+    okd_cluster_gateway_mode: "{{ okd_cluster_ovnkube_config.stdout | regex_search('(?m)^mode=(\\S+)$', '\\1') | default([], true) | first | default('no') }}"
+  ansible.builtin.assert:
+    that: okd_cluster_gateway_mode == 'local'
+    fail_msg: >-
+      OVN-Kubernetes runs in {{ okd_cluster_gateway_mode }} gateway mode, which sends the pods' traffic
+      past the node's fence, although the network operator's routingViaHost is true.
+      oc get configmap ovnkube-config -n openshift-ovn-kubernetes -o yaml shows its configuration.
+    quiet: true

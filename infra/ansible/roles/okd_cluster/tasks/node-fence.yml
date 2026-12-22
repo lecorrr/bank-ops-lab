@@ -1,0 +1,39 @@
+# Runs files/node-fence.sh on the node in okd_cluster_node_fence_mode (install or status), and
+# keeps its phase, log and the rule's packet counter in
+# okd_cluster_node_fences[okd_cluster_node_fence_mode].
+
+- name: Run node-fence.sh on the node ({{ okd_cluster_node_fence_mode }})
+  ansible.builtin.include_tasks: pod.yml
+  vars:
+    okd_cluster_pod_name: node-fence-{{ okd_cluster_node_fence_mode }}
+    okd_cluster_pod_namespace: "{{ okd_cluster_node_namespace }}"
+    okd_cluster_pod_manifest: "{{ lookup('ansible.builtin.template', 'node-fence-pod.yaml.j2') }}"
+
+- name: Require the node's fence in place ({{ okd_cluster_node_fence_mode }})
+  vars:
+    okd_cluster_node_error: >-
+      {{ okd_cluster_pod.log.splitlines() | select('match', 'fence-error ')
+         | map('regex_replace', '^fence-error ', '') | first | default('') }}
+    okd_cluster_node_tail: "{{ okd_cluster_pod.log.splitlines()[-6:] | join(' / ') }}"
+  ansible.builtin.assert:
+    that: okd_cluster_pod.phase == 'Succeeded'
+    fail_msg: >-
+      {{ 'On the node: ' ~ okd_cluster_node_error ~ '.' if okd_cluster_node_error
+         else 'node-fence.sh failed on the node (' ~ okd_cluster_pod.phase ~ '). Its last lines: '
+              ~ okd_cluster_node_tail if okd_cluster_node_tail
+         else 'The pod for node-fence.sh did not run (' ~ okd_cluster_pod.phase ~ '). Its events: '
+              ~ (okd_cluster_pod.events | join(' / ') or 'none') }}
+    quiet: true
+
+- name: Report what changed on the node
+  ansible.builtin.debug:
+    msg: "{{ okd_cluster_pod.log.splitlines() | select('match', '^fence changed: ') | first }}"
+  changed_when: true
+  when: "okd_cluster_pod.log is search('(?m)^fence changed: ')"
+
+- name: Keep the count of packets the node's rule has turned away
+  ansible.builtin.set_fact:
+    okd_cluster_node_fences: >-
+      {{ okd_cluster_node_fences | default({}) | combine({okd_cluster_node_fence_mode:
+         okd_cluster_pod | combine({'packets': okd_cluster_pod.log | regex_search('counter packets (\d+)', '\1')
+                                                | default([], true) | first | default(0) | int})}) }}

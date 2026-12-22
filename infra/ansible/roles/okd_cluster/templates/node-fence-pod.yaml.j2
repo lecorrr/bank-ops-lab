@@ -1,0 +1,47 @@
+# Runs files/node-fence.sh on the node as root, the way oc debug node runs a shell there: in the
+# node's network namespace, so that nft works on the node's tables, and in its process namespace,
+# so that systemctl reaches the node's systemd from inside chroot /host.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: {{ okd_cluster_pod_name }}
+  namespace: {{ okd_cluster_node_namespace }}
+  labels:
+    app.kubernetes.io/part-of: bank-ops-lab
+    app.kubernetes.io/component: node-fence
+  annotations:
+    openshift.io/required-scc: privileged
+spec:
+  nodeName: {{ okd_cluster_nodes.stdout | trim | to_json }}
+  restartPolicy: Never
+  automountServiceAccountToken: false
+  enableServiceLinks: false
+  terminationGracePeriodSeconds: 1
+  hostNetwork: true
+  hostPID: true
+  tolerations:
+    - operator: Exists
+  containers:
+    - name: node-fence
+      image: {{ okd_cluster_cli_image.stdout | to_json }}
+      command: ["chroot", "/host", "/bin/bash", "-c", {{ lookup('ansible.builtin.file', 'node-fence.sh') | to_json }}]
+      env:
+        - name: FENCE_MODE
+          value: {{ okd_cluster_node_fence_mode | to_json }}
+        - name: FENCE_ADDRESS
+          value: {{ okd_desktop_address | to_json }}
+        - name: FENCE_RULES
+          value: {{ lookup('ansible.builtin.template', 'fence.nft.j2') | to_json }}
+        - name: FENCE_UNIT
+          value: {{ lookup('ansible.builtin.template', 'bankops-fence.service.j2') | to_json }}
+      securityContext:
+        privileged: true
+        runAsUser: 0
+      volumeMounts:
+        - name: host
+          mountPath: /host
+  volumes:
+    - name: host
+      hostPath:
+        path: /
+        type: Directory

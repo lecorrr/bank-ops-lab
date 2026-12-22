@@ -1,0 +1,43 @@
+# A probe pod on the pod network, as unprivileged as the restricted profile allows: whatever it
+# reaches, any workload could. It runs files/desktop-probe.sh.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: {{ okd_cluster_pod_name }}
+  namespace: {{ okd_cluster_probe_namespace }}
+  labels:
+    app.kubernetes.io/part-of: bank-ops-lab
+    app.kubernetes.io/component: desktop-probe
+  annotations:
+    # The SCC that assigns a UID from the namespace's range; system:admin could use any other.
+    openshift.io/required-scc: restricted-v2
+spec:
+  restartPolicy: Never
+  automountServiceAccountToken: false
+  enableServiceLinks: false
+  terminationGracePeriodSeconds: 1
+  securityContext:
+    runAsNonRoot: true
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+    - name: probe
+      image: {{ okd_cluster_cli_image.stdout | to_json }}
+      command: ["bash", "-c", {{ lookup('ansible.builtin.file', 'desktop-probe.sh') | to_json }}]
+      env:
+        - name: PROBE_ADDRESS
+          value: {{ okd_desktop_address | to_json }}
+        - name: PROBE_PORT
+          value: "80"
+        - name: PROBE_WATCH_MS
+          value: "{{ okd_cluster_probe_watch_ms }}"
+      resources:
+        requests:
+          cpu: 10m
+          memory: 16Mi
+        limits:
+          memory: 64Mi
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: ["ALL"]
