@@ -4,3 +4,4 @@ wildfly_install_dir: /opt/wildfly-{{ wildfly_version }}
 wildfly_heap: 512m
 wildfly_admin_user: admin
 wildfly_cli: "{{ wildfly_home }}/bin/jboss-cli.sh"
+wildfly_db_url: "jdbc:oracle:thin:@//oracle:1521/{{ bo_environments[bo_env].oracle_pdb }}"
