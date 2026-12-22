@@ -191,12 +191,20 @@ make okd-up      # 10 minutes or more on the first start
 make okd-down
 ```
 
-`make okd-up` starts nothing while less than the VM's memory and 2 GiB more is available, and
-lists what uses memory instead. Once OKD runs, it checks that every port CRC forwards listens on
-loopback only and that the console answers under a certificate that verifies. Then it puts up the
-two fences that keep pods away from the desktop, an AdminNetworkPolicy and an nftables rule on
-the node, and checks both from a pod. The first time, it also switches OVN-Kubernetes to local
-gateway mode, which restarts its node agent: a few minutes more, once.
+`make okd-up` makes room first: log01, the largest lab host, stops for as long as OKD runs, and
+`make okd-down` starts it again. Filebeat keeps its place in every log until then and sends the
+rest afterwards. Zabbix holds its alerts about the logs, for eight hours from `make okd-up` and
+for 15 minutes from `make okd-down`. `make lab`, `site`, `hosts`, `logging` and `monitoring` need
+log01, so run them after `make okd-down`. What stops is set by `okd_stopped_hosts` in
+`infra/ansible/inventories/lab/group_vars/all/okd.yml`.
+
+While the VM's memory and 2 GiB more would not be available even with log01 stopped,
+`make okd-up` stops and starts nothing, and lists what uses memory instead. Once OKD runs, it
+checks that every port CRC forwards listens on loopback only and that the console answers under a
+certificate that verifies. Then it puts up the two fences that keep pods away from the desktop,
+an AdminNetworkPolicy and an nftables rule on the node, and checks both from a pod. The first
+time, it also switches OVN-Kubernetes to local gateway mode, which restarts its node agent: a few
+minutes more, once.
 
 | Open | Log in with |
 |---|---|
@@ -305,9 +313,11 @@ journalctl --user -u okd -u okd-ports            # crc start's progress, every p
 ~/.local/share/bank-ops-lab/bin/okd-memory report
 ```
 
-OKD does not come back after a reboot or a power cut, as it never starts at boot: run
-`make okd-up` again. If its VM does not start after a power cut, delete it and let the next start
-create a new one: `~/.local/share/bank-ops-lab/bin/crc delete`, then `make okd-up`.
+An interrupted `make okd-up` can be run again: systemd goes on starting OKD, and the second run
+waits for it. After a reboot or a power cut OKD does not come back, as it never starts at boot:
+run `make okd-up` again. log01 does come back, with the other hosts; `make okd-down` ends the
+hold on its alerts early. If the VM does not start after a power cut, delete it and let the next
+start create a new one: `~/.local/share/bank-ops-lab/bin/crc delete`, then `make okd-up`.
 
 After changing code, `make apps` rebuilds and redeploys: bo-web one node at a time, the B2
 images only if they changed. A change to WildFly's configuration script restarts WildFly from a
@@ -346,9 +356,10 @@ rm -rf ~/.local/share/bank-ops-lab
 - **`make okd-up` fails at "Ask for make okd-setup".** The message ends with what `crc setup`
   found missing. "logout, re-login" means the libvirt group is not active yet: reboot, then
   `make okd-setup` again.
-- **`make okd-up` fails at "Report what uses the memory OKD needs".** The message lists the lab's
-  containers, Docker's and your apps by memory; close or stop what you can do without, or run
-  `make okd-up` when you need less of the rest.
+- **`make okd-up` fails at "Report what uses the memory OKD needs".** The first line counts what
+  log01 gives back already, and the list below it has the lab's containers, Docker's and your
+  apps by memory; close or stop what you can do without, or run `make okd-up` when you need less
+  of the rest.
 - **`make okd-up` fails at "Require the ports CRC opens to be free".** The message names the
   address; `sudo ss -ltnp 'sport = :443'` names the program.
 - **`make okd-up` fails at "Report why OKD did not start".** The message ends with crc start's own

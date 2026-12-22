@@ -13,7 +13,7 @@
 - name: Ask for the packages once
   vars:
     okd_host_installed: "{{ okd_host_dpkg.stdout_lines | select('search', ' ii ?$') | map('split') | map('first') | list }}"
-    okd_host_missing: "{{ okd_host_packages | difference(okd_host_installed) }}"
+    okd_host_missing: "{{ okd_host_packages | difference(okd_host_installed) | sort }}"
   ansible.builtin.assert:
     that: okd_host_missing | length == 0
     fail_msg: >-

@@ -2,9 +2,9 @@
 """Where the desktop's memory goes, and whether there is room for the OKD VM.
 
     okd-memory report     memory per lab container, Docker container and desktop app, and swap
-    okd-memory guard --need-mib 10752 --headroom-mib 2048
+    okd-memory guard --need-mib 10752 --headroom-mib 2048 [--stopping log01]
                           exit 1 with the report when less than the VM's memory and the headroom
-                          is available
+                          is available, counting what the containers named with --stopping use
 
 Read-only, and only the standard library, as the desktop's own Python runs it. Your own
 processes count their proportional share of shared memory; other users' processes (root's, for
@@ -18,7 +18,7 @@ import re
 import subprocess
 import sys
 from collections import defaultdict
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -93,8 +93,10 @@ def app_name(cgroup: str, comm: str) -> str:
     leaf = cgroup.rstrip("/").rsplit("/", 1)[-1].replace("\\x2d", "-")
     for suffix in (".scope", ".service", ".slice"):
         leaf = leaf.removesuffix(suffix)
-    if leaf.startswith("vte-spawn-"):
+    if leaf.startswith(("vte-spawn-", "ptyxis-spawn-")):
         return "terminal sessions"
+    if leaf.startswith("org.gnome.Shell") and comm != "gnome-shell":
+        return comm  # an app the Shell started without a unit of its own
     if re.fullmatch(r"session-\d+", leaf):
         return "login session"
     if leaf.startswith("snap."):
@@ -189,18 +191,30 @@ def report(desktop: Desktop) -> list[str]:
     return lines
 
 
-def guard(desktop: Desktop, need_mib: int, headroom_mib: int) -> tuple[int, list[str]]:
-    """Whether the VM fits beside what runs now, with headroom left for everything else."""
-    available = desktop.meminfo().get("MemAvailable", 0)
+def guard(
+    desktop: Desktop, need_mib: int, headroom_mib: int, stopping: Collection[str] = ()
+) -> tuple[int, list[str]]:
+    """Whether the VM fits beside what runs now, with headroom left for everything else.
+
+    The containers in stopping stop before the VM starts, so what they use counts as available.
+    """
+    available: float = desktop.meminfo().get("MemAvailable", 0)
+    once = ""
+    if stopping:
+        freed = {name: size for name, size in containers(desktop, "podman")[0] if name in stopping}
+        available += sum(freed.values())
+        if freed:
+            verb = "stops" if len(freed) == 1 else "stop"
+            once = f" once {' and '.join(freed)} {verb} ({sum(freed.values()) / GIB:.1f} GiB)"
     need, headroom = need_mib * MIB, headroom_mib * MIB
     if available >= need + headroom:
         return 0, [
-            f"{available / GIB:.1f} GiB available: the OKD VM takes {need / GIB:.1f} and"
+            f"{available / GIB:.1f} GiB available{once}: the OKD VM takes {need / GIB:.1f} and"
             f" {(available - need) / GIB:.1f} stays free"
         ]
     short = need + headroom - available
     return 1, [
-        f"Only {available / GIB:.1f} GiB is available. The OKD VM needs {need / GIB:.1f} GiB and"
+        f"Only {available / GIB:.1f} GiB is available{once}. The OKD VM needs {need / GIB:.1f} GiB and"
         f" {headroom / GIB:.1f} GiB should stay free beside it, so free {short / GIB:.1f} GiB"
         " first. What uses memory now:",
         *report(desktop),
@@ -214,6 +228,13 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     guard_parser = commands.add_parser("guard", help="exit 1 when the VM does not fit")
     guard_parser.add_argument("--need-mib", type=int, required=True, help="the VM's memory")
     guard_parser.add_argument("--headroom-mib", type=int, required=True, help="what must stay free beside it")
+    guard_parser.add_argument(
+        "--stopping",
+        action="append",
+        default=[],
+        metavar="CONTAINER",
+        help="a container that stops before the VM starts; may repeat",
+    )
     args = parser.parse_args(argv)
     if args.command == "guard" and (args.need_mib <= 0 or args.headroom_mib < 0):
         parser.error("--need-mib must be positive and --headroom-mib not negative")
@@ -226,7 +247,7 @@ def main(argv: list[str] | None = None, desktop: Desktop | None = None) -> int:
     if args.command == "report":
         print("\n".join(report(desktop)))
         return 0
-    code, lines = guard(desktop, args.need_mib, args.headroom_mib)
+    code, lines = guard(desktop, args.need_mib, args.headroom_mib, args.stopping)
     print("\n".join(lines))
     return code
 

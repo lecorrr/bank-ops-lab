@@ -5,6 +5,14 @@ okd_memory_mib: 10752  # CRC's minimum for OKD
 okd_disk_gib: 40
 # What must stay available beside the VM before okd-up starts it.
 okd_memory_headroom_mib: 2048
+# Lab hosts that stop while OKD runs, to make room for it. log01 (Elasticsearch, Kibana and
+# Logstash) is the lab's largest; Filebeat keeps its place in every log until it is back. With an
+# empty list everything keeps running, and the memory has to come from elsewhere.
+okd_stopped_hosts: [log01]
+# How long Zabbix holds its alerts about them: a working day from okd-up, in case okd-down never
+# runs (a power cut), and from okd-down as long as log01 needs to start and catch up.
+okd_session_minutes: 480
+okd_resume_minutes: 15
 
 # CRC forwards the router's ports from every interface of the desktop; okd-ports moves them to
 # 127.0.0.1 right away. Port 80 is taken on the desktop, so the HTTP one gets a free port.

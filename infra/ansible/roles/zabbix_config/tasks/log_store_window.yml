@@ -1,0 +1,61 @@
+# Opens Zabbix's maintenance windows for a planned stop of the log store, from now on and for
+# zabbix_config_window_minutes; a window that exists already moves. Zabbix goes on collecting,
+# marks the problems of zabbix_config_log_store_windows as suppressed, and Notify on-call sends
+# nothing about them until the window has ended.
+
+- name: Ask whether Zabbix answers
+  ansible.builtin.uri:
+    url: "{{ zabbix_api_url }}"
+    method: POST
+    body_format: json
+    headers:
+      Content-Type: application/json-rpc
+    body: {jsonrpc: "2.0", method: apiinfo.version, id: 1, params: {}}
+  register: zabbix_config_version
+  failed_when: false
+  changed_when: false
+
+# The lab runs without monitoring too, and then nobody is alerted. A window that Zabbix refuses
+# must not stop the work it is for.
+- name: Hold alerts about the log store
+  when: (zabbix_config_version.json | default({})).result is defined
+  block:
+    - name: "Hold alerts about the log store, minutes from now: {{ zabbix_config_window_minutes }}"
+      vars:
+        ansible_connection: httpapi
+        ansible_network_os: community.zabbix.zabbix
+        ansible_httpapi_port: "{{ zabbix_frontend_port }}"
+        ansible_httpapi_use_ssl: false
+        ansible_zabbix_url_path: ""
+        ansible_user: Admin
+        ansible_httpapi_pass: "{{ zabbix_config_admin_password }}"
+        zabbix_config_window_start: "{{ now().timestamp() | int }}"
+        zabbix_config_window_end: "{{ zabbix_config_window_start | int + zabbix_config_window_minutes | int * 60 }}"
+      community.zabbix.zabbix_maintenance:
+        name: "{{ item.name }}"
+        desc: "{{ item.reason }}"
+        host_names: "{{ item.hosts }}"
+        visible_name: false
+        tags: "{{ item.tags }}"
+        active_since: "{{ '%Y-%m-%d %H:%M' | strftime(zabbix_config_window_start | int) }}"
+        active_till: "{{ '%Y-%m-%d %H:%M' | strftime(zabbix_config_window_end | int) }}"
+        time_periods:
+          - frequency: once
+            start_date: "{{ '%Y-%m-%d' | strftime(zabbix_config_window_start | int) }}"
+            start_time: "{{ '%H:%M' | strftime(zabbix_config_window_start | int) }}"
+            duration: "{{ zabbix_config_window_minutes }}"
+        state: present
+      loop: "{{ zabbix_config_log_store_windows }}"
+      loop_control:
+        label: "{{ item.name }}"
+      register: zabbix_config_windows
+
+  rescue:
+    # The error quotes the request after Zabbix's answer, and a login request holds the password.
+    - name: Say that the alerts will come
+      ansible.builtin.debug:
+        msg: >-
+          Zabbix opened no maintenance window, so expect its alerts about the log store:
+          {{ zabbix_config_windows.results | default([zabbix_config_windows]) | selectattr('failed', 'defined')
+             | selectattr('failed') | map(attribute='msg') | map('regex_replace', '(?s) when sending .*', '')
+             | unique | join('; ') }}

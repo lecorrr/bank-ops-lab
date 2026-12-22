@@ -1,0 +1,13 @@
+# Starts those of lab_hosts_resumed that exist and are stopped.
+
+- name: Read the state of every container
+  ansible.builtin.command: podman ps --all --format {{ '{{.Names}}:{{.State}}' }}
+  register: lab_hosts_states
+  changed_when: false
+
+- name: Start the lab hosts that had stopped
+  ansible.builtin.command: podman start {{ item }}
+  loop: >-
+    {{ lab_hosts_states.stdout_lines | select('match', '^(' ~ lab_hosts_resumed | join('|') ~ '):')
+       | reject('match', '.*:running$') | map('split', ':') | map('first') | list }}
+  changed_when: true

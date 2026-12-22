@@ -1,0 +1,109 @@
+# Starts OKD. The memory and the ports are checked first, so that okd_stopped_hosts do not stop in
+# vain; they come back with make okd-down, or right away when OKD does not start.
+
+- name: Check that the VM's memory is available, with room to spare
+  ansible.builtin.command:
+    argv: >-
+      {{ ['/usr/bin/python3', '-I', okd_bin_dir ~ '/okd-memory', 'guard',
+          '--need-mib=' ~ okd_memory_mib, '--headroom-mib=' ~ okd_memory_headroom_mib]
+         + okd_stopped_hosts | map('regex_replace', '^', '--stopping=') | list }}
+  register: okd_cluster_memory
+  changed_when: false
+  failed_when: false
+
+- name: Report what uses the memory OKD needs
+  ansible.builtin.fail:
+    msg: "{{ okd_cluster_memory.stdout_lines or okd_cluster_memory.stderr_lines }}"
+  when: okd_cluster_memory.rc != 0
+
+# okd-ports runs for as long as CRC's daemon, which outlives OKD, so it may still be the version
+# of an earlier make okd-up. Its start also starts the daemon, which the next task asks.
+- name: Start the port watcher as it is installed now
+  ansible.builtin.systemd_service:
+    name: okd-ports.service
+    state: restarted
+    scope: user
+
+# The daemon may still hold forwards of a VM that ended without crc stop; crc start reuses them,
+# and okd-ports release clears the rest. Only the daemon can tell which listeners are its own: crc
+# carries a capability, and ss does not name the owner of such a process's sockets.
+- name: Read what CRC's daemon forwards already
+  ansible.builtin.command:
+    argv: [/usr/bin/python3, -I, "{{ okd_bin_dir }}/okd-ports", check]
+  register: okd_cluster_held
+  changed_when: false
+  failed_when: okd_cluster_held.rc not in [0, 1]
+
+- name: Read the listening TCP sockets
+  ansible.builtin.command: ss -ltnH
+  register: okd_cluster_sockets
+  changed_when: false
+
+# CRC opens 443 and the HTTP port on every interface, so any other listener on those ports is in
+# the way.
+- name: Require the ports CRC opens to be free
+  vars:
+    okd_cluster_held_ports: >-
+      {{ okd_cluster_held.stdout_lines | select('match', 'tcp ') | map('split') | map(attribute='1')
+         | map('split', ':') | map('last') | list }}
+    okd_cluster_wanted_ports: "{{ okd_cluster_ports | map('string') | difference(okd_cluster_held_ports) }}"
+    okd_cluster_taken: >-
+      {{ okd_cluster_sockets.stdout_lines | map('split') | map(attribute='3')
+         | select('search', ':(' ~ okd_cluster_wanted_ports | join('|') ~ ')$') | list }}
+  ansible.builtin.assert:
+    that: okd_cluster_taken | length == 0
+    fail_msg: >-
+      CRC needs ports {{ okd_cluster_ports | join(', ') }}, and something else listens on
+      {{ okd_cluster_taken | join(', ') }}. Find it with sudo ss -ltnp; docker-proxy means a Docker
+      container: docker ps --filter publish=PORT.
+    quiet: true
+
+- name: Start OKD
+  vars:
+    okd_cluster_stops_log_store: "{{ okd_stopped_hosts | intersect(groups['logging']) | length > 0 }}"
+  block:
+    - name: Hold Zabbix's alerts about the log store
+      ansible.builtin.include_role:
+        name: zabbix_config
+        tasks_from: log_store_window
+      vars:
+        zabbix_config_window_minutes: "{{ okd_session_minutes }}"
+      when: okd_cluster_stops_log_store
+
+    - name: Stop the lab hosts that make room for OKD
+      ansible.builtin.command: podman stop --ignore --time 60 {{ item }}
+      loop: "{{ okd_stopped_hosts }}"
+      changed_when: true
+
+    - name: Start the VM and the cluster (10 minutes or more on the first start)  # noqa: command-instead-of-module (a failure needs the journal, below)
+      ansible.builtin.command: systemctl --user start okd.service
+      changed_when: true
+
+  rescue:
+    - name: Keep the error
+      ansible.builtin.set_fact:
+        okd_cluster_start_error: "{{ ansible_failed_result.stderr | default(ansible_failed_result.msg, true) | default('') }}"
+
+    - name: Read why OKD did not start
+      ansible.builtin.command: journalctl --user --unit okd.service --since -40min --no-pager --output cat --lines 45
+      register: okd_cluster_journal
+      changed_when: false
+
+    - name: Start the lab hosts again that stopped for OKD
+      ansible.builtin.include_role:
+        name: lab_hosts
+        tasks_from: resume
+      vars:
+        lab_hosts_resumed: "{{ okd_stopped_hosts }}"
+
+    - name: Let Zabbix alert about the log store again once it has had time to start
+      ansible.builtin.include_role:
+        name: zabbix_config
+        tasks_from: log_store_window
+      vars:
+        zabbix_config_window_minutes: "{{ okd_resume_minutes }}"
+      when: okd_cluster_stops_log_store
+
+    - name: Report why OKD did not start
+      ansible.builtin.fail:
+        msg: "{{ [okd_cluster_start_error] + okd_cluster_journal.stdout_lines }}"

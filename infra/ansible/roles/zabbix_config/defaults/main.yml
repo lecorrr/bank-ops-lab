@@ -256,6 +256,20 @@ zabbix_config_jmx_hosts: >-
       | map('extract', groups) | flatten | unique | list)
      + zabbix_config_service_hosts | selectattr('jmx', 'defined') | map(attribute='host') | list }}
 
+# Maintenance windows for a planned stop of the log store, such as the one make okd-up makes of
+# log01 (tasks/log_store_window.yml): everything about the log store itself, and on the hosts that
+# ship logs to it only the problems of their shippers, which carry the tag component: logging.
+zabbix_config_log_store_windows:
+  - name: Log store stopped
+    reason: log01 is stopped on purpose, for example to make room for OKD.
+    hosts: "{{ groups['logging'] + ['elasticsearch', 'kibana'] }}"
+    tags: []
+  - name: Log shippers waiting for the log store
+    reason: Filebeat keeps its place in every log until log01 is back.
+    hosts: "{{ groups['filebeat'] + [filebeat_desktop_container] }}"
+    tags:
+      - {tag: component, operator: 0, value: logging}
+
 # Alerts: everything from Warning up goes to the on-call group, by mail to Mailpit and, once a
 # bot token is in place, by Telegram.
 zabbix_config_smtp:

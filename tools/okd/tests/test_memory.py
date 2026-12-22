@@ -75,6 +75,13 @@ def fake_desktop(tmp_path: Path, docker_answers: bool = True, available_kb: int 
         (f"{USER}/app.slice/app-gnome-code-12.scope", "code", "code"),
         (f"{USER}/app.slice/app-flatpak-com.spotify.Client-99.scope", "spotify", "com.spotify.Client"),
         (f"{USER}/session.slice/org.gnome.Shell@wayland.service", "gnome-shell", "org.gnome.Shell"),
+        # An app the Shell starts without a unit of its own.
+        (f"{USER}/session.slice/org.gnome.Shell@wayland.service", "brave", "brave"),
+        (
+            f"{USER}/app.slice/ptyxis-spawn-0123abcd-1111-2222-3333-444455556666.scope",
+            "vim",
+            "terminal sessions",
+        ),
         (
             f"{USER}/app.slice/snap.firefox.firefox-0a1b2c3d-1111-2222-3333-444455556666.scope",
             "firefox",
@@ -140,12 +147,35 @@ def test_the_guard_refuses_and_shows_what_uses_memory(tmp_path: Path) -> None:
     assert "lab      5.3 GiB in 3 containers" in lines
 
 
+def test_a_container_that_stops_first_gives_its_memory_to_the_vm(tmp_path: Path) -> None:
+    desktop = fake_desktop(tmp_path)
+
+    code, lines = memory.guard(desktop, 10752, 2048, ["log01"])
+    assert code == 0
+    assert lines == [
+        "13.5 GiB available once log01 stops (2.9 GiB): the OKD VM takes 10.5 and 3.0 stays free"
+    ]
+
+    code, lines = memory.guard(desktop, 12288, 2048, ["log01", "rabbit1"])
+    assert code == 1
+    assert lines[0].startswith("Only 13.6 GiB is available once log01 and rabbit1 stop (3.0 GiB). The OKD VM")
+    assert "so free 0.4 GiB first" in lines[0]
+
+
+def test_a_container_that_does_not_run_gives_nothing(tmp_path: Path) -> None:
+    code, lines = memory.guard(fake_desktop(tmp_path), 10752, 2048, ["mon01"])
+    assert code == 1
+    assert lines[0].startswith("Only 10.6 GiB is available. The OKD VM")
+
+
 def test_main_prints_the_report_and_the_guard(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     desktop = fake_desktop(tmp_path)
     assert memory.main(["report"], desktop) == 0
     assert capsys.readouterr().out.startswith("memory   30.0 GiB in all")
     assert memory.main(["guard", "--need-mib", "10752", "--headroom-mib", "2048"], desktop) == 1
     assert memory.main(["guard", "--need-mib", "1024", "--headroom-mib", "0"], desktop) == 0
+    sizes = ["--need-mib", "10752", "--headroom-mib", "2048"]
+    assert memory.main(["guard", *sizes, "--stopping", "log01"], desktop) == 0
 
 
 @pytest.mark.parametrize(

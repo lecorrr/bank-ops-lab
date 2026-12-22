@@ -9,6 +9,21 @@
         state: stopped
         scope: user
 
+    - name: Start the lab hosts again that stopped for OKD
+      ansible.builtin.include_role:
+        name: lab_hosts
+        tasks_from: resume
+      vars:
+        lab_hosts_resumed: "{{ okd_stopped_hosts }}"
+
+    - name: Let Zabbix alert about the log store again once it has had time to start
+      ansible.builtin.include_role:
+        name: zabbix_config
+        tasks_from: log_store_window
+      vars:
+        zabbix_config_window_minutes: "{{ okd_resume_minutes }}"
+      when: okd_stopped_hosts | intersect(groups['logging']) | length > 0
+
     - name: Require that nothing CRC forwarded is left listening beyond loopback
       ansible.builtin.command:
         argv: [/usr/bin/python3, -I, "{{ okd_bin_dir }}/okd-ports", check]
