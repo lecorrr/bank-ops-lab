@@ -1,0 +1,123 @@
+# Builds bo-web's image for OKD with podman and starts it the way OKD does, without a cluster: under
+# a UID the image does not know, in group 0, without capabilities, on a read-only root file system.
+# It has no database here, so it has to come up alive but not ready, and finish cleanly on SIGTERM.
+- name: Try bo-web's image for OKD
+  hosts: controller
+  gather_facts: false
+  vars:
+    okd_image_container: bo-web-image-check
+  tasks:
+    - name: Require what the image is made of
+      ansible.builtin.import_role:
+        name: okd_bo_web
+        tasks_from: require
+
+    - name: Work out what the image is made of
+      ansible.builtin.import_role:
+        name: okd_bo_web
+        tasks_from: content
+
+    - name: Create a directory for the build
+      ansible.builtin.tempfile:
+        state: directory
+        prefix: bo-web-
+      register: okd_image_context
+
+    - name: Build it, start it and stop it
+      vars:
+        okd_image_name: localhost/bankops/bo-web:{{ okd_bo_web_tag }}
+        okd_image_url: http://{{ okd_image_port.stdout | trim }}/bo-web/health
+      block:
+        - name: Write the image's parts into the directory
+          ansible.builtin.include_role:
+            name: okd_bo_web
+            tasks_from: context
+          vars:
+            okd_bo_web_context_dir: "{{ okd_image_context.path }}"
+
+        - name: Build the image
+          ansible.builtin.command:
+            argv: [podman, build, --tag, "{{ okd_image_name }}", --file, "{{ okd_image_context.path }}/Containerfile", "{{ okd_image_context.path }}"]
+          changed_when: true
+
+        - name: Start it as OKD would
+          ansible.builtin.command:
+            argv: >-
+              {{ ['podman', 'run', '--detach', '--replace', '--name', okd_image_container,
+                  '--user=54321:0', '--read-only', '--cap-drop=all', '--security-opt=no-new-privileges',
+                  '--publish=127.0.0.1::8080',
+                  '--env=BO_DB_URL=jdbc:oracle:thin:@//127.0.0.1:1521/NONE', '--env=BO_DB_PASSWORD=none',
+                  '--env=JAVA_OPTS=' ~ okd_bo_web_java_opts]
+                 + okd_bo_web_scratch | map(attribute='path') | map('regex_replace', '^', '--tmpfs=')
+                   | map('regex_replace', '$', ':rw,mode=1777') | list
+                 + [okd_image_name] }}
+          changed_when: true
+
+        - name: Read the port it got
+          ansible.builtin.command: podman port {{ okd_image_container }} 8080/tcp
+          register: okd_image_port
+          changed_when: false
+
+        - name: Wait until it is alive
+          ansible.builtin.uri:
+            url: "{{ okd_image_url }}/live"
+          register: okd_image_live
+          retries: 45
+          delay: 2
+          until: okd_image_live.status == 200
+
+        - name: Ask whether it is ready
+          ansible.builtin.uri:
+            url: "{{ okd_image_url }}/ready"
+            status_code: 503
+            return_content: true
+          register: okd_image_ready
+
+        - name: Stop it
+          ansible.builtin.command: podman stop --time 40 {{ okd_image_container }}
+          changed_when: true
+
+        - name: Read what it logged
+          ansible.builtin.command: podman logs {{ okd_image_container }}
+          register: okd_image_log
+          changed_when: false
+
+        # WFLYSRV0211: the server suspends, which lets running requests finish. WFLYSRV0050: it has
+        # stopped by itself.
+        - name: Require the reason, structured logs and a clean end
+          vars:
+            okd_image_events: "{{ okd_image_log.stdout_lines | select('match', '\\{') | map('from_json') | map(attribute='message') | list }}"
+          ansible.builtin.assert:
+            that:
+              - okd_image_ready.json.checks.database == 'DOWN'
+              - okd_image_events | select('search', 'database health check failed') | list | length > 0
+              - okd_image_events | select('search', 'WFLYSRV0211') | list | length > 0
+              - okd_image_events | select('search', 'WFLYSRV0050') | list | length > 0
+            quiet: true
+
+      rescue:
+        - name: Read what it logged before the failure
+          ansible.builtin.command: podman logs --tail 40 {{ okd_image_container }}
+          register: okd_image_last_log
+          changed_when: false
+          failed_when: false
+
+        - name: Stop with it
+          ansible.builtin.fail:
+            msg: >-
+              {{ [ansible_failed_result.msg | default(''), ansible_failed_result.stderr | default('')]
+                 + okd_image_last_log.stdout_lines + okd_image_last_log.stderr_lines }}
+
+      always:
+        - name: Remove the container
+          ansible.builtin.command: podman rm --force --ignore {{ okd_image_container }}
+          changed_when: true
+
+        - name: Remove the directory
+          ansible.builtin.file:
+            path: "{{ okd_image_context.path }}"
+            state: absent
+
+    - name: Report the image
+      ansible.builtin.debug:
+        msg: bo-web's image {{ okd_bo_web_tag }} starts as OKD runs it, says why it is not ready without a database, and stops cleanly.

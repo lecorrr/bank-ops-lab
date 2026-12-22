@@ -37,7 +37,8 @@
   Ubuntu's 0750 home directories otherwise keep the VM from its disk. The search permission that
   CRC gives every local account on them when it creates the VM is taken back.
 - `make check` and CI run the OKD helpers' checks, among them the port watcher against a fake
-  CRC daemon.
+  CRC daemon. CI also builds bo-web's image for OKD and starts it as OKD would, without a cluster
+  (`make okd-image`).
 
 ## 0.2.0 - 2026-12-18
 

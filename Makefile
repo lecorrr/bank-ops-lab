@@ -9,7 +9,7 @@ PLAYBOOK := cd infra/ansible && uv run --locked ansible-playbook
 CRC := $(HOME)/.local/share/bank-ops-lab/bin/crc
 
 .PHONY: help check lint-ansible build site lab middleware hosts apps logging monitoring telegram smoke \
-	okd-setup okd-up okd-smoke okd-down
+	okd-setup okd-up okd-smoke okd-down okd-image
 
 help: ## List the targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-13s %s\n", $$1, $$2}'
@@ -23,7 +23,7 @@ check: ## Everything the pipeline runs (Oracle and RabbitMQ tests skip unless TE
 
 lint-ansible: ## ansible-lint and a syntax check of every playbook
 	cd infra/ansible && uv run --locked ansible-lint
-	$(PLAYBOOK) --syntax-check playbooks/site.yml playbooks/okd.yml playbooks/okd-down.yml
+	$(PLAYBOOK) --syntax-check playbooks/site.yml playbooks/okd.yml playbooks/okd-down.yml playbooks/okd-image.yml
 
 build: ## Build the two WARs that the apps playbook deploys
 	cd apps && ./mvnw -B -ntp -DskipITs package
@@ -67,3 +67,6 @@ okd-smoke: ## A payment end to end with bo-web on OKD, through OKD's router
 
 okd-down: ## Stop OKD and give its memory back
 	$(PLAYBOOK) playbooks/okd-down.yml
+
+okd-image: build ## Build bo-web's image for OKD with podman and start it as OKD would, without a cluster
+	$(PLAYBOOK) playbooks/okd-image.yml $(if $(OJDBC),-e okd_bo_web_driver=$(OJDBC))

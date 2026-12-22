@@ -179,6 +179,29 @@ jobs:
       - name: Lint, type-check and test
         run: make -C tools/okd check
 
+  okd-image:
+    name: bo-web's image for OKD (built, and started as OKD runs it)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+      # The integration tests use the lab's version of the JDBC driver, so the build has put it into
+      # Maven's repository.
+      - name: Build the image and start it
+        run: |
+          make build
+          make okd-image OJDBC="$(echo ~/.m2/repository/com/oracle/database/jdbc/ojdbc17/*/ojdbc17-*.jar)"
+
   ansible:
     name: Ansible
     runs-on: ubuntu-24.04
