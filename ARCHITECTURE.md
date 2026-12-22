@@ -272,6 +272,8 @@ libvirt runs the VM as libvirt-qemu, which must reach its disk under `~/.crc`, a
 home directories 0750. The lab gives libvirt-qemu search permission on your home and on CRC's
 directories through ACLs: it can pass through to a path it knows, never list or read them. CRC
 would create the VM's own directory 0700, which no ACL gets through, so the lab creates it first.
+When crc start creates the VM, CRC's libvirt driver gives every local account that same search
+permission on each of these directories, your home included; `make okd-up` takes it back.
 
 CRC's settings are a file the lab writes (`~/.crc/crc.json`), so they come from the repository:
 the OKD preset, 6 CPUs, 10.5 GiB, user-mode networking with host access, no home directory shared

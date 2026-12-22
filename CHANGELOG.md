@@ -23,7 +23,8 @@
   run from a probe pod held to the restricted profile, and reads the probe's output once it has
   finished rather than attaching to it, which lost what a fast pod printed first.
 - libvirt's QEMU user may pass through your home and CRC's directories, search only, by ACL;
-  Ubuntu's 0750 home directories otherwise keep the VM from its disk.
+  Ubuntu's 0750 home directories otherwise keep the VM from its disk. The search permission that
+  CRC gives every local account on them when it creates the VM is taken back.
 - `make check` and CI run the OKD helpers' checks, among them the port watcher against a fake
   CRC daemon.
 

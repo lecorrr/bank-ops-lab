@@ -58,6 +58,11 @@
       container: docker ps --filter publish=PORT.
     quiet: true
 
+- name: Read who may search your home directory
+  ansible.builtin.stat:
+    path: "{{ okd_home }}"
+  register: okd_cluster_home
+
 - name: Start OKD
   vars:
     okd_cluster_stops_log_store: "{{ okd_stopped_hosts | intersect(groups['logging']) | length > 0 }}"
@@ -107,3 +112,14 @@
     - name: Report why OKD did not start
       ansible.builtin.fail:
         msg: "{{ [okd_cluster_start_error] + okd_cluster_journal.stdout_lines }}"
+
+  always:
+    # When crc start creates the VM, CRC's libvirt driver lets everyone search each directory on
+    # the way to its disk, your home among them. libvirt-qemu passes by ACL (roles/okd_host).
+    - name: Take back the search permission CRC gave everyone on the way to the VM's disk
+      ansible.builtin.file:
+        path: "{{ item }}"
+        mode: o-x
+      loop: >-
+        {{ [okd_crc_dir, okd_crc_dir ~ '/machines', okd_crc_dir ~ '/machines/crc']
+           + ([] if okd_cluster_home.stat.xoth else [okd_home]) }}
