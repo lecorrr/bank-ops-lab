@@ -1,0 +1,75 @@
+# bo-web's image is built in the cluster from a directory that make okd-up uploads. Its tag names
+# the content: the release and a hash of everything the image is made of.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ okd_bo_web_build_namespace }}
+  labels:
+    app.kubernetes.io/part-of: bank-ops-lab
+    # Build pods run privileged. Nothing but builds runs here.
+    pod-security.kubernetes.io/enforce: privileged
+    pod-security.kubernetes.io/audit: privileged
+    pod-security.kubernetes.io/warn: privileged
+    security.openshift.io/scc.podSecurityLabelSync: "false"
+---
+apiVersion: image.openshift.io/v1
+kind: ImageStream
+metadata:
+  name: bo-web
+  namespace: {{ okd_bo_web_build_namespace }}
+  labels:
+    app.kubernetes.io/name: bo-web
+    app.kubernetes.io/part-of: bank-ops-lab
+---
+apiVersion: build.openshift.io/v1
+kind: BuildConfig
+metadata:
+  name: bo-web
+  namespace: {{ okd_bo_web_build_namespace }}
+  labels:
+    app.kubernetes.io/name: bo-web
+    app.kubernetes.io/part-of: bank-ops-lab
+spec:
+  source:
+    type: Binary
+    binary: {}
+  strategy:
+    type: Docker
+    dockerStrategy:
+      dockerfilePath: Containerfile
+  output:
+    to:
+      kind: ImageStreamTag
+      name: bo-web:{{ okd_bo_web_tag }}
+    imageLabels:
+      - name: org.opencontainers.image.title
+        value: bo-web
+      - name: org.opencontainers.image.version
+        value: {{ okd_bo_web_tag | to_json }}
+  runPolicy: Serial
+  successfulBuildsHistoryLimit: 2
+  failedBuildsHistoryLimit: 2
+  completionDeadlineSeconds: 1800
+  resources:
+    requests:
+      cpu: 200m
+      memory: 512Mi
+    limits:
+      memory: 2Gi
+---
+# The environment's service accounts may pull from this namespace and nothing else.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: pull-from-{{ okd_bo_web_namespace }}
+  namespace: {{ okd_bo_web_build_namespace }}
+  labels:
+    app.kubernetes.io/part-of: bank-ops-lab
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: system:image-puller
+subjects:
+  - apiGroup: rbac.authorization.k8s.io
+    kind: Group
+    name: system:serviceaccounts:{{ okd_bo_web_namespace }}

@@ -39,5 +39,11 @@ okd_crc_binary: "{{ okd_state_dir }}/crc-linux-{{ crc_version }}-amd64/crc"
 okd_oc: "{{ okd_crc_dir }}/bin/oc/oc"
 okd_kubeconfig: "{{ okd_crc_dir }}/machines/crc/kubeconfig"
 okd_console_host: console-openshift-console.apps-crc.testing
-# CRC's virtual network: the address at which the VM reaches the desktop's loopback.
+# CRC's virtual network: the address at which the VM reaches the desktop's loopback, and the one
+# port there that a pod may use, Oracle's. The node's fence lets that port through, and only
+# bo-web's pods get a policy that does.
 okd_desktop_address: 192.168.127.254
+okd_oracle_port: 1521
+
+# The environment whose bo-web runs on OKD.
+okd_bo_env: test

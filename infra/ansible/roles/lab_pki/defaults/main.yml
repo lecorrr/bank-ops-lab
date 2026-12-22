@@ -3,15 +3,19 @@
 lab_pki_renew_before_days: 30
 
 # The certificates the lab CA issues: one per environment's edge, for its public names; one for
-# log01, whose Elasticsearch API and Logstash input serve the lab networks (Logstash reads only
-# PKCS#8 keys); and a client certificate for each host that ships logs and for the desktop's
-# shipper, which tells Logstash the host's name.
+# bo-web's route on OKD, under the same public name but with a key of its own; one for log01,
+# whose Elasticsearch API and Logstash input serve the lab networks (Logstash reads only PKCS#8
+# keys); and a client certificate for each host that ships logs and for the desktop's shipper,
+# which tells Logstash the host's name.
 lab_pki_certificates: >-
   {%- set certs = [] -%}
   {%- for env_name, env in bo_environments.items() -%}
   {%-   set _ = certs.append({'name': 'edge-' ~ env_name, 'common_name': env.web_host, 'key_format': 'auto_ignore',
                              'sans': ['DNS:' ~ env.web_host, 'DNS:' ~ env.backoffice_host]}) -%}
   {%- endfor -%}
+  {%- set okd_host = bo_environments[okd_bo_env].web_host -%}
+  {%- set _ = certs.append({'name': 'okd-bo-web', 'common_name': okd_host, 'key_format': 'auto_ignore',
+                           'sans': ['DNS:' ~ okd_host]}) -%}
   {%- set _ = certs.append({'name': 'log01', 'common_name': 'log01', 'key_format': 'pkcs8',
                            'sans': ['DNS:log01', 'DNS:localhost', 'IP:127.0.0.1']}) -%}
   {%- for host in groups['filebeat'] + [filebeat_desktop_host] -%}

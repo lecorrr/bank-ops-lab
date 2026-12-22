@@ -24,6 +24,15 @@
   traffic, OVN-Kubernetes runs in local gateway mode. `make okd-up` checks both fences on every
   run from a probe pod held to the restricted profile, and reads the probe's output once it has
   finished rather than attaching to it, which lost what a fast pod printed first.
+- bo-web of the test environment runs on OKD too, in two pods behind OKD's router, on the same
+  database as the one on test01. `make okd-up` builds its image in the cluster from the WAR the
+  hosts run, with WildFly configured by the same script, and names it after its content, so
+  nothing is built twice. The pods run under the restricted-v2 SCC with a read-only root file
+  system, NetworkPolicies let them talk to the router and to Oracle only, and a release replaces
+  them one by one, each new pod ready before an old one goes. `make okd-smoke` sends a payment
+  through them.
+- The fences around the desktop have one gap, Oracle's port, which an AdminNetworkPolicy keeps to
+  bo-web's pods; the probe pod of `make okd-up` checks that no other pod gets through.
 - libvirt's QEMU user may pass through your home and CRC's directories, search only, by ACL;
   Ubuntu's 0750 home directories otherwise keep the VM from its disk. The search permission that
   CRC gives every local account on them when it creates the VM is taken back.

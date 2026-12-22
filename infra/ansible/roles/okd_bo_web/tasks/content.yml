@@ -1,0 +1,26 @@
+# What bo-web's image is made of, in okd_bo_web_texts and okd_bo_web_binaries, and its tag: the
+# release and a hash of that content, so the same content is built once and a tag never changes its
+# meaning.
+
+- name: Read the checksums of the WAR and the JDBC driver
+  ansible.builtin.stat:
+    path: "{{ item }}"
+    checksum_algorithm: sha256
+  loop: ["{{ bo_web_war }}", "{{ okd_bo_web_driver }}"]
+  register: okd_bo_web_binaries
+
+- name: Render the Containerfile, WildFly's configuration script and the driver's module
+  vars:
+    wildfly_db_url: ${env.BO_DB_URL}
+  ansible.builtin.set_fact:
+    okd_bo_web_texts:
+      Containerfile: "{{ lookup('ansible.builtin.template', 'Containerfile.j2') }}"
+      bo.cli: "{{ lookup('ansible.builtin.template', okd_bo_web_wildfly_templates ~ '/bo-image.cli.j2') }}"
+      module.xml: "{{ lookup('ansible.builtin.template', okd_bo_web_wildfly_templates ~ '/module.xml.j2') }}"
+
+- name: Name the image after its content
+  ansible.builtin.set_fact:
+    okd_bo_web_tag: >-
+      {{ bo_version }}-{{ (okd_bo_web_texts | to_json(sort_keys=true)
+                           ~ okd_bo_web_binaries.results | map(attribute='stat.checksum') | join)
+                          | hash('sha256') | truncate(12, true, '') }}

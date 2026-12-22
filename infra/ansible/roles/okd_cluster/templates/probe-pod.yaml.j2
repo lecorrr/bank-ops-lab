@@ -29,6 +29,8 @@ spec:
           value: {{ okd_desktop_address | to_json }}
         - name: PROBE_PORT
           value: "80"
+        - name: PROBE_ORACLE_PORT
+          value: "{{ okd_oracle_port }}"
         - name: PROBE_WATCH_MS
           value: "{{ okd_cluster_probe_watch_ms }}"
       resources:

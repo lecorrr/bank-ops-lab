@@ -1,0 +1,25 @@
+# TLS ends at the router, with a certificate of the lab CA for the environment's public name. The
+# router reads it from the Secret, so the private key is in no other object.
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: bo-web
+  namespace: {{ okd_bo_web_namespace }}
+  labels:
+    app.kubernetes.io/name: bo-web
+    app.kubernetes.io/part-of: bank-ops-lab
+spec:
+  host: {{ okd_bo_web_host }}
+  path: /bo-web/
+  to:
+    kind: Service
+    name: bo-web
+    weight: 100
+  port:
+    targetPort: http
+  tls:
+    termination: edge
+    insecureEdgeTerminationPolicy: None
+    externalCertificate:
+      name: bo-web-tls
+  wildcardPolicy: None

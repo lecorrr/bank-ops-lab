@@ -10,6 +10,9 @@ banking simulator (POSTED); where the rules send it to manual review instead (ou
 hours in prod), the script approves it in the back office as operator1, the way a person would.
 
     uv run tools/smoke.py --env prod
+
+--okd checks the environment whose bo-web runs on OKD, and reaches bo-web through OKD's router
+instead of the edge. Everything behind it is the same environment.
 """
 
 from __future__ import annotations
@@ -33,6 +36,7 @@ import yaml
 
 REPO = Path(__file__).resolve().parent.parent
 LAB_VARS = REPO / "infra/ansible/inventories/lab/group_vars/all/lab.yml"
+OKD_VARS = REPO / "infra/ansible/inventories/lab/group_vars/all/okd.yml"
 LAB_DATA = REPO / "config/lab-data.yml"
 STATE = Path(os.environ.get("BANKOPS_LAB_STATE", Path.home() / ".local/share/bank-ops-lab"))
 
@@ -60,6 +64,7 @@ class SmokeError(Exception):
 class Environment:
     name: str
     web: str
+    web_way: str
     backoffice: str
     client_code: str
     payer_iban: str
@@ -67,11 +72,15 @@ class Environment:
     blocked_payee: dict[str, str]
 
 
-def load_environment(name: str) -> Environment:
+def load_environment(name: str, okd: bool = False) -> Environment:
     lab = yaml.safe_load(LAB_VARS.read_text(encoding="utf-8"))["bo_environments"]
     if name not in lab:
         raise SmokeError(f"unknown environment {name!r}; the lab has {', '.join(lab)}")
     env = lab[name]
+    web_port, web_way = env["edge_port"], "Nginx and Traefik"
+    if okd:
+        okd_vars = yaml.safe_load(OKD_VARS.read_text(encoding="utf-8"))
+        web_port, web_way = okd_vars["okd_ingress_https_port"], "OKD's router"
     data = yaml.safe_load(LAB_DATA.read_text(encoding="utf-8"))
     rules = json.loads((REPO / f"config/rules/{name}.json").read_text(encoding="utf-8"))
     blocked = {
@@ -84,7 +93,8 @@ def load_environment(name: str) -> Environment:
     payees = data["payees"]
     return Environment(
         name=name,
-        web=f"https://{env['web_host']}:{env['edge_port']}",
+        web=f"https://{env['web_host']}:{web_port}",
+        web_way=web_way,
         backoffice=f"https://{env['backoffice_host']}:{env['edge_port']}",
         client_code=client["code"],
         payer_iban=client["accounts"][0]["iban"],
@@ -199,7 +209,9 @@ def run(env: Environment, timeout_s: float) -> list[str]:
     ):
         expect(api.get("/bo-web/health/ready"), 200, "bo-web readiness")
         expect(backoffice.get("/backoffice/health/ready"), 200, "back office readiness")
-        report.append("bo-web and the back office answer through Nginx and Traefik")
+        report.append(
+            f"bo-web answers through {env.web_way}, the back office through Nginx and Traefik"
+        )
 
         msg_id = f"SMOKE-{datetime.now(tz=UTC):%Y%m%d%H%M%S}"
         upload = api.post(
@@ -237,18 +249,26 @@ def run(env: Environment, timeout_s: float) -> list[str]:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="End-to-end check of one lab environment.")
-    parser.add_argument("--env", default="prod", help="lab environment (default: prod)")
+    where = parser.add_mutually_exclusive_group()
+    where.add_argument("--env", default="prod", help="lab environment (default: prod)")
+    where.add_argument(
+        "--okd", action="store_true", help="the environment on OKD, bo-web through OKD's router"
+    )
     parser.add_argument(
         "--timeout", type=float, default=120, help="seconds to wait for the documents"
     )
     args = parser.parse_args(argv)
+    name = args.env
+    if args.okd:
+        name = yaml.safe_load(OKD_VARS.read_text(encoding="utf-8"))["okd_bo_env"]
+    label = f"{name} on OKD" if args.okd else name
     try:
-        report = run(load_environment(args.env), args.timeout)
+        report = run(load_environment(name, args.okd), args.timeout)
     except (SmokeError, httpx.HTTPError) as e:
-        print(f"FAIL [{args.env}] {e}", file=sys.stderr)
+        print(f"FAIL [{label}] {e}", file=sys.stderr)
         return 1
     for line in report:
-        print(f"ok   [{args.env}] {line}")
+        print(f"ok   [{label}] {line}")
     return 0
 
 

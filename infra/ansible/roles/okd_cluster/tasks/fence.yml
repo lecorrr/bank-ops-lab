@@ -127,6 +127,11 @@
           The AdminNetworkPolicy dropped none of the probe's packets within
           {{ okd_cluster_probe_watch_ms // 1000 }} s; only the node's rule turned them away.
           oc get adminnetworkpolicy bankops-desktop -o yaml shows the policy's state.
+      - - "{{ okd_cluster_ran and okd_cluster_found.oracle | default('') != 'timeout' }}"
+        - >-
+          The probe pod's packets got through to Oracle's port at
+          {{ okd_desktop_address }}:{{ okd_oracle_port }} ({{ okd_cluster_found.oracle | default('') }}),
+          which only bo-web's pods may use.
   ansible.builtin.set_fact:
     okd_cluster_turned_away: "{{ okd_cluster_counted | int }}"
     okd_cluster_fence_problems: "{{ okd_cluster_checks | selectattr('0') | map(attribute='1') | list }}"

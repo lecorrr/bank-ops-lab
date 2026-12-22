@@ -9,7 +9,7 @@ PLAYBOOK := cd infra/ansible && uv run --locked ansible-playbook
 CRC := $(HOME)/.local/share/bank-ops-lab/bin/crc
 
 .PHONY: help check lint-ansible build site lab middleware hosts apps logging monitoring telegram smoke \
-	okd-setup okd-up okd-down
+	okd-setup okd-up okd-smoke okd-down
 
 help: ## List the targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-13s %s\n", $$1, $$2}'
@@ -59,8 +59,11 @@ okd-setup: ## OKD, once per desktop: CRC and its settings, then crc setup (asks 
 	$(PLAYBOOK) playbooks/okd.yml --tags host
 	$(CRC) setup
 
-okd-up: ## Start OKD (10 minutes or more) and check that it answers on loopback only
+okd-up: build ## Start OKD (10 minutes or more), deploy test's bo-web there, and check both
 	$(PLAYBOOK) playbooks/okd.yml
+
+okd-smoke: ## A payment end to end with bo-web on OKD, through OKD's router
+	uv run tools/smoke.py --okd
 
 okd-down: ## Stop OKD and give its memory back
 	$(PLAYBOOK) playbooks/okd-down.yml

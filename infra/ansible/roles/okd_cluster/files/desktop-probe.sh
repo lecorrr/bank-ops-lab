@@ -1,7 +1,8 @@
 #!/bin/bash
 # Runs in a probe pod: tries CRC's API at PROBE_ADDRESS:PROBE_PORT as the pod's first act, checks
 # the pod's own network against the cluster's API, then tries again every 0.25 s until a try goes
-# unanswered or PROBE_WATCH_MS have passed. Each try is one line:
+# unanswered or PROBE_WATCH_MS have passed. At the end it tries Oracle's port at the same address
+# once, which the node lets through and the policies keep to bo-web. Each try is one line:
 #
 #   try <ms after the start> <ms it took> <result>
 #
@@ -59,6 +60,8 @@ while [ "$dropped_at" = none ] && [ "$(elapsed_ms)" -lt "$PROBE_WATCH_MS" ]; do
   read -r _ began _ result _ <<<"${lines[-1]}"
   [ "$result" = timeout ] && dropped_at=$began
 done
+attempt oracle "$PROBE_ADDRESS" "$PROBE_ORACLE_PORT"
+read -r _ _ _ oracle_result _ <<<"${lines[-1]}"
 
 reached=0 turned_away=0 dropped=0 errors=0 tries=0
 for line in "${lines[@]}"; do
@@ -73,4 +76,5 @@ for line in "${lines[@]}"; do
   esac
 done
 echo "summary first=$first_result first_at=$first_at control=$control_result tries=$tries" \
-  "reached=$reached turned_away=$turned_away dropped=$dropped dropped_at=$dropped_at errors=$errors"
+  "reached=$reached turned_away=$turned_away dropped=$dropped dropped_at=$dropped_at errors=$errors" \
+  "oracle=$oracle_result"

@@ -1,0 +1,121 @@
+- name: Create the environment's namespace, its policies and bo-web's way to Oracle
+  ansible.builtin.command:
+    argv: ["{{ okd_oc }}", apply, --filename=-]
+    stdin: "{{ lookup('ansible.builtin.template', 'namespace.yaml.j2') }}"
+  environment: "{{ okd_bo_web_oc_env }}"
+  register: okd_bo_web_namespace_objects
+  changed_when: okd_bo_web_namespace_objects.stdout_lines | reject('search', ' unchanged$') | list | length > 0
+
+- name: Read the versions of the Secrets
+  ansible.builtin.command: &okd_bo_web_secret_versions
+    argv:
+      - "{{ okd_oc }}"
+      - get
+      - secrets
+      - bo-web-db
+      - bo-web-tls
+      - --namespace={{ okd_bo_web_namespace }}
+      - --ignore-not-found
+      - '--output=jsonpath={range .items[*]}{.metadata.name}={.metadata.resourceVersion}{"\n"}{end}'
+  environment: "{{ okd_bo_web_oc_env }}"
+  register: okd_bo_web_secrets_before
+  changed_when: false
+
+- name: Give the environment the database password and the route's certificate
+  ansible.builtin.command:
+    argv: ["{{ okd_oc }}", apply, --server-side, --force-conflicts, --field-manager=bank-ops-lab, --filename=-]
+    stdin: "{{ lookup('ansible.builtin.template', 'secrets.yaml.j2') }}"
+  environment: "{{ okd_bo_web_oc_env }}"
+  no_log: true
+  changed_when: false
+
+- name: Read the versions of the Secrets again
+  ansible.builtin.command: *okd_bo_web_secret_versions
+  environment: "{{ okd_bo_web_oc_env }}"
+  register: okd_bo_web_secrets
+  changed_when: okd_bo_web_secrets.stdout != okd_bo_web_secrets_before.stdout
+
+- name: Wait until bo-web's pods can pull their image
+  ansible.builtin.include_tasks: registry-access.yml
+  vars:
+    okd_bo_web_account: bo-web
+    okd_bo_web_account_namespace: "{{ okd_bo_web_namespace }}"
+
+# An apply replaces a PodDisruptionBudget's selector every time, and so calls it configured even
+# when nothing in it changed.
+- name: Deploy bo-web
+  ansible.builtin.command:
+    argv: ["{{ okd_oc }}", apply, --filename=-]
+    stdin: "{{ lookup('ansible.builtin.template', 'app.yaml.j2') }}"
+  environment: "{{ okd_bo_web_oc_env }}"
+  register: okd_bo_web_app
+  changed_when: >-
+    okd_bo_web_app.stdout_lines | reject('search', '( unchanged|poddisruptionbudget.policy/bo-web configured)$')
+    | list | length > 0
+
+- name: Wait until every pod runs this release and is ready
+  ansible.builtin.command:
+    argv: ["{{ okd_oc }}", rollout, status, deployment/bo-web, "--namespace={{ okd_bo_web_namespace }}", --timeout=6m]
+  environment: "{{ okd_bo_web_oc_env }}"
+  register: okd_bo_web_rollout
+  changed_when: false
+  failed_when: false
+
+- name: Report why bo-web did not start
+  when: okd_bo_web_rollout.rc != 0
+  block:
+    - name: Read the pods, their events and their last log lines
+      ansible.builtin.command:
+        argv: "{{ [okd_oc] + item + ['--namespace=' ~ okd_bo_web_namespace] }}"
+      environment: "{{ okd_bo_web_oc_env }}"
+      loop:
+        - [get, pods, --selector=app.kubernetes.io/name=bo-web, --output=wide]
+        - - get
+          - events
+          - --field-selector=type=Warning
+          - --sort-by=.lastTimestamp
+          - '--output=jsonpath={range .items[*]}{.involvedObject.name}: {.reason}: {.message}{"\n"}{end}'
+        - [logs, --selector=app.kubernetes.io/name=bo-web, --tail=12, --prefix]
+      loop_control:
+        label: "{{ item[:2] | join(' ') }}"
+      register: okd_bo_web_why
+      changed_when: false
+      failed_when: false
+
+    - name: Stop with what they say
+      ansible.builtin.fail:
+        msg: >-
+          {{ [okd_bo_web_rollout.stderr or okd_bo_web_rollout.stdout] + okd_bo_web_why.results[0].stdout_lines
+             + okd_bo_web_why.results[1].stdout_lines[-10:] + okd_bo_web_why.results[2].stdout_lines[-24:] }}
+
+# The API checks that the router may read the certificate's Secret, a right that is as new as the
+# namespace on the first run.
+- name: Open the route
+  ansible.builtin.command:
+    argv: ["{{ okd_oc }}", apply, --filename=-]
+    stdin: "{{ lookup('ansible.builtin.template', 'route.yaml.j2') }}"
+  environment: "{{ okd_bo_web_oc_env }}"
+  register: okd_bo_web_route
+  changed_when: okd_bo_web_route.stdout is not search('unchanged$')
+  retries: 6
+  delay: 5
+  until: okd_bo_web_route.rc == 0
+
+- name: Check that bo-web answers ready through the router, under a certificate of the lab CA
+  ansible.builtin.uri:
+    url: https://{{ okd_bo_web_host }}:{{ okd_ingress_https_port }}/bo-web/health/ready
+    ca_path: "{{ lab_state_dir }}/pki/ca.crt"
+    return_content: true
+  register: okd_bo_web_ready
+  retries: 24
+  delay: 5
+  until: okd_bo_web_ready.status == 200
+
+- name: Report where bo-web runs
+  ansible.builtin.debug:
+    msg:
+      - >-
+        bo-web {{ okd_bo_web_ready.json.version }} of {{ okd_bo_env }} runs on OKD in {{ okd_bo_web_replicas }} pods, from
+        image {{ okd_bo_web_tag }}, with the database {{ okd_bo_web_ready.json.checks.database }}.
+      - "Open: https://{{ okd_bo_web_host }}/bo-web/health/ready (the hosts' bo-web stays on port {{ bo_environments[okd_bo_env].edge_port }})"
+      - "Logs: oc logs -n {{ okd_bo_web_namespace }} -l app.kubernetes.io/name=bo-web --prefix -f"

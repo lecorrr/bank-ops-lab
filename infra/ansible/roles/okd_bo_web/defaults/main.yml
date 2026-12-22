@@ -1,0 +1,39 @@
+# Ansible works on the cluster as system:admin through CRC's kubeconfig.
+okd_bo_web_oc_env:
+  KUBECONFIG: "{{ okd_kubeconfig }}"
+
+# The image is built once, in a namespace of its own: a build pod runs privileged, which the
+# environment's namespace forbids. The environment only pulls from there.
+okd_bo_web_build_namespace: bankops-build
+okd_bo_web_namespace: bankops-{{ okd_bo_env }}
+okd_bo_web_host: "{{ bo_environments[okd_bo_env].web_host }}"
+
+# WildFly's configuration script and JDBC module come from the role that configures the hosts.
+okd_bo_web_wildfly_templates: "{{ role_path }}/../wildfly/templates"
+okd_bo_web_driver: "{{ lab_downloads_dir }}/ojdbc17-{{ ojdbc_version }}.jar"
+
+# Two pods, so that a release or a lost pod never leaves the route without one. The limit is that
+# of a bo-web host; a pod used 480 MB once it had started.
+okd_bo_web_replicas: 2
+okd_bo_web_memory_request: 512Mi
+okd_bo_web_memory_limit: 1Gi
+
+# At a pod's end the router first stops sending requests to it, then WildFly finishes the running
+# ones, for up to this long.
+okd_bo_web_deregister_seconds: 5
+okd_bo_web_drain_seconds: 20
+
+# The heap is that of a bo-web host. CRC's daemon carries the VM's TCP connections in user space
+# and hands urgent data on as ordinary data, in the middle of Oracle's protocol; disableOob keeps
+# the driver from sending any, and it cancels statements in-band instead.
+okd_bo_web_java_opts: >-
+  -Xms256m -Xmx512m -XX:MetaspaceSize=96m -XX:MaxMetaspaceSize=256m
+  -Djava.net.preferIPv4Stack=true -Djava.awt.headless=true -Duser.timezone={{ lab_timezone }}
+  -Doracle.net.disableOob=true -Dorg.wildfly.sigterm.suspend.timeout={{ okd_bo_web_drain_seconds }}
+
+# Where WildFly and the JVM write; everything else in the container is read-only.
+okd_bo_web_scratch:
+  - {name: data, path: /opt/jboss/wildfly/standalone/data}
+  - {name: log, path: /opt/jboss/wildfly/standalone/log}
+  - {name: work, path: /opt/jboss/wildfly/standalone/tmp}
+  - {name: tmp, path: /tmp}

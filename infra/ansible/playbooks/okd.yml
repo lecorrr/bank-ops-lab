@@ -1,11 +1,21 @@
 # OKD on demand: make okd-setup runs the host tag and then crc setup, make okd-up all of it.
-- name: Run OKD on the desktop
+- name: Run OKD on the desktop, and bo-web on it
   hosts: controller
   gather_facts: false
+  pre_tasks:
+    - name: Require what bo-web's image is made of
+      ansible.builtin.import_role:
+        name: okd_bo_web
+        tasks_from: require
+      tags: [app]
   roles:
     - role: lab_secrets
+      tags: [host]
+    - role: lab_pki
       tags: [host]
     - role: okd_host
       tags: [host]
     - role: okd_cluster
       tags: [cluster]
+    - role: okd_bo_web
+      tags: [app]

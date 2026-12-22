@@ -1,0 +1,18 @@
+# Runs before OKD starts, so that a missing file does not cost ten minutes of waiting.
+
+- name: Find what bo-web's image is made of
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop: ["{{ bo_web_war }}", "{{ okd_bo_web_driver }}"]
+  register: okd_bo_web_needed
+
+- name: Require bo-web's WAR and the Oracle JDBC driver
+  vars:
+    okd_bo_web_missing: >-
+      {{ okd_bo_web_needed.results | rejectattr('stat.exists') | map(attribute='item') | list }}
+  ansible.builtin.assert:
+    that: okd_bo_web_missing | length == 0
+    fail_msg: >-
+      bo-web's image for OKD needs {{ okd_bo_web_missing | join(' and ') }}. make build builds the
+      WAR, and make lab downloads the driver.
+    quiet: true

@@ -210,10 +210,21 @@ pods away from the desktop, an AdminNetworkPolicy and an nftables rule on the no
 both from a pod. The first time, it also switches OVN-Kubernetes to local gateway mode, which
 restarts its node agent: a few minutes more, once.
 
+Last, it runs bo-web of the test environment on OKD: it builds the image in the cluster from the
+same WAR the hosts run, deploys it in two pods, and checks through OKD's router that they answer
+and reach Oracle. The first build pulls WildFly's image and takes a few minutes; later runs
+build only when something in the image changed. test01's bo-web keeps running, and both work on
+the same database. A payment through the pods, end to end:
+
+```bash
+make okd-smoke
+```
+
 | Open | Log in with |
 |---|---|
 | https://console-openshift-console.apps-crc.testing | `kubeadmin`, password in `secrets/okd-kubeadmin` |
 | `oc` on the desktop | `export KUBECONFIG=~/.crc/machines/crc/kubeconfig`, then `~/.crc/bin/oc/oc`: system:admin |
+| https://bo-test.localhost/bo-web/health/ready | nobody: bo-web's readiness on OKD, under the lab CA. The API under `/bo-web/api/v1/` takes a client's token, as on the hosts |
 
 The router's certificates come from OKD's own CA, which `make okd-up` saves; to trust it in
 Chrome:
@@ -317,6 +328,20 @@ journalctl --user -u okd -u okd-ports            # crc start's progress, every p
 ~/.local/share/bank-ops-lab/bin/okd-memory report
 ```
 
+bo-web on OKD:
+
+```bash
+export KUBECONFIG=~/.crc/machines/crc/kubeconfig PATH=~/.crc/bin/oc:$PATH
+oc get pods,deployment,route -n bankops-test
+oc logs -n bankops-test -l app.kubernetes.io/name=bo-web --prefix -f   # JSON log lines
+oc rollout history deployment/bo-web -n bankops-test
+oc get builds,istag -n bankops-build             # the images built so far, by content
+```
+
+A new release reaches the pods with the next `make okd-up`, which can run while OKD runs. To go
+back to the one before: `oc rollout undo deployment/bo-web -n bankops-test`. The next
+`make okd-up` deploys what is checked out again.
+
 An interrupted `make okd-up` can be run again: systemd goes on starting OKD, and the second run
 waits for it. After a reboot or a power cut OKD does not come back, as it never starts at boot:
 run `make okd-up` again. log01 does come back, with the other hosts; `make okd-down` ends the
@@ -383,6 +408,14 @@ rm -rf ~/.local/share/bank-ops-lab
   that dropped none. `oc get adminnetworkpolicy bankops-desktop -o yaml` shows the policy, and the
   commands above the node's rule. "The probe pod did not run to its end" means it never started,
   often an image pull: `oc get events -n bankops-probe`.
+- **`make okd-up` fails at "Require a finished build".** The message ends with the build's own log.
+  A pull that failed is the VM's way out to quay.io: run it again. A failed `jboss-cli.sh` step
+  names the line of `roles/wildfly/templates/bo-server.cli.j2` or `bo-image.cli.j2` it refused.
+- **`make okd-up` fails at "Stop with what they say".** bo-web's pods did not become ready in five
+  minutes; the message has their state, their warnings and their last log lines. "database health
+  check failed" means they do not reach Oracle, so check that first
+  (`systemctl --user status oracle oracle-ready`), then the way there:
+  `oc get adminnetworkpolicy bankops-oracle -o yaml`, and the node's rule with the command above.
 - **The middleware playbook waits on Oracle for minutes.** Expected on the first start; follow
   it with `journalctl --user -u oracle -f`.
 - **A RabbitMQ node does not join.** `podman exec rabbit1 rabbitmq-diagnostics cluster_status`.

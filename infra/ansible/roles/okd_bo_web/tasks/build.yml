@@ -1,0 +1,97 @@
+# Builds the image in the cluster, unless its image stream has it already. The image is named after
+# its content (content.yml).
+
+- name: Work out what the image is made of
+  ansible.builtin.import_tasks: content.yml
+
+- name: Create the build namespace, the image stream and the build
+  ansible.builtin.command:
+    argv: ["{{ okd_oc }}", apply, --filename=-]
+    stdin: "{{ lookup('ansible.builtin.template', 'build.yaml.j2') }}"
+  environment: "{{ okd_bo_web_oc_env }}"
+  register: okd_bo_web_build_objects
+  changed_when: okd_bo_web_build_objects.stdout_lines | reject('search', ' unchanged$') | list | length > 0
+
+- name: Ask the image stream for this image
+  ansible.builtin.command: &okd_bo_web_find_image
+    argv:
+      - "{{ okd_oc }}"
+      - get
+      - imagestreamtag
+      - bo-web:{{ okd_bo_web_tag }}
+      - --namespace={{ okd_bo_web_build_namespace }}
+      - --ignore-not-found
+      - --output=jsonpath={.image.dockerImageReference}
+  environment: "{{ okd_bo_web_oc_env }}"
+  register: okd_bo_web_found
+  changed_when: false
+
+- name: Build the image in the cluster
+  when: okd_bo_web_found.stdout == ''
+  block:
+    - name: Create a directory to upload
+      ansible.builtin.tempfile:
+        state: directory
+        prefix: bo-web-
+      register: okd_bo_web_context
+
+    - name: Write the image's parts into it
+      ansible.builtin.include_tasks: context.yml
+      vars:
+        okd_bo_web_context_dir: "{{ okd_bo_web_context.path }}"
+
+    # A build without them runs to its end and fails at the push.
+    - name: Wait until builds can push their image
+      ansible.builtin.include_tasks: registry-access.yml
+      vars:
+        okd_bo_web_account: builder
+        okd_bo_web_account_namespace: "{{ okd_bo_web_build_namespace }}"
+
+    # It can come up after everything crc start waits for.
+    - name: Wait for the image registry
+      ansible.builtin.command:
+        argv: ["{{ okd_oc }}", rollout, status, deployment/image-registry, --namespace=openshift-image-registry, --timeout=5m]
+      environment: "{{ okd_bo_web_oc_env }}"
+      changed_when: false
+
+    # OpenShift cancels an upload whose build has not started within five minutes, and the first
+    # build has to pull the builder's own image in that time.
+    - name: Run the build (several minutes the first time, which pulls WildFly's image), {{ okd_bo_web_tag }}
+      ansible.builtin.command:
+        argv:
+          - "{{ okd_oc }}"
+          - start-build
+          - bo-web
+          - --namespace={{ okd_bo_web_build_namespace }}
+          - --from-dir={{ okd_bo_web_context.path }}
+          - --follow
+          - --wait
+      environment: "{{ okd_bo_web_oc_env }}"
+      register: okd_bo_web_build
+      changed_when: true
+      failed_when: false
+      retries: 2
+      delay: 5
+      until: okd_bo_web_build.rc == 0 or okd_bo_web_build.stderr is not search('timed out waiting for build')
+
+    - name: Require a finished build
+      ansible.builtin.assert:
+        that: okd_bo_web_build.rc == 0
+        fail_msg: >-
+          {{ ['The build failed. Its last lines:'] + (okd_bo_web_build.stdout_lines + okd_bo_web_build.stderr_lines)[-30:]
+             + ['oc get builds,pods,events -n ' ~ okd_bo_web_build_namespace ~ ' shows the rest.'] }}
+        quiet: true
+
+  always:
+    - name: Remove the directory
+      ansible.builtin.file:
+        path: "{{ okd_bo_web_context.path }}"
+        state: absent
+      when: okd_bo_web_context.path is defined
+
+- name: Read the image's digest
+  ansible.builtin.command: *okd_bo_web_find_image
+  environment: "{{ okd_bo_web_oc_env }}"
+  register: okd_bo_web_image
+  changed_when: false
+  failed_when: okd_bo_web_image.rc != 0 or '@sha256:' not in okd_bo_web_image.stdout

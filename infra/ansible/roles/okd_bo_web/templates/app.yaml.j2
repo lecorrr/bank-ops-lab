@@ -1,0 +1,141 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: bo-web
+  namespace: {{ okd_bo_web_namespace }}
+  labels:
+    app.kubernetes.io/name: bo-web
+    app.kubernetes.io/version: {{ okd_bo_web_tag | to_json }}
+    app.kubernetes.io/part-of: bank-ops-lab
+  annotations:
+    # What oc rollout history shows for this revision.
+    kubernetes.io/change-cause: bo-web {{ okd_bo_web_tag }}
+spec:
+  replicas: {{ okd_bo_web_replicas }}
+  revisionHistoryLimit: 3
+  progressDeadlineSeconds: 300
+  # A new pod has to be ready before an old one goes.
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: bo-web
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: bo-web
+        app.kubernetes.io/version: {{ okd_bo_web_tag | to_json }}
+        app.kubernetes.io/part-of: bank-ops-lab
+      annotations:
+        # The SCC that gives a pod a UID of the namespace's range, and no privileges. Named here, no
+        # other SCC can ever apply.
+        openshift.io/required-scc: restricted-v2
+        # A new password means new pods, as the old ones keep the one they started with.
+        bankops.lab/db-secret-version: {{ okd_bo_web_secrets.stdout_lines | select('match', 'bo-web-db=') | first | split('=') | last | to_json }}
+    spec:
+      serviceAccountName: bo-web
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: {{ okd_bo_web_deregister_seconds + okd_bo_web_drain_seconds + 15 }}
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: bo-web
+          image: {{ okd_bo_web_image.stdout | to_json }}
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - name: BO_DB_URL
+              value: "jdbc:oracle:thin:@//{{ okd_desktop_address }}:{{ okd_oracle_port }}/{{ bo_environments[okd_bo_env].oracle_pdb }}"
+            - name: BO_DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: bo-web-db
+                  key: password
+            - name: JAVA_OPTS
+              value: {{ okd_bo_web_java_opts | to_json }}
+          startupProbe:
+            httpGet:
+              path: /bo-web/health/live
+              port: http
+            periodSeconds: 2
+            timeoutSeconds: 2
+            failureThreshold: 60
+          livenessProbe:
+            httpGet:
+              path: /bo-web/health/live
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          # Ready means Oracle answers too, as Consul's check of the hosts asks.
+          readinessProbe:
+            httpGet:
+              path: /bo-web/health/ready
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 2
+          lifecycle:
+            preStop:
+              sleep:
+                seconds: {{ okd_bo_web_deregister_seconds }}
+          resources:
+            requests:
+              cpu: 100m
+              memory: {{ okd_bo_web_memory_request }}
+            limits:
+              memory: {{ okd_bo_web_memory_limit }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+{% for scratch in okd_bo_web_scratch %}
+            - name: {{ scratch.name }}
+              mountPath: {{ scratch.path }}
+{% endfor %}
+      volumes:
+{% for scratch in okd_bo_web_scratch %}
+        - name: {{ scratch.name }}
+          emptyDir:
+            sizeLimit: 128Mi
+{% endfor %}
+---
+# A drain of the node, or whatever else asks first, leaves one pod serving.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: bo-web
+  namespace: {{ okd_bo_web_namespace }}
+  labels:
+    app.kubernetes.io/name: bo-web
+    app.kubernetes.io/part-of: bank-ops-lab
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: bo-web
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: bo-web
+  namespace: {{ okd_bo_web_namespace }}
+  labels:
+    app.kubernetes.io/name: bo-web
+    app.kubernetes.io/part-of: bank-ops-lab
+spec:
+  selector:
+    app.kubernetes.io/name: bo-web
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http

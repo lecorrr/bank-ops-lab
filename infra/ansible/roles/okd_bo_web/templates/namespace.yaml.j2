@@ -1,0 +1,127 @@
+# The {{ okd_bo_env }} environment on OKD: who may run here, who may talk to whom, and who may read
+# the route's certificate.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ okd_bo_web_namespace }}
+  labels:
+    app.kubernetes.io/part-of: bank-ops-lab
+    bankops.lab/environment: {{ okd_bo_env }}
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/audit: restricted
+    pod-security.kubernetes.io/warn: restricted
+    security.openshift.io/scc.podSecurityLabelSync: "false"
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: bo-web
+  namespace: {{ okd_bo_web_namespace }}
+  labels:
+    app.kubernetes.io/name: bo-web
+    app.kubernetes.io/part-of: bank-ops-lab
+automountServiceAccountToken: false
+---
+# The router reads the certificate from the Secret the route names, and no other Secret here.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: read-route-certificate
+  namespace: {{ okd_bo_web_namespace }}
+  labels:
+    app.kubernetes.io/part-of: bank-ops-lab
+rules:
+  - apiGroups: [""]
+    resources: [secrets]
+    resourceNames: [bo-web-tls]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: router-reads-route-certificate
+  namespace: {{ okd_bo_web_namespace }}
+  labels:
+    app.kubernetes.io/part-of: bank-ops-lab
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: read-route-certificate
+subjects:
+  - kind: ServiceAccount
+    name: router
+    namespace: openshift-ingress
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: deny-by-default
+  namespace: {{ okd_bo_web_namespace }}
+  labels:
+    app.kubernetes.io/part-of: bank-ops-lab
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+# bo-web takes requests from the router and talks to Oracle on the desktop, by address: it needs
+# no DNS. CRC's router runs on the node's own network, which OVN-Kubernetes takes for the
+# host-network namespace.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: bo-web
+  namespace: {{ okd_bo_web_namespace }}
+  labels:
+    app.kubernetes.io/name: bo-web
+    app.kubernetes.io/part-of: bank-ops-lab
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: bo-web
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              policy-group.network.openshift.io/ingress: ""
+        - namespaceSelector:
+            matchLabels:
+              policy-group.network.openshift.io/host-network: ""
+      ports:
+        - protocol: TCP
+          port: 8080
+  egress:
+    - to:
+        - ipBlock:
+            cidr: {{ okd_desktop_address }}/32
+      ports:
+        - protocol: TCP
+          port: {{ okd_oracle_port }}
+---
+# The fence around the desktop (roles/okd_cluster, priority 50) denies it to every pod. This one
+# comes first and hands bo-web's traffic to Oracle on to the namespace's own policy above.
+apiVersion: policy.networking.k8s.io/v1alpha1
+kind: AdminNetworkPolicy
+metadata:
+  name: bankops-oracle
+  labels:
+    app.kubernetes.io/part-of: bank-ops-lab
+spec:
+  priority: 40
+  subject:
+    pods:
+      namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: {{ okd_bo_web_namespace }}
+      podSelector:
+        matchLabels:
+          app.kubernetes.io/name: bo-web
+  egress:
+    - name: bo-web-reaches-oracle
+      action: Pass
+      to:
+        - networks: ["{{ okd_desktop_address }}/32"]
+      ports:
+        - portNumber:
+            protocol: TCP
+            port: {{ okd_oracle_port }}

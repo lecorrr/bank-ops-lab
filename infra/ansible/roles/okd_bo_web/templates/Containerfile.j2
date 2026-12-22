@@ -1,0 +1,21 @@
+# Written by make okd-up (bank-ops-lab): bo-web {{ bo_version }} for OKD, on the WildFly the hosts run,
+# with the same WAR, JDBC driver and server configuration. The image holds no secret: the
+# environment says where the database is and with which password.
+FROM quay.io/wildfly/wildfly:{{ wildfly_version }}-jdk21
+
+USER root
+COPY ojdbc17.jar module.xml ${JBOSS_HOME}/modules/com/oracle/ojdbc/main/
+COPY bo-web.war /opt/bankops/
+COPY bo.cli /tmp/
+
+# OKD runs the container as a UID of the namespace's own range, in group 0, so the group gets the
+# rights that the owner has.
+RUN ${JBOSS_HOME}/bin/jboss-cli.sh --file=/tmp/bo.cli \
+    && cd ${JBOSS_HOME}/standalone \
+    && rm -rf /tmp/bo.cli configuration/standalone_xml_history data log tmp \
+    && mkdir data log tmp \
+    && chgrp -R 0 . \
+    && chmod -R g=u .
+
+USER 1000
+CMD ["/opt/jboss/wildfly/bin/standalone.sh", "-b", "0.0.0.0", "--read-only-server-config=standalone.xml"]

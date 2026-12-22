@@ -1,0 +1,9 @@
+# Runs bo-web of the okd_bo_env environment on OKD: builds its image in the cluster from the release
+# that the hosts run, then deploys it behind OKD's router. It uses the environment's own database,
+# over the one way that the fences around the desktop leave open.
+
+- name: Build the image, unless the cluster has it
+  ansible.builtin.import_tasks: build.yml
+
+- name: Deploy it
+  ansible.builtin.import_tasks: deploy.yml

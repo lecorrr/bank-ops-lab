@@ -1,0 +1,19 @@
+# Waits until the service account okd_bo_web_account of okd_bo_web_account_namespace has its
+# credentials for the cluster's image registry. OpenShift adds them to a new account a moment after
+# the account itself, and a pod created before that goes without them for good.
+
+- name: Wait until this account may use the image registry, {{ okd_bo_web_account }}
+  ansible.builtin.command:
+    argv:
+      - "{{ okd_oc }}"
+      - get
+      - serviceaccount
+      - "{{ okd_bo_web_account }}"
+      - --namespace={{ okd_bo_web_account_namespace }}
+      - --output=jsonpath={.imagePullSecrets[*].name}
+  environment: "{{ okd_bo_web_oc_env }}"
+  register: okd_bo_web_registry_access
+  changed_when: false
+  retries: 30
+  delay: 2
+  until: okd_bo_web_registry_access.stdout != ''

@@ -211,11 +211,10 @@ more than the desktop can spare for good beside the lab and everything else on i
 stops log01 to make room and starts OKD once it fits: the VM's memory and 2 GiB more are
 available, and 4 GiB of memory and swap together would remain. When it does not fit, it lists what
 uses memory. `make okd-down` stops OKD and starts log01 again under the same rule, since starting
-log01 on a full desktop has frozen it.
-Filebeat keeps its place in every log meanwhile, and two maintenance windows in Zabbix hold the
-alerts: one over log01, Elasticsearch and Kibana, and one over the hosts that ship logs, for the
-problems of their shippers only. The windows end by themselves, so a power cut in the middle of a
-session cannot leave them open for good.
+log01 on a full desktop has frozen it. Filebeat keeps its place in every log meanwhile, and two
+maintenance windows in Zabbix hold the alerts: one over log01, Elasticsearch and Kibana, and one
+over the hosts that ship logs, for the problems of their shippers only. The windows end by
+themselves, so a power cut in the middle of a session cannot leave them open for good.
 
 ```
  desktop                                         CRC's VM (192.168.127.2)
@@ -236,11 +235,11 @@ the console and OAuth expect it. `make okd-up` checks the result in the daemon's
 forwards and in the kernel's listening sockets. crc start maps the cluster's names to 127.0.0.1
 in /etc/hosts.
 
-With host access on, which is how bo-web on OKD will reach Oracle, the VM reaches the desktop's
+With host access on, which is how bo-web on OKD reaches Oracle, the VM reaches the desktop's
 loopback at 192.168.127.254 (host.crc.testing). At the same address CRC's daemon serves its
 port-forwarding API to the VM, without authentication: whatever reaches it can open ports on the
 desktop's interfaces, close the loopback ones, or replace a file in your home with a socket. Two
-fences keep pods away from that address:
+fences keep pods away from that address, and one gap in them leads bo-web to Oracle:
 
 - An AdminNetworkPolicy, which takes precedence over every namespace's own policies, denies all
   pods the address. OVN-Kubernetes applies it to a new pod only once it has added the pod to the
@@ -253,6 +252,11 @@ fences keep pods away from that address:
   `make okd-up` writes both onto the node through a privileged pod, the way `oc debug node`
   works, since a MachineConfig would reboot the single node; a new VM gets them on its first
   `make okd-up`.
+- The gap is Oracle's port, 1521. The rule on the node lets it through, as it cannot tell pods
+  apart, and a second AdminNetworkPolicy, which comes before the first, hands bo-web's packets
+  to that port on to its namespace's own policy. For every other pod the first policy still
+  denies it, once it covers the pod: until then, for up to a second, a new pod can reach
+  Oracle's listener, where it would still need a database user and its password.
 
 The node's own processes and host-network pods pass neither fence: the policy does not apply to
 them, and the node's own packets do not take the forward hook.
@@ -261,8 +265,8 @@ Every `make okd-up` checks both fences with a probe pod, as unprivileged as the 
 allows. It tries the API as its first act, checks its own network against the cluster's API, and
 keeps trying until the policy drops it. The run fails unless no try got through, the rule's
 counter on the node grew (the node turned the first packets away), and the policy dropped the
-later ones. On the first start a probe runs before the fences go up as well, to show what they
-close.
+later ones, those to Oracle's port among them. On the first start a probe runs before the fences
+go up as well, to show what they close.
 
 CRC's daemon also answers at the gateway, 192.168.127.1:80, but only to callers that send its
 token, which CRC keeps in a Secret in openshift-ingress for its routes-controller. That controller
@@ -282,6 +286,40 @@ the OKD preset, 6 CPUs, 10.5 GiB, user-mode networking with host access, no home
 into the VM, no telemetry, and the kubeadmin and developer passwords generated per machine
 (CRC's default developer password is `developer`). Ansible works on the cluster as system:admin
 through CRC's kubeconfig, which authenticates with a client certificate.
+
+### bo-web on OKD
+
+`make okd-up` also runs bo-web of the test environment on OKD, beside the one on test01: the same
+WAR, the same database, another way in.
+
+```
+ https://bo-test.localhost/bo-web/     (443 on the desktop's loopback, forwarded by CRC)
+        |
+        v
+ OKD's router: TLS with a lab CA certificate, read from the Secret bo-web-tls
+        |
+        v
+ Service bo-web --> 2 pods in bankops-test --1521--> 192.168.127.254 = Oracle on the desktop
+        ^
+        |  pulls by digest
+ image stream bo-web in bankops-build <--builds-- the release's WAR, uploaded by make okd-up
+```
+
+The image is built in the cluster, by a BuildConfig that takes a directory `make okd-up` uploads:
+the WAR, the JDBC driver, and WildFly's configuration script, which shares everything bo-web needs
+of its server with the hosts' script. It starts from WildFly's own image of the version the hosts
+run. Its tag is the release and a hash of what went in, so the same content is built once, and the
+deployment names the image by digest. Builds have a namespace of their own, because build pods run
+privileged; the environment's accounts may pull from it and nothing else.
+
+A pod gets a UID of its namespace's range, no capabilities, no token for the cluster's API and a
+read-only root file system, with scratch space where WildFly writes. Its database's address and
+password come from its environment, the password from a Secret. Its namespace denies all traffic
+by default: bo-web takes requests from the router and talks to Oracle, nothing else, not even
+DNS. Like Consul's check of the hosts, readiness asks the database, and liveness does not, so a
+lost database takes the pods out of the service without restarting them. A release replaces the
+two pods one by one: a new pod has to be ready before an old one goes, the old one leaves the
+service five seconds before it is told to stop, and WildFly then finishes the requests it has.
 
 ## Environments and ports
 
@@ -303,7 +341,7 @@ published on the desktop's loopback only.
 | Logstash's Beats input on log01 | 5044, on both environment networks, not published | |
 | Counters of the desktop's Filebeat | 5066, on both environment networks, not published | |
 | Mailpit web inbox | 18025 (both environments) | |
-| OKD's router (console, OAuth, routes), HTTPS and HTTP | | 443, 18480 |
+| OKD's router (bo-test.localhost, console, OAuth), HTTPS and HTTP | | 443, 18480 |
 | OKD's API, SSH to its VM | | 6443, 2222 |
 
 ## Who may call whom
@@ -324,7 +362,9 @@ published on the desktop's loopback only.
 | Filebeat (every environment host, and the desktop's shipper) | Logstash's Beats input on log01, with its client certificate |
 | Logstash (log01) | Elasticsearch on the same host as logstash_writer, which may only add documents to `logs-bankops.*-*` |
 | Zabbix Java gateway (mon01) | Tomcat's JMX port 9010 on bo01 and test01, as the read-only `zabbix` user; WildFly's management port 9990 on app01, app02 and test01, as `zabbix` in WildFly's Monitor role |
-| pods in OKD | not the desktop: the node's nftables rule and an AdminNetworkPolicy deny them 192.168.127.254 |
+| OKD's router | bo-web's pods on 8080 |
+| bo-web's pods on OKD | Oracle as `bo_web`, at 192.168.127.254:1521 |
+| other pods in OKD | not the desktop: the node's nftables rule and an AdminNetworkPolicy deny them 192.168.127.254 |
 | Ansible | everything, through SSH, the management APIs and `podman exec`; OKD as system:admin |
 
 The database grants mirror this: `bo_web` reads clients and accounts and inserts submissions,
@@ -391,6 +431,12 @@ workflow does not allow.
 - **log01 stops while OKD runs.** The two together leave the desktop too little, and the logs are
   what the lab can best do without for a while: they wait on their hosts and arrive later. A
   smaller heap for Elasticsearch would free hundreds of megabytes where OKD needs gigabytes.
+- **bo-web's image for OKD is built in the cluster, from the release.** The hosts and OKD run one
+  WAR and one server configuration, and the desktop needs no registry credentials. WildFly's S2I
+  images would build from source instead, a second build beside the one that is tested.
+- **Pods reach Oracle by address, through CRC's host access.** The alternative, a listener on an
+  address the VM can route to, would open Oracle beyond loopback. Host access opens the whole
+  loopback, hence the two fences and their one gap.
 - **Nothing CRC forwards listens beyond loopback.** CRC has no setting for it, so a user service
   moves the router's ports as soon as CRC opens them, and `make okd-up` checks the daemon's list
   and the kernel's sockets. A firewall rule would have done it too, next to Docker's rules in the
@@ -424,7 +470,8 @@ payments, and the services between them.
 | Someone reads or changes the logs | Every Elasticsearch caller logs in over TLS; Kibana and the API are published on loopback only; Zabbix's user may only monitor the cluster, Logstash's only add documents to the lab's data streams; the superuser's password is only in the secrets directory and the node's keystore |
 | A host sends logs under another host's name, or into the other environment | Logstash accepts only clients with a certificate from the lab CA, takes the host's name from the certificate and its environment from the inventory, and tags events whose reported name differed; only the desktop's shipper names the environment, and only the lab's are accepted |
 | OKD is reachable from the home network | okd-ports moves every port CRC forwards to 127.0.0.1 within two seconds, before the VM answers; `make okd-up` checks the daemon's forwards and the kernel's sockets |
-| A pod reaches the desktop | Two fences deny every pod 192.168.127.254, where CRC's daemon serves its API and the desktop's loopback: an nftables rule on the node from a pod's first packet, and an AdminNetworkPolicy once it covers the pod; `make okd-up` checks both from a pod |
+| A pod reaches the desktop | Two fences deny every pod 192.168.127.254, where CRC's daemon serves its API and the desktop's loopback: an nftables rule on the node from a pod's first packet, and an AdminNetworkPolicy once it covers the pod; only bo-web gets through, to Oracle's port; `make okd-up` checks both from a pod |
+| A compromised bo-web pod | It runs as an unprivileged UID on a read-only root file system, holds no token for the cluster's API, reaches Oracle as `bo_web` and nothing else, and its namespace admits only pods as restricted as it is |
 | The VM reads your files | No directory is shared into the VM; libvirt's QEMU user may only pass through your home and CRC's directories |
 
 **Known gaps, accepted for a lab:** hops inside the Podman networks are plain HTTP, AMQP and
@@ -443,8 +490,11 @@ journal, not only the lab's services; Oracle's alert log stays in its container 
 log in the journal, unshipped. For OKD: crc setup leaves a setuid-root helper in `~/.crc/bin` that
 edits /etc/hosts, and the capability to open ports below 1024 on the crc binary; the router's
 ports listen on every interface for up to two seconds while the VM boots; the node itself and
-host-network pods can still reach CRC's daemon API; the CRC download is checked against a
-SHA-256 pinned in the repository, and the OKD bundle against its signature by CRC itself.
+host-network pods can still reach CRC's daemon API; a new pod can reach Oracle's listener until
+the policy covers it, for up to a second; WildFly's image is pulled by tag, not by digest, and
+its signature is not checked; Secrets are stored unencrypted in the VM; the CRC download is
+checked against a SHA-256 pinned in the repository, and the OKD bundle against its signature by
+CRC itself.
 
 **Did we do a good job?** The Oracle integration test checks the grants (`ORA-41900`, a missing
 privilege, for what a user must not do, and that the attempt changed nothing; the monitoring role
@@ -462,4 +512,5 @@ test01 3072 (both application servers); B2 relays and workers 4 x 256; cbs-sim 2
 desktop's Filebeat 256. About 22 GB of limits. Before monitoring the lab used 8 to 9 GB; with
 Zabbix running, mon01 uses about 470 MB and Mailpit 15 MB; with the logs, the lab's containers
 use 9.5 to 10.5 GiB, up to 4 GiB of it log01. OKD's VM takes 10.5 GiB while it runs, which is why
-it runs on demand and log01 stops for it.
+it runs on demand and log01 stops for it. bo-web's two pods run inside the VM, each limited to
+1 GiB; one used about 480 MB after its start.

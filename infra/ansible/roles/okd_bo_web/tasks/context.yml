@@ -1,0 +1,22 @@
+# Writes what bo-web's image is made of (content.yml) into okd_bo_web_context_dir, as the context of
+# a container build.
+
+- name: Write the Containerfile, the configuration script and the module
+  ansible.builtin.copy:
+    content: "{{ item.value }}"
+    dest: "{{ okd_bo_web_context_dir }}/{{ item.key }}"
+    mode: "0644"
+  loop: "{{ okd_bo_web_texts | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}"
+
+- name: Add the WAR and the driver
+  ansible.builtin.copy:
+    src: "{{ item.src }}"
+    dest: "{{ okd_bo_web_context_dir }}/{{ item.dest }}"
+    mode: "0644"
+  loop:
+    - {src: "{{ bo_web_war }}", dest: bo-web.war}
+    - {src: "{{ okd_bo_web_driver }}", dest: ojdbc17.jar}
+  loop_control:
+    label: "{{ item.dest }}"

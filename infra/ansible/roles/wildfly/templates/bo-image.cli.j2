@@ -1,0 +1,16 @@
+# Written by make okd-up (bank-ops-lab): WildFly's configuration in bo-web's image for OKD, applied
+# once while the image is built. The server itself is what the hosts run; where its database is
+# comes from the environment, like the password.
+embed-server --server-config=standalone.xml --std-out=discard
+
+{% include 'bo-server.cli.j2' +%}
+
+# The container's log is the only one: no server.log grows beside it.
+/subsystem=logging/root-logger=ROOT:remove-handler(name=FILE)
+/subsystem=logging/periodic-rotating-file-handler=FILE:remove
+
+# The WAR is part of the image and read where it lies, so nothing scans for deployments.
+/subsystem=deployment-scanner/scanner=default:remove
+/deployment=bo-web.war:add(runtime-name=bo-web.war, content=[{path=/opt/bankops/bo-web.war, archive=true}], enabled=true)
+
+stop-embedded-server
