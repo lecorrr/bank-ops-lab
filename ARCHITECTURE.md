@@ -223,6 +223,8 @@ and forwards ports from the desktop into it. It forwards the API and SSH on loop
 router's ports on every interface of the desktop, before it boots the VM. okd-ports, a user
 service that starts whenever the daemon does, moves each forward that listens beyond loopback to
 127.0.0.1 on the same port within two seconds, before anything in the VM answers behind it. The
+daemon logs every request, so okd-ports asks it only when a TCP listener has come or gone on the
+desktop, which the kernel's own list shows, and every five minutes for anything else. The
 desktop's port 80 is taken, so the router's HTTP port is 18480; the HTTPS one stays 443, where
 the console and OAuth expect it. `make okd-up` checks the result in the daemon's list of
 forwards and in the kernel's listening sockets. crc start maps the cluster's names to 127.0.0.1

@@ -30,6 +30,11 @@ DAEMON_SOCKET = Path.home() / ".crc" / "sockets" / "crc-http.sock"
 FORWARDER_API = "/network/services/forwarder"
 DAEMON_TIMEOUT_S = 10.0
 WATCH_INTERVAL_S = 2.0
+# How often the watcher asks the daemon although no TCP listener has changed.
+FULL_LOOK_S = 300.0
+
+PROC_NET = Path("/proc/self/net")
+TCP_LISTEN = "0A"  # the state column of /proc/net/tcp
 
 LOOPBACK_HOSTS = frozenset({"127.0.0.1", "::1", "localhost"})
 NETWORK_PROTOCOLS = frozenset({"tcp", "udp"})
@@ -41,6 +46,7 @@ ROUTER_PORTS = frozenset({"80", "443"})
 NOTICE, ERROR = 5, 3
 
 Log = Callable[[int, str], None]
+Listeners = Callable[[], frozenset[tuple[str, str]]]
 
 
 class DaemonError(Exception):
@@ -175,19 +181,50 @@ def release(daemon: Daemon) -> list[str]:
     return changes
 
 
-def watch(daemon: Daemon, log: Log, sleep: Callable[[float], None] = time.sleep) -> NoReturn:
-    """Move forwards to loopback every couple of seconds; report each error once."""
-    last_error = ""
-    while True:
+def tcp_listeners(net: Path = PROC_NET) -> frozenset[tuple[str, str]]:
+    """The desktop's listening TCP sockets as the kernel lists them: address and inode."""
+    found = set()
+    for table in ("tcp", "tcp6"):
         try:
-            for change in move_to_loopback(daemon):
-                log(NOTICE, change)
-            last_error = ""
-        except DaemonError as e:
-            if str(e) != last_error:
-                log(ERROR, str(e))
-                last_error = str(e)
+            rows = (net / table).read_text().splitlines()[1:]
+        except FileNotFoundError:
+            continue  # no IPv6
+        for row in rows:
+            fields = row.split()
+            if fields[3] == TCP_LISTEN:
+                found.add((fields[1], fields[9]))
+    return frozenset(found)
+
+
+def watch(
+    daemon: Daemon,
+    log: Log,
+    listeners: Listeners = tcp_listeners,
+    sleep: Callable[[float], None] = time.sleep,
+) -> NoReturn:
+    """Move forwards to loopback within a couple of seconds; report each error once.
+
+    CRC's daemon logs every request, so it is asked only when a TCP listener has come or gone on
+    the desktop, and every few minutes for anything else, such as a UDP forward.
+    """
+    last_error = ""
+    seen: frozenset[tuple[str, str]] | None = None
+    since_asked_s = 0.0
+    while True:
+        current = listeners()
+        if current != seen or since_asked_s >= FULL_LOOK_S:
+            try:
+                for change in move_to_loopback(daemon):
+                    log(NOTICE, change)
+            except DaemonError as e:
+                # These listeners do not count as seen, so the next look asks again.
+                if str(e) != last_error:
+                    log(ERROR, str(e))
+                    last_error = str(e)
+            else:
+                seen, since_asked_s, last_error = current, 0.0, ""
         sleep(WATCH_INTERVAL_S)
+        since_asked_s += WATCH_INTERVAL_S
 
 
 def check(daemon: Daemon, expected: list[str], out: Callable[[str], None]) -> int:

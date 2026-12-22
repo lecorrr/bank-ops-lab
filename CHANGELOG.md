@@ -10,7 +10,8 @@
   lists what uses memory: the lab's containers, Docker's and the desktop's apps.
 - okd-ports, a user service that starts with CRC's daemon, moves every port CRC forwards from
   beyond loopback to 127.0.0.1 within two seconds; `make okd-up` checks the daemon's forwards and
-  the kernel's sockets.
+  the kernel's sockets. It asks the daemon only when the desktop's listening sockets change, since
+  the daemon logs every request.
 - Two fences keep every pod away from the address through which the VM reaches the desktop,
   where CRC's daemon serves an unauthenticated port-forwarding API. An AdminNetworkPolicy drops a
   pod's packets once OVN-Kubernetes has applied it to the pod, which took up to a second; an

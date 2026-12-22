@@ -4,15 +4,16 @@ from __future__ import annotations
 
 import http.server
 import json
+import socket
 import socketserver
 import threading
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
 
 from okdtools import crc_ports
-from okdtools.crc_ports import Daemon, DaemonError, Forward
+from okdtools.crc_ports import Daemon, DaemonError, Forward, Listeners
 
 SSH = Forward("tcp", "127.0.0.1:2222", "192.168.127.2:22")
 API = Forward("tcp", "127.0.0.1:6443", "192.168.127.2:6443")
@@ -28,8 +29,8 @@ class FakeForwarder:
 
     def __init__(self, forwards: list[Forward]) -> None:
         self.forwards = {(f.protocol, f.local): f for f in forwards}
-        self.down = False
         self.broken_listing = False
+        self.requests = 0
 
     def expose(self, forward: Forward) -> str:
         if (forward.protocol, forward.local) in self.forwards:
@@ -60,6 +61,7 @@ def make_handler(state: FakeForwarder) -> type[http.server.BaseHTTPRequestHandle
             self.wfile.write(body)
 
         def do_GET(self) -> None:
+            state.requests += 1
             if self.path != "/network/services/forwarder/all":
                 self.reply(404, b"404 page not found")
             elif state.broken_listing:
@@ -69,6 +71,7 @@ def make_handler(state: FakeForwarder) -> type[http.server.BaseHTTPRequestHandle
                 self.reply(200, json.dumps(rows).encode())
 
         def do_POST(self) -> None:
+            state.requests += 1
             body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
             if self.path == "/network/services/forwarder/expose":
                 error = state.expose(Forward(body["protocol"], body["local"], body["remote"]))
@@ -180,40 +183,118 @@ def test_check_judges_the_forwards(daemon: tuple[Daemon, FakeForwarder]) -> None
     assert any(line.startswith("tcp   127.0.0.1:443") for line in lines)
 
 
-def test_the_watcher_logs_each_change_and_each_error_once(
-    daemon: tuple[Daemon, FakeForwarder], tmp_path: Path
-) -> None:
-    client, state = daemon
+class Stop(Exception):
+    """Ends a watch, which otherwise runs forever."""
+
+
+def watch_rounds(
+    client: Daemon, listeners: Listeners, between: list[Callable[[], None]]
+) -> list[tuple[int, str]]:
+    """Watch for one round more than `between` has actions, which run between the rounds."""
     logged: list[tuple[int, str]] = []
-
-    def crc_starts_again() -> None:
-        state.forwards.pop(("tcp", "127.0.0.1:443"))
-        state.forwards[("tcp", ":443")] = HTTPS_EVERYWHERE
-
-    rounds = iter([lambda: None, crc_starts_again])
-
-    class Stop(Exception):
-        pass
+    actions = iter(between)
 
     def sleep(_: float) -> None:
-        action = next(rounds, None)
+        action = next(actions, None)
         if action is None:
             raise Stop
         action()
 
     with pytest.raises(Stop):
-        crc_ports.watch(client, lambda priority, message: logged.append((priority, message)), sleep)
+        crc_ports.watch(
+            client, lambda priority, message: logged.append((priority, message)), listeners, sleep
+        )
+    return logged
+
+
+def idle() -> None:
+    pass
+
+
+def sockets_of(state: FakeForwarder) -> frozenset[tuple[str, str]]:
+    return frozenset((local, str(id(forward))) for (_, local), forward in state.forwards.items())
+
+
+def test_the_watcher_moves_what_crc_opens_again(daemon: tuple[Daemon, FakeForwarder]) -> None:
+    client, state = daemon
+
+    def crc_starts_again() -> None:
+        state.forwards.pop(("tcp", "127.0.0.1:443"))
+        state.forwards[("tcp", ":443")] = Forward("tcp", ":443", "192.168.127.2:443")
+
+    logged = watch_rounds(client, lambda: sockets_of(state), [idle, crc_starts_again, idle])
+
     assert [priority for priority, _ in logged] == [crc_ports.NOTICE] * 3
     assert logged[-1][1] == "moved :443 to 127.0.0.1:443, forwarding to 192.168.127.2:443"
+    assert not any(forward.beyond_loopback() for forward in state.forwards.values())
 
-    gone = Daemon(tmp_path / "no-such.sock", timeout_s=1)
-    logged.clear()
-    rounds = iter([lambda: None, lambda: None])
-    with pytest.raises(Stop):
-        crc_ports.watch(gone, lambda priority, message: logged.append((priority, message)), sleep)
+
+def test_the_watcher_asks_the_daemon_only_when_the_listening_sockets_changed(
+    daemon: tuple[Daemon, FakeForwarder],
+) -> None:
+    client, state = daemon
+    crc_ports.move_to_loopback(client)
+    sockets = {("0100007F:01BB", "11")}
+    state.requests = 0
+
+    watch_rounds(client, lambda: frozenset(sockets), [idle] * 20)
+    assert state.requests == 1
+
+    state.requests = 0
+    # The same address with another inode is another socket.
+    replaced = [idle, sockets.clear, lambda: sockets.add(("0100007F:01BB", "12")), idle, idle]
+    watch_rounds(client, lambda: frozenset(sockets), replaced)
+    assert state.requests == 3
+
+
+def test_the_watcher_still_asks_now_and_then(daemon: tuple[Daemon, FakeForwarder]) -> None:
+    client, state = daemon
+    crc_ports.move_to_loopback(client)
+    udp = Forward("udp", ":5353", "192.168.127.2:5353")
+
+    def forward_udp() -> None:
+        state.forwards[("udp", ":5353")] = udp
+
+    rounds = int(crc_ports.FULL_LOOK_S / crc_ports.WATCH_INTERVAL_S)
+    logged = watch_rounds(client, frozenset, [forward_udp] + [idle] * rounds)
+
+    assert logged == [(crc_ports.NOTICE, "moved :5353 to 127.0.0.1:5353, forwarding to 192.168.127.2:5353")]
+
+
+def test_the_watcher_logs_an_error_once_and_keeps_asking(
+    daemon: tuple[Daemon, FakeForwarder], tmp_path: Path
+) -> None:
+    logged = watch_rounds(Daemon(tmp_path / "no-such.sock", timeout_s=1), frozenset, [idle, idle])
     assert len(logged) == 1
     assert logged[0][0] == crc_ports.ERROR
     assert "cannot reach CRC's daemon" in logged[0][1]
+
+    client, state = daemon
+    state.broken_listing = True
+
+    def recover() -> None:
+        state.broken_listing = False
+
+    logged = watch_rounds(client, frozenset, [idle, recover])
+    assert [priority for priority, _ in logged] == [crc_ports.ERROR, crc_ports.NOTICE, crc_ports.NOTICE]
+
+
+def test_the_kernel_lists_a_socket_while_it_listens() -> None:
+    with socket.create_server(("127.0.0.1", 0)) as server:
+        address = f"0100007F:{server.getsockname()[1]:04X}"
+        with socket.create_connection(server.getsockname()):
+            listening = [entry for entry in crc_ports.tcp_listeners() if entry[0] == address]
+    assert len(listening) == 1
+    assert address not in {entry[0] for entry in crc_ports.tcp_listeners()}
+
+
+def test_a_desktop_without_ipv6_has_no_tcp6_table(tmp_path: Path) -> None:
+    (tmp_path / "tcp").write_text(
+        "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n"
+        "   0: 0100007F:01BB 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 4711 1\n"
+        "   1: 0100007F:01BB 0100007F:D431 01 00000000:00000000 00:00000000 00000000  1000        0 4712 1\n"
+    )
+    assert crc_ports.tcp_listeners(tmp_path) == {("0100007F:01BB", "4711")}
 
 
 def test_the_daemons_refusals_and_nonsense_are_errors(daemon: tuple[Daemon, FakeForwarder]) -> None:
