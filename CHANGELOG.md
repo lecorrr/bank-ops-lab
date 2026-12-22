@@ -6,11 +6,13 @@
   `make okd-up` and `make okd-down`. CRC is checked against a SHA-256 pinned in the repository,
   and its settings come from Ansible, with the kubeadmin and developer passwords generated per
   machine.
-- `make okd-up` starts nothing while less than the VM's memory and 2 GiB more is available, and
-  lists what uses memory: the lab's containers, Docker's and the desktop's apps.
-- log01 makes room for OKD: `make okd-up` stops it and `make okd-down` starts it again, or
-  `make okd-up` itself when OKD does not start. Zabbix holds its alerts about the log store and
-  the log shippers meanwhile, through maintenance windows that end by themselves.
+- `make okd-up` starts OKD only when it fits: the VM's memory and 2 GiB more are available, and
+  4 GiB of memory and swap together would remain. Otherwise it lists what uses memory: the lab's
+  containers, Docker's projects, each as the command that stops it, and the desktop's apps.
+- log01 makes room for OKD: `make okd-up` stops it, and `make okd-down` starts it again when it
+  fits by the same rule, or `make okd-up` itself when OKD does not start. Zabbix holds its alerts
+  about the log store and the log shippers meanwhile, through maintenance windows that end by
+  themselves.
 - okd-ports, a user service that starts with CRC's daemon, moves every port CRC forwards from
   beyond loopback to 127.0.0.1 within two seconds; `make okd-up` checks the daemon's forwards and
   the kernel's sockets. It asks the daemon only when the desktop's listening sockets change, since

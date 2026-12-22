@@ -198,13 +198,17 @@ for 15 minutes from `make okd-down`. `make lab`, `site`, `hosts`, `logging` and 
 log01, so run them after `make okd-down`. What stops is set by `okd_stopped_hosts` in
 `infra/ansible/inventories/lab/group_vars/all/okd.yml`.
 
-While the VM's memory and 2 GiB more would not be available even with log01 stopped,
-`make okd-up` stops and starts nothing, and lists what uses memory instead. Once OKD runs, it
-checks that every port CRC forwards listens on loopback only and that the console answers under a
-certificate that verifies. Then it puts up the two fences that keep pods away from the desktop,
-an AdminNetworkPolicy and an nftables rule on the node, and checks both from a pod. The first
-time, it also switches OVN-Kubernetes to local gateway mode, which restarts its node agent: a few
-minutes more, once.
+OKD starts only when it fits: with log01 stopped, the VM's memory and 2 GiB more have to be
+available, and 4 GiB of memory and swap together have to remain beside it. Otherwise
+`make okd-up` stops and starts nothing, and lists what uses memory, each Docker project as the
+command that stops it. `make okd-down` checks log01's 4 GiB the same way before it starts it. If
+they do not fit, log01 stays off until you run `make okd-down` again with more room.
+
+Once OKD runs, `make okd-up` checks that every port CRC forwards listens on loopback only and that
+the console answers under a certificate that verifies. Then it puts up the two fences that keep
+pods away from the desktop, an AdminNetworkPolicy and an nftables rule on the node, and checks
+both from a pod. The first time, it also switches OVN-Kubernetes to local gateway mode, which
+restarts its node agent: a few minutes more, once.
 
 | Open | Log in with |
 |---|---|
@@ -357,9 +361,9 @@ rm -rf ~/.local/share/bank-ops-lab
   found missing. "logout, re-login" means the libvirt group is not active yet: reboot, then
   `make okd-setup` again.
 - **`make okd-up` fails at "Report what uses the memory OKD needs".** The first line counts what
-  log01 gives back already, and the list below it has the lab's containers, Docker's and your
-  apps by memory; close or stop what you can do without, or run `make okd-up` when you need less
-  of the rest.
+  log01 gives back already and says how much to free. Below it are the lab's containers, Docker's
+  projects and your apps by memory. Each Docker project is the command that stops it, and the
+  same command with `start` brings it back.
 - **`make okd-up` fails at "Require the ports CRC opens to be free".** The message names the
   address; `sudo ss -ltnp 'sport = :443'` names the program.
 - **`make okd-up` fails at "Report why OKD did not start".** The message ends with crc start's own

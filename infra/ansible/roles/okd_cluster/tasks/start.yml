@@ -1,11 +1,10 @@
 # Starts OKD. The memory and the ports are checked first, so that okd_stopped_hosts do not stop in
-# vain; they come back with make okd-down, or right away when OKD does not start.
+# vain; they come back with make okd-down, or right away when OKD does not start (resume.yml).
 
 - name: Check that the VM's memory is available, with room to spare
   ansible.builtin.command:
     argv: >-
-      {{ ['/usr/bin/python3', '-I', okd_bin_dir ~ '/okd-memory', 'guard',
-          '--need-mib=' ~ okd_memory_mib, '--headroom-mib=' ~ okd_memory_headroom_mib]
+      {{ okd_memory_guard + ['--need-mib=' ~ okd_memory_mib]
          + okd_stopped_hosts | map('regex_replace', '^', '--stopping=') | list }}
   register: okd_cluster_memory
   changed_when: false
@@ -64,8 +63,6 @@
   register: okd_cluster_home
 
 - name: Start OKD
-  vars:
-    okd_cluster_stops_log_store: "{{ okd_stopped_hosts | intersect(groups['logging']) | length > 0 }}"
   block:
     - name: Hold Zabbix's alerts about the log store
       ansible.builtin.include_role:
@@ -73,7 +70,7 @@
         tasks_from: log_store_window
       vars:
         zabbix_config_window_minutes: "{{ okd_session_minutes }}"
-      when: okd_cluster_stops_log_store
+      when: okd_stopped_hosts | intersect(groups['logging']) | length > 0
 
     - name: Stop the lab hosts that make room for OKD
       ansible.builtin.command: podman stop --ignore --time 60 {{ item }}
@@ -95,19 +92,7 @@
       changed_when: false
 
     - name: Start the lab hosts again that stopped for OKD
-      ansible.builtin.include_role:
-        name: lab_hosts
-        tasks_from: resume
-      vars:
-        lab_hosts_resumed: "{{ okd_stopped_hosts }}"
-
-    - name: Let Zabbix alert about the log store again once it has had time to start
-      ansible.builtin.include_role:
-        name: zabbix_config
-        tasks_from: log_store_window
-      vars:
-        zabbix_config_window_minutes: "{{ okd_resume_minutes }}"
-      when: okd_cluster_stops_log_store
+      ansible.builtin.include_tasks: resume.yml
 
     - name: Report why OKD did not start
       ansible.builtin.fail:

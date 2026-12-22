@@ -3,12 +3,13 @@
 okd_cpus: 6
 okd_memory_mib: 10752  # CRC's minimum for OKD
 okd_disk_gib: 40
-# What must stay available beside the VM before okd-up starts it.
+# What must stay available beside the VM, or beside okd_stopped_hosts, before they start.
 okd_memory_headroom_mib: 2048
 # Lab hosts that stop while OKD runs, to make room for it. log01 (Elasticsearch, Kibana and
 # Logstash) is the lab's largest; Filebeat keeps its place in every log until it is back. With an
 # empty list everything keeps running, and the memory has to come from elsewhere.
 okd_stopped_hosts: [log01]
+okd_stopped_hosts_mib: 4096  # what they use together once they have settled
 # How long Zabbix holds its alerts about them: a working day from okd-up, in case okd-down never
 # runs (a power cut), and from okd-down as long as log01 needs to start and catch up.
 okd_session_minutes: 480
@@ -23,6 +24,14 @@ okd_home: "{{ lookup('ansible.builtin.env', 'HOME') }}"
 okd_crc_dir: "{{ okd_home }}/.crc"
 okd_state_dir: "{{ lab_state_dir }}/okd"
 okd_bin_dir: "{{ lab_state_dir }}/bin"
+# Exits 1, with what uses memory, when what is about to start does not fit. It runs from the
+# repository, since make okd-down installs nothing.
+okd_memory_guard:
+  - /usr/bin/python3
+  - -I
+  - "{{ lab_repo_root }}/tools/okd/src/okdtools/memory.py"
+  - guard
+  - "--headroom-mib={{ okd_memory_headroom_mib }}"
 okd_crc: "{{ okd_bin_dir }}/crc"
 okd_crc_binary: "{{ okd_state_dir }}/crc-linux-{{ crc_version }}-amd64/crc"
 # Both are CRC's own: the oc client it unpacks, and a kubeconfig of system:admin with a client

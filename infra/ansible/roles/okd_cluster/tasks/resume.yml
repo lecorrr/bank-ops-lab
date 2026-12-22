@@ -1,0 +1,45 @@
+# Starts okd_stopped_hosts again after OKD, if there is memory for them, and lets Zabbix alert
+# about the log store again. Without room they stay off, as starting log01 on a desktop that is
+# short of memory has frozen it. Zabbix then alerts about them once the window of make okd-up ends.
+
+- name: Read the state of every container
+  ansible.builtin.command: podman ps --all --format {{ '{{.Names}}:{{.State}}' }}
+  register: okd_cluster_containers
+  changed_when: false
+
+- name: Note which of the hosts that stopped for OKD are off
+  ansible.builtin.set_fact:
+    okd_cluster_off: >-
+      {{ okd_cluster_containers.stdout_lines | select('match', '^(' ~ okd_stopped_hosts | join('|') ~ '):')
+         | reject('match', '.*:running$') | map('split', ':') | map('first') | list }}
+
+- name: Check that there is memory for them, with room to spare
+  ansible.builtin.command:
+    argv: "{{ okd_memory_guard + ['--for=' ~ okd_cluster_off | join(' and '), '--need-mib=' ~ okd_stopped_hosts_mib] }}"
+  register: okd_cluster_room
+  changed_when: false
+  failed_when: okd_cluster_room.rc not in [0, 1]
+  when: okd_cluster_off | length > 0
+
+- name: Start them again
+  ansible.builtin.command: podman start {{ item }}
+  loop: "{{ okd_cluster_off }}"
+  changed_when: true
+  when: okd_cluster_room.rc == 0
+
+- name: Let Zabbix alert about the log store again once it has had time to start
+  ansible.builtin.include_role:
+    name: zabbix_config
+    tasks_from: log_store_window
+  vars:
+    zabbix_config_window_minutes: "{{ okd_resume_minutes }}"
+  when:
+    - okd_stopped_hosts | intersect(groups['logging']) | length > 0
+    - okd_cluster_room.rc | default(0) == 0
+
+- name: Say what stays off, and what uses the memory it needs
+  ansible.builtin.debug:
+    msg: >-
+      {{ [okd_cluster_off | join(' and ') ~ ': off for now. Run make okd-down again once there is room.']
+         + okd_cluster_room.stdout_lines }}
+  when: okd_cluster_room.rc | default(0) == 1

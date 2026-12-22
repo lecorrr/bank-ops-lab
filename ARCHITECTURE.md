@@ -208,8 +208,10 @@ the logs wait in Logstash's persistent queue, whose size Zabbix records as well.
 OKD 4.22 runs as a single node in a VM that CRC 2.64.0 manages, the last CRC release whose OKD
 bundle is 4.x. It runs on demand: the VM needs at least 10.5 GiB and keeps all of it while it runs,
 more than the desktop can spare for good beside the lab and everything else on it. `make okd-up`
-stops log01 to make room and starts OKD once the VM's memory and 2 GiB more are available, or
-lists what uses memory when they are not; `make okd-down` stops OKD and starts log01 again.
+stops log01 to make room and starts OKD once it fits: the VM's memory and 2 GiB more are
+available, and 4 GiB of memory and swap together would remain. When it does not fit, it lists what
+uses memory. `make okd-down` stops OKD and starts log01 again under the same rule, since starting
+log01 on a full desktop has frozen it.
 Filebeat keeps its place in every log meanwhile, and two maintenance windows in Zabbix hold the
 alerts: one over log01, Elasticsearch and Kibana, and one over the hosts that ship logs, for the
 problems of their shippers only. The windows end by themselves, so a power cut in the middle of a
@@ -459,5 +461,5 @@ test01 3072 (both application servers); B2 relays and workers 4 x 256; cbs-sim 2
 5120 (Elasticsearch with a 1 GB heap, Kibana with 1 GB, Logstash with 512 MB); Mailpit 128; the
 desktop's Filebeat 256. About 22 GB of limits. Before monitoring the lab used 8 to 9 GB; with
 Zabbix running, mon01 uses about 470 MB and Mailpit 15 MB; with the logs, the lab's containers
-use about 9.5 GB, 3.7 GB of it log01. OKD's VM takes 10.5 GiB while it runs, which is why it runs
-on demand and log01 stops for it.
+use 9.5 to 10.5 GiB, up to 4 GiB of it log01. OKD's VM takes 10.5 GiB while it runs, which is why
+it runs on demand and log01 stops for it.

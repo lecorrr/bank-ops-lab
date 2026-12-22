@@ -1,10 +1,11 @@
 #!/usr/bin/python3
-"""Where the desktop's memory goes, and whether there is room for the OKD VM.
+"""Where the desktop's memory goes, and whether there is room for OKD or another part of the lab.
 
-    okd-memory report     memory per lab container, Docker container and desktop app, and swap
-    okd-memory guard --need-mib 10752 --headroom-mib 2048 [--stopping log01]
-                          exit 1 with the report when less than the VM's memory and the headroom
-                          is available, counting what the containers named with --stopping use
+    okd-memory report     memory per lab container, Docker project and desktop app, and swap
+    okd-memory guard --need-mib 10752 --headroom-mib 2048 [--for log01] [--stopping log01]
+                          exit 1 with the report when what is about to start does not fit: its
+                          memory and the headroom have to be available, and 4 GiB of memory and
+                          swap together have to remain beside it
 
 Read-only, and only the standard library, as the desktop's own Python runs it. Your own
 processes count their proportional share of shared memory; other users' processes (root's, for
@@ -14,16 +15,20 @@ example) count their whole resident size, which overstates them.
 from __future__ import annotations
 
 import argparse
+import math
 import re
 import subprocess
 import sys
 from collections import defaultdict
-from collections.abc import Callable, Collection
+from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
 GIB = 2**30
 MIB = 2**20
+# Memory and free swap together that must remain once something has started. With less, whatever
+# grows next leaves the kernel nothing to move out of the way, and the desktop stops answering.
+RESERVE = 4 * GIB
 UNITS = {
     "b": 1,
     "kb": 1e3,
@@ -88,6 +93,19 @@ def containers(desktop: Desktop, tool: str) -> tuple[list[tuple[str, float]], st
     return sorted(rows, key=lambda row: -row[1]), ""
 
 
+def docker_projects(desktop: Desktop, rows: list[tuple[str, float]]) -> list[tuple[str, float]]:
+    """The containers' memory per Compose project, largest first, each as the command that stops it."""
+    code, out = desktop.runner(
+        ["docker", "ps", "--format", '{{.Names}}\t{{.Label "com.docker.compose.project"}}']
+    )
+    project_of = dict(row.split("\t", 1) for row in out.splitlines() if "\t" in row) if code == 0 else {}
+    totals: dict[str, float] = defaultdict(float)
+    for name, size in rows:
+        project = project_of.get(name)
+        totals[f"docker compose -p {project} stop" if project else f"docker stop {name}"] += size
+    return sorted(totals.items(), key=lambda row: -row[1])
+
+
 def app_name(cgroup: str, comm: str) -> str:
     """A readable name for the systemd unit a process runs in, such as google-chrome."""
     leaf = cgroup.rstrip("/").rsplit("/", 1)[-1].replace("\\x2d", "-")
@@ -146,6 +164,15 @@ def desktop_apps(desktop: Desktop, lab_units: set[str]) -> dict[str, tuple[int, 
     return {name: (total, largest[name][1]) for name, total in totals.items()}
 
 
+def section(title: str, scope: str, rows: Sequence[tuple[str, float]]) -> list[str]:
+    """A line with the total of the rows, then the largest of them."""
+    total = sum(size for _, size in rows)
+    return [
+        f"{title:8} {total / GIB:.1f} GiB {scope}",
+        *(f"         {size / GIB:5.2f}  {name}" for name, size in rows[:LARGEST]),
+    ]
+
+
 def report(desktop: Desktop) -> list[str]:
     lines = []
     mem = desktop.meminfo()
@@ -165,79 +192,107 @@ def report(desktop: Desktop) -> list[str]:
     if not swaps:
         lines.append("swap     none")
 
-    counted = 0.0
-    lab_units: set[str] = set()
-    for tool, title in (("podman", "lab"), ("docker", "docker")):
-        rows, error = containers(desktop, tool)
-        if error:
-            lines.append(f"{title:8} {tool} did not answer: {error}")
-            continue
-        subtotal = sum(size for _, size in rows)
-        counted += subtotal
-        lines.append(f"{title:8} {subtotal / GIB:.1f} GiB in {len(rows)} containers")
-        lines.extend(f"         {size / GIB:5.2f}  {name}" for name, size in rows[:LARGEST])
-        if tool == "podman":
-            lab_units = {name for name, _ in rows}
+    lab, error = containers(desktop, "podman")
+    if error:
+        lines.append(f"lab      podman did not answer: {error}")
+    else:
+        lines += section("lab", f"in {len(lab)} containers", lab)
+    docker, error = containers(desktop, "docker")
+    if error:
+        lines.append(f"docker   docker did not answer: {error}")
+    else:
+        scope = f"in {len(docker)} containers; what stops them, by project:"
+        lines += section("docker", scope, docker_projects(desktop, docker))
 
-    apps = desktop_apps(desktop, lab_units)
-    subtotal = sum(size for size, _ in apps.values())
-    counted += subtotal
-    lines.append(f"apps     {subtotal / GIB:.1f} GiB outside the containers; the largest:")
-    for name, (size, comm) in sorted(apps.items(), key=lambda item: -item[1][0])[:LARGEST]:
-        lines.append(f"         {size / GIB:5.2f}  {name}" + ("" if comm in name else f" ({comm})"))
+    apps = desktop_apps(desktop, {name for name, _ in lab})
+    rows = [
+        (name if comm in name else f"{name} ({comm})", size)
+        for name, (size, comm) in sorted(apps.items(), key=lambda item: -item[1][0])
+    ]
+    lines += section("apps", "outside the containers; the largest:", rows)
+    counted = sum(size for _, size in [*lab, *docker, *rows])
     lines.append(
         f"rest     {max(used - counted, 0) / GIB:.1f} GiB: the kernel, caches it cannot drop, shared memory"
     )
     return lines
 
 
-def guard(
-    desktop: Desktop, need_mib: int, headroom_mib: int, stopping: Collection[str] = ()
-) -> tuple[int, list[str]]:
-    """Whether the VM fits beside what runs now, with headroom left for everything else.
+@dataclass(frozen=True)
+class Starting:
+    """What is about to start. Sizes are in bytes."""
 
-    The containers in stopping stop before the VM starts, so what they use counts as available.
-    """
-    available: float = desktop.meminfo().get("MemAvailable", 0)
+    name: str
+    need: int  # what it uses once it has settled
+    headroom: int  # what has to stay available beside it
+    stopping: Collection[str] = ()  # containers that stop first, so what they use is free by then
+    running: Collection[str] = ()  # containers of its own that run already and use a part of need
+
+
+def guard(desktop: Desktop, start: Starting) -> tuple[int, list[str]]:
+    """Whether it fits beside what runs now, with room left for everything else."""
+    used = dict(containers(desktop, "podman")[0]) if start.stopping or start.running else {}
+    freed = {name: size for name, size in used.items() if name in start.stopping}
+    settled = sum(size for name, size in used.items() if name in start.running)
+    meminfo = desktop.meminfo()
+    available = meminfo.get("MemAvailable", 0) + sum(freed.values())
+    swap = meminfo.get("SwapFree", 0)
+    need = max(start.need - settled, 0)
+
     once = ""
-    if stopping:
-        freed = {name: size for name, size in containers(desktop, "podman")[0] if name in stopping}
-        available += sum(freed.values())
-        if freed:
-            verb = "stops" if len(freed) == 1 else "stop"
-            once = f" once {' and '.join(freed)} {verb} ({sum(freed.values()) / GIB:.1f} GiB)"
-    need, headroom = need_mib * MIB, headroom_mib * MIB
-    if available >= need + headroom:
+    if freed:
+        verb = "stops" if len(freed) == 1 else "stop"
+        once = f" once {' and '.join(freed)} {verb} ({sum(freed.values()) / GIB:.1f} GiB)"
+    amount = f"{need / GIB:.1f} GiB more" if settled else f"{need / GIB:.1f} GiB"
+    short = need + start.headroom - available
+    short_with_swap = need + RESERVE - available - swap
+    if short <= 0 and short_with_swap <= 0:
         return 0, [
-            f"{available / GIB:.1f} GiB available{once}: the OKD VM takes {need / GIB:.1f} and"
-            f" {(available - need) / GIB:.1f} stays free"
+            f"{available / GIB:.1f} GiB available{once}: {start.name} takes {amount}"
+            f" and {(available - need) / GIB:.1f} GiB stays free"
         ]
-    short = need + headroom - available
-    return 1, [
-        f"Only {available / GIB:.1f} GiB is available{once}. The OKD VM needs {need / GIB:.1f} GiB and"
-        f" {headroom / GIB:.1f} GiB should stay free beside it, so free {short / GIB:.1f} GiB"
-        " first. What uses memory now:",
-        *report(desktop),
-    ]
+
+    name = start.name[0].upper() + start.name[1:] if start.name.startswith("the ") else start.name
+    if short >= short_with_swap:
+        why = (
+            f"Only {available / GIB:.1f} GiB is available{once}. {name} needs {amount},"
+            f" and {start.headroom / GIB:.1f} GiB should stay free beside it"
+        )
+    else:
+        why = (
+            f"Only {available / GIB:.1f} GiB is available{once}, and swap has {swap / GIB:.1f} GiB left."
+            f" {name} needs {amount}, and {RESERVE / GIB:.1f} GiB of memory and swap together should"
+            " stay free beside it"
+        )
+    # Rounded up, so that freeing exactly this much is enough.
+    free = math.ceil(max(short, short_with_swap) / GIB * 10) / 10
+    return 1, [f"{why}, so free {free:.1f} GiB first. What uses memory now:", *report(desktop)]
 
 
 def parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(prog="okd-memory", description=__doc__.splitlines()[0])
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("report", help="memory per container and app, and swap")
-    guard_parser = commands.add_parser("guard", help="exit 1 when the VM does not fit")
-    guard_parser.add_argument("--need-mib", type=int, required=True, help="the VM's memory")
+    commands.add_parser("report", help="memory per container, Docker project and app, and swap")
+    guard_parser = commands.add_parser("guard", help="exit 1 when what is about to start does not fit")
+    guard_parser.add_argument("--for", dest="name", default="the OKD VM", help="what is about to start")
+    guard_parser.add_argument("--need-mib", type=int, required=True, help="the memory it takes")
     guard_parser.add_argument("--headroom-mib", type=int, required=True, help="what must stay free beside it")
     guard_parser.add_argument(
         "--stopping",
         action="append",
         default=[],
         metavar="CONTAINER",
-        help="a container that stops before the VM starts; may repeat",
+        help="a container that stops before it starts; may repeat",
+    )
+    guard_parser.add_argument(
+        "--running",
+        action="append",
+        default=[],
+        metavar="CONTAINER",
+        help="a container of its own that may run already, in part of --need-mib; may repeat",
     )
     args = parser.parse_args(argv)
-    if args.command == "guard" and (args.need_mib <= 0 or args.headroom_mib < 0):
-        parser.error("--need-mib must be positive and --headroom-mib not negative")
+    if args.command == "guard" and (args.need_mib <= 0 or args.headroom_mib < 0 or not args.name):
+        parser.error("--need-mib must be positive, --headroom-mib not negative and --for not empty")
     return args
 
 
@@ -247,7 +302,8 @@ def main(argv: list[str] | None = None, desktop: Desktop | None = None) -> int:
     if args.command == "report":
         print("\n".join(report(desktop)))
         return 0
-    code, lines = guard(desktop, args.need_mib, args.headroom_mib, args.stopping)
+    start = Starting(args.name, args.need_mib * MIB, args.headroom_mib * MIB, args.stopping, args.running)
+    code, lines = guard(desktop, start)
     print("\n".join(lines))
     return code
 
