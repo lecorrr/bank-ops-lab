@@ -97,7 +97,7 @@ zabbix_config_service_templates:
       - {macro: "{$RABBITMQ.MESSAGES.MAX.WARN}", value: "0"}
     probe: rabbitmq.get_nodes
   - name: bank-ops-lab Consul cluster
-    link: [HashiCorp Consul Cluster by HTTP]
+    link: [HashiCorp Consul Cluster by HTTP, bank-ops-lab Consul checks]
     macros: []
     probe: consul.nodes_total
   - name: bank-ops-lab Consul node

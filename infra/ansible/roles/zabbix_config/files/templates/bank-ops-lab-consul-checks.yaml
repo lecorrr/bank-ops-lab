@@ -1,0 +1,77 @@
+zabbix_export:
+  version: '7.0'
+  template_groups:
+    - uuid: 278558a655954118a1440be22169c91a
+      name: Templates/bank-ops-lab
+  templates:
+    - uuid: 0c519da21964489a9da16de4630a5181
+      template: 'bank-ops-lab Consul checks'
+      name: 'bank-ops-lab Consul checks'
+      description: 'The service instances that Consul keeps out of service, because their check fails or somebody put them into maintenance. Traefik sends them no requests, so clients notice nothing while another instance serves. Zabbix''s own Consul templates count the agents'' health only.'
+      groups:
+        - name: Templates/bank-ops-lab
+      items:
+        - uuid: 8cb7c27117444880afdb08a106f98c43
+          name: 'Consul: failing checks'
+          type: HTTP_AGENT
+          key: bankops.consul.failing
+          history: '0'
+          value_type: TEXT
+          trends: '0'
+          description: 'Every check in the critical state, from Consul''s API. The items below take their values from it.'
+          timeout: 10s
+          url: '{$CONSUL.CLUSTER.URL}/v1/health/state/critical'
+          headers:
+            - name: X-Consul-Token
+              value: '{$CONSUL.TOKEN}'
+          tags:
+            - tag: component
+              value: service
+        - uuid: 9371868f847e487b984b234201b9bdb9
+          name: 'Consul: instances out of service'
+          type: DEPENDENT
+          key: bankops.consul.out
+          delay: '0'
+          value_type: TEXT
+          trends: '0'
+          description: 'Each instance that Consul keeps out of service, with the reason its check gives; empty while there is none.'
+          preprocessing:
+            - type: JAVASCRIPT
+              parameters:
+                - |
+                  return JSON.parse(value).filter(function (check) {
+                      return check.ServiceID !== '';
+                  }).map(function (check) {
+                      return check.ServiceID + ' on ' + check.Node + ' (' + (check.Output || check.Notes).split(' Output: ')[0].trim() + ')';
+                  }).sort().join(', ');
+          master_item:
+            key: bankops.consul.failing
+          tags:
+            - tag: component
+              value: service
+        - uuid: 89944908a3d14b548eac2551e4328483
+          name: 'Consul: number of checks that keep instances out of service'
+          type: DEPENDENT
+          key: bankops.consul.out.count
+          delay: '0'
+          history: 7d
+          description: 'Failing checks of services, maintenance included; the agents'' own health does not count.'
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - '$[?(@.ServiceID != "")].length()'
+          master_item:
+            key: bankops.consul.failing
+          tags:
+            - tag: component
+              value: service
+          triggers:
+            - uuid: 534e9e2173484a058bc53dc9c4e51e15
+              expression: 'min(/bank-ops-lab Consul checks/bankops.consul.out.count,5m)>0'
+              name: 'Consul keeps an instance out of service'
+              event_name: 'Consul keeps out of service: {?last(/{HOST.HOST}/bankops.consul.out)}'
+              priority: WARNING
+              description: 'An instance has been out of service for 5 minutes, so its service has lost its spare. The text in parentheses is what its check got, or why somebody put it into maintenance. A bo-web-okd on test01 means bo-web''s pods on OKD: while they are not ready, test01''s own bo-web serves.'
+              tags:
+                - tag: scope
+                  value: availability

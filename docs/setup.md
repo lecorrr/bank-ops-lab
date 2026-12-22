@@ -356,7 +356,7 @@ An interrupted `make okd-up` can be run again: systemd goes on starting OKD, and
 waits for it. After a reboot or a power cut OKD does not come back, as it never starts at boot:
 run `make okd-up` again. log01 does come back, with the other hosts; `make okd-down` ends the
 hold on its alerts early. test's edge goes back to test01's bo-web by itself. Until the next
-`make okd-up` or `make okd-down`, Consul lists bo-web on OKD as failing.
+`make okd-up` or `make okd-down`, Consul lists bo-web on OKD as failing, and Zabbix says so.
 
 If the VM does not start after a power cut, delete it and let the next start create a new one:
 `~/.local/share/bank-ops-lab/bin/crc delete`, then `make okd-up`.
@@ -435,6 +435,10 @@ rm -rf ~/.local/share/bank-ops-lab
   the container on test's network does not run: `systemctl --user status okd-router-test`.
   "EOF" means that nothing listens behind it: `systemctl --user status okd-router.socket okd-router`,
   and `~/.local/share/bank-ops-lab/bin/okd-ports check` for the port on loopback.
+- **Zabbix says "Consul keeps out of service: ...".** The instance's check has failed for five
+  minutes, and the text in parentheses is what it got. Clients notice nothing while another
+  instance serves. `bo-web-okd on test01` is bo-web on OKD: `make okd-down` takes it out of Consul
+  if OKD no longer runs.
 - **The middleware playbook waits on Oracle for minutes.** Expected on the first start; follow
   it with `journalctl --user -u oracle -f`.
 - **A RabbitMQ node does not join.** `podman exec rabbit1 rabbitmq-diagnostics cluster_status`.

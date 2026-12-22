@@ -37,6 +37,8 @@
   within ten seconds, and after a power cut from the start. `make okd-down` moves the traffic
   before OKD stops. The edge reaches OKD's router, which listens on the desktop's loopback only,
   through a unix socket and a container on test's network, and verifies its certificate.
+- Zabbix warns when Consul has kept an instance of any service out of service for five minutes, with
+  what its check got. The edge hides that from clients as long as another instance serves.
 - The fences around the desktop have one gap, Oracle's port, which an AdminNetworkPolicy keeps to
   bo-web's pods; the probe pod of `make okd-up` checks that no other pod gets through.
 - libvirt's QEMU user may pass through your home and CRC's directories, search only, by ACL;

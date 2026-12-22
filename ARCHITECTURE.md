@@ -102,6 +102,11 @@ of their own. Zabbix's Consul templates drop a failed read instead of marking th
 unsupported, so an unreachable server or a refused token shows as the warning "Failed to get
 local services" on the node, and the Zabbix server's log has the reason.
 
+Those templates count the agents' health only, not the services' own checks. A template of the
+lab's adds them: an instance that Consul has kept out of service for five minutes, because its
+check fails or somebody left it in maintenance, raises a warning with what its check got. Clients
+would never tell, as Traefik sends their requests to the instance that is left.
+
 Oracle is read by agent 2's Oracle plugin, which needs Oracle's client library, so mon01's agent
 runs these checks for the server (`roles/oracle_checks`). A named session in its configuration
 holds the user and the password; the item keys carry only the session's name. Zabbix's Oracle
