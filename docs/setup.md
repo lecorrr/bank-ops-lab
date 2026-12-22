@@ -213,10 +213,16 @@ restarts its node agent: a few minutes more, once.
 Last, it runs bo-web of the test environment on OKD: it builds the image in the cluster from the
 same WAR the hosts run, deploys it in two pods, and checks through OKD's router that they answer
 and reach Oracle. The first build pulls WildFly's image and takes a few minutes; later runs
-build only when something in the image changed. test01's bo-web keeps running, and both work on
-the same database. A payment through the pods, end to end:
+build only when something in the image changed.
+
+From then on the environment's own address, https://bo-test.localhost:9443, sends bo-web's requests
+to the pods. test01's bo-web keeps running on the same database and takes over whenever the pods
+are not ready, and when OKD stops. The first time, Traefik on test01 restarts for its new setting,
+which interrupts test's edge for two or three seconds. A payment through the edge, and one through
+OKD's router alone:
 
 ```bash
+make smoke ENV=test
 make okd-smoke
 ```
 
@@ -336,7 +342,11 @@ oc get pods,deployment,route -n bankops-test
 oc logs -n bankops-test -l app.kubernetes.io/name=bo-web --prefix -f   # JSON log lines
 oc rollout history deployment/bo-web -n bankops-test
 oc get builds,istag -n bankops-build             # the images built so far, by content
+systemctl --user status okd-router-test okd-router.socket   # test's way to OKD's router
 ```
+
+Traefik's dashboard for test, http://127.0.0.1:8089/dashboard/, says who serves bo-web: while it
+lists the router `bo-web-test-okd`, the pods do.
 
 A new release reaches the pods with the next `make okd-up`, which can run while OKD runs. To go
 back to the one before: `oc rollout undo deployment/bo-web -n bankops-test`. The next
@@ -345,8 +355,11 @@ back to the one before: `oc rollout undo deployment/bo-web -n bankops-test`. The
 An interrupted `make okd-up` can be run again: systemd goes on starting OKD, and the second run
 waits for it. After a reboot or a power cut OKD does not come back, as it never starts at boot:
 run `make okd-up` again. log01 does come back, with the other hosts; `make okd-down` ends the
-hold on its alerts early. If the VM does not start after a power cut, delete it and let the next
-start create a new one: `~/.local/share/bank-ops-lab/bin/crc delete`, then `make okd-up`.
+hold on its alerts early. test's edge goes back to test01's bo-web by itself. Until the next
+`make okd-up` or `make okd-down`, Consul lists bo-web on OKD as failing.
+
+If the VM does not start after a power cut, delete it and let the next start create a new one:
+`~/.local/share/bank-ops-lab/bin/crc delete`, then `make okd-up`.
 
 After changing code, `make apps` rebuilds and redeploys: bo-web one node at a time, the B2
 images only if they changed. A change to WildFly's configuration script restarts WildFly from a
@@ -416,6 +429,12 @@ rm -rf ~/.local/share/bank-ops-lab
   check failed" means they do not reach Oracle, so check that first
   (`systemctl --user status oracle oracle-ready`), then the way there:
   `oc get adminnetworkpolicy bankops-oracle -o yaml`, and the node's rule with the command above.
+- **`make okd-up` fails at "Require Consul's check to pass".** The pods answer through OKD's router,
+  as an earlier step has just checked, but not on the way from test01, whose own bo-web goes on
+  serving. The message has what Consul's check got. "no such host" or "connection refused" means
+  the container on test's network does not run: `systemctl --user status okd-router-test`.
+  "EOF" means that nothing listens behind it: `systemctl --user status okd-router.socket okd-router`,
+  and `~/.local/share/bank-ops-lab/bin/okd-ports check` for the port on loopback.
 - **The middleware playbook waits on Oracle for minutes.** Expected on the first start; follow
   it with `journalctl --user -u oracle -f`.
 - **A RabbitMQ node does not join.** `podman exec rabbit1 rabbitmq-diagnostics cluster_status`.

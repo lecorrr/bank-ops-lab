@@ -1,0 +1,10 @@
+# Passes connections to okd-router.socket on to OKD's router on loopback. TLS runs through it
+# untouched.
+[Unit]
+Description=bank-ops-lab connections to OKD's router
+Requires=okd-router.socket
+After=okd-router.socket
+
+[Service]
+ExecStart=/usr/lib/systemd/systemd-socket-proxyd 127.0.0.1:{{ okd_ingress_https_port }}
+NoNewPrivileges=yes

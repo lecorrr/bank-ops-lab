@@ -8,6 +8,9 @@ metadata:
   labels:
     app.kubernetes.io/name: bo-web
     app.kubernetes.io/part-of: bank-ops-lab
+  annotations:
+    # bo-web keeps no session, so clients need no cookie that ties them to a pod.
+    haproxy.router.openshift.io/disable_cookies: "true"
 spec:
   host: {{ okd_bo_web_host }}
   path: /bo-web/

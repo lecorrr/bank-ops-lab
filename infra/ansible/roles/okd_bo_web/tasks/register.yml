@@ -1,0 +1,96 @@
+# Runs on the environment's edge: registers bo-web on OKD with the host's Consul agent, beside the
+# host's own bo-web, and waits until the edge sends requests there.
+
+- name: Give Consul the lab CA for its check
+  ansible.builtin.copy:
+    src: "{{ lab_state_dir }}/pki/ca.crt"
+    dest: "{{ okd_bo_web_consul_ca }}"
+    owner: root
+    group: consul
+    mode: "0640"
+
+- name: Register bo-web on OKD
+  ansible.builtin.template:
+    src: bo-web-okd.hcl.j2
+    dest: "{{ okd_bo_web_registration }}"
+    owner: root
+    group: consul
+    mode: "0640"
+    validate: consul validate -config-format=hcl /etc/consul.d/consul.hcl %s
+  diff: false
+  notify: Reload consul for bo-web on OKD
+
+- name: Load the registration
+  ansible.builtin.meta: flush_handlers
+
+# The agent's answer carries the check's last output, which says why it does not pass.
+- name: Ask Consul whether bo-web is ready on OKD
+  ansible.builtin.uri:
+    url: http://127.0.0.1:8500/v1/agent/health/service/id/bo-web-okd
+    headers:
+      X-Consul-Token: "{{ lookup('ansible.builtin.file', lab_secret_prefix ~ bo_env ~ '-consul-bo-web-secret') }}"
+    status_code: [200, 404, 429, 503]
+    return_content: true
+  register: okd_bo_web_health
+  retries: 12
+  delay: 5
+  until: okd_bo_web_health.status == 200
+  failed_when: false
+  no_log: true
+
+- name: Require Consul's check to pass
+  vars:
+    okd_bo_web_check: >-
+      {{ (okd_bo_web_health.json.Checks | default([]) | map(attribute='Output') | join(' ') | trim)
+         or okd_bo_web_health.msg | default('nothing') }}
+  ansible.builtin.assert:
+    that: okd_bo_web_health.status == 200
+    fail_msg: >-
+      Consul on {{ inventory_hostname }} does not find bo-web ready on OKD, so the edge goes on sending
+      requests to {{ inventory_hostname }}'s own.
+      {{ 'It has not loaded the registration: podman exec ' ~ inventory_hostname ~ ' journalctl -u consul -n 20 says why.'
+         if okd_bo_web_health.status == 404 else
+         'Its check says "' ~ okd_bo_web_check ~ '". The way there is okd-router-' ~ okd_bo_env
+         ~ '.service and okd-router.socket on the desktop.' }}
+    quiet: true
+
+- name: Ask Traefik for the route and its server until both are enabled
+  ansible.builtin.uri:
+    url: http://127.0.0.1:9000/api/http/{{ item }}/{{ okd_bo_web_route }}@consulcatalog
+    status_code: [200, 404]
+  loop: [routers, services]
+  register: okd_bo_web_traefik
+  retries: 15
+  delay: 2
+  until: okd_bo_web_traefik.json.status | default('') == 'enabled'
+  failed_when: false
+
+- name: Require Traefik to send bo-web's requests to OKD
+  vars:
+    okd_bo_web_enabled: >-
+      {{ okd_bo_web_traefik.results | selectattr('json.status', 'defined')
+         | selectattr('json.status', 'equalto', 'enabled') | list }}
+  ansible.builtin.assert:
+    that: okd_bo_web_enabled | length == okd_bo_web_traefik.results | length
+    fail_msg: >-
+      Traefik on {{ inventory_hostname }} has no working route to OKD:
+      {{ okd_bo_web_traefik.results | difference(okd_bo_web_enabled) | map(attribute='json', default='no answer')
+         | map('to_json') | join(' ') }}
+    quiet: true
+
+- name: Check that bo-web answers through the edge, as a client sees it
+  ansible.builtin.uri:
+    url: "{{ okd_bo_web_edge_url }}/bo-web/health/ready"
+    ca_path: "{{ lab_state_dir }}/pki/ca.crt"
+  delegate_to: localhost
+  become: false
+  register: okd_bo_web_through_edge
+  retries: 6
+  delay: 5
+  until: okd_bo_web_through_edge.status == 200
+
+- name: Report who serves bo-web
+  ansible.builtin.debug:
+    msg: >-
+      {{ okd_bo_web_edge_url }}/bo-web/ now goes to OKD's pods. {{ inventory_hostname }}'s own bo-web takes over when
+      they are not ready, and with make okd-down.

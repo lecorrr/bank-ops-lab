@@ -1,0 +1,26 @@
+# Managed by Ansible (bank-ops-lab). OKD's router on the {{ okd_bo_env }} environment's network, as
+# {{ okd_router_name }}:{{ okd_router_port }}: it passes connections on to the desktop's okd-router.socket. The image is the
+# lab hosts', for the two systemd tools in it. It stops with OKD and never starts at boot.
+[Unit]
+Description=bank-ops-lab OKD's router for the {{ okd_bo_env }} environment
+Requires=okd-router.socket
+After=okd-router.socket
+PartOf=okd.service
+
+[Container]
+ContainerName={{ okd_router_name }}
+HostName={{ okd_router_name }}
+Image={{ lab_host_image_name }}:{{ lab_host_image_tag }}
+Network={{ bo_environments[okd_bo_env].network }}
+Volume=%t/bank-ops-lab/okd-router:/run/okd-router:ro
+Exec=/usr/bin/systemd-socket-activate --listen=0.0.0.0:{{ okd_router_port }} /usr/lib/systemd/systemd-socket-proxyd /run/okd-router/router.sock
+ReadOnly=true
+NoNewPrivileges=true
+DropCapability=ALL
+# As a container's first process, the proxy ignores SIGTERM.
+StopSignal=SIGKILL
+PodmanArgs=--memory=64m
+
+[Service]
+Restart=on-failure
+SuccessExitStatus=137

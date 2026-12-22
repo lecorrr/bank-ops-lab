@@ -47,3 +47,7 @@ okd_oracle_port: 1521
 
 # The environment whose bo-web runs on OKD.
 okd_bo_env: test
+# OKD's router on that environment's network: a container of this name passes the port on to the
+# router, which CRC forwards to the desktop's loopback only.
+okd_router_name: okd-router
+okd_router_port: 8443

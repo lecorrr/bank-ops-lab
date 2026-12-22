@@ -1,0 +1,68 @@
+# Runs on the environment's edge, before OKD stops: takes bo-web on OKD out of the catalog, so that
+# the host's own bo-web serves again before the pods go. A problem here does not keep OKD from
+# stopping: the edge then switches once Consul's check fails.
+
+- name: Read whether bo-web on OKD is registered
+  ansible.builtin.stat:
+    path: "{{ okd_bo_web_registration }}"
+  register: okd_bo_web_registered
+
+- name: Send bo-web's requests back to this host
+  when: okd_bo_web_registered.stat.exists | default(false)
+  block:
+    - name: Take bo-web on OKD out of the catalog
+      ansible.builtin.file:
+        path: "{{ okd_bo_web_registration }}"
+        state: absent
+
+    - name: Load the change
+      ansible.builtin.systemd_service:
+        name: consul
+        state: reloaded
+
+    - name: Wait until Traefik has dropped the route
+      ansible.builtin.uri:
+        url: http://127.0.0.1:9000/api/http/routers/{{ okd_bo_web_route }}@consulcatalog
+        status_code: [200, 404]
+      register: okd_bo_web_traefik
+      retries: 15
+      delay: 2
+      until: okd_bo_web_traefik.status == 404
+      failed_when: false
+
+    - name: Require that it has
+      ansible.builtin.assert:
+        that: okd_bo_web_traefik.status == 404
+        fail_msg: >-
+          Traefik {{ 'still has the route 30 seconds after Consul dropped the service'
+                     if okd_bo_web_traefik.status == 200 else 'does not answer' }}
+        quiet: true
+
+    - name: Let the requests under way finish
+      ansible.builtin.wait_for:
+        timeout: "{{ okd_bo_web_deregister_seconds }}"
+
+    - name: Ask through the edge whether the host's own bo-web is ready
+      ansible.builtin.uri:
+        url: "{{ okd_bo_web_edge_url }}/bo-web/health/ready"
+        ca_path: "{{ lab_state_dir }}/pki/ca.crt"
+      delegate_to: localhost
+      become: false
+      register: okd_bo_web_through_edge
+      retries: 3
+      delay: 2
+      until: okd_bo_web_through_edge.status == 200
+      failed_when: false
+
+    - name: Report who serves bo-web
+      ansible.builtin.debug:
+        msg: >-
+          {{ okd_bo_web_edge_url }}/bo-web/ goes to {{ inventory_hostname }}'s own bo-web again{{ '.'
+             if okd_bo_web_through_edge.status == 200 else ', which is not ready: ' ~ okd_bo_web_through_edge.msg }}
+
+  rescue:
+    - name: Say that the edge switches by itself
+      ansible.builtin.debug:
+        msg: >-
+          {{ inventory_hostname }}'s edge may still send bo-web's requests to OKD: {{ ansible_failed_result.msg | default('no reason given') }}.
+          Once OKD is gone, Consul's check fails and the edge goes back to {{ inventory_hostname }}'s own bo-web.

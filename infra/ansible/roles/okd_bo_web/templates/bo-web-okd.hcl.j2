@@ -1,0 +1,40 @@
+# Managed by Ansible (bank-ops-lab): make okd-up writes it, make okd-down removes it. bo-web on OKD
+# is a second instance of the service, with a route of its own that comes before the one of this
+# host's bo-web. While the check passes, Traefik sends every request there.
+service {
+  id      = "bo-web-okd"
+  name    = "bo-web"
+  address = "{{ okd_router_name }}"
+  port    = {{ okd_router_port }}
+  token   = "{{ lookup('ansible.builtin.file', lab_secret_prefix ~ bo_env ~ '-consul-bo-web-secret') }}"
+  tags = [
+    "bankops.env={{ bo_env }}",
+    "traefik.enable=true",
+    "traefik.http.routers.{{ okd_bo_web_route }}.rule=Host(`{{ okd_bo_web_host }}`) && PathPrefix(`/bo-web/`)",
+    "traefik.http.routers.{{ okd_bo_web_route }}.entrypoints=web",
+    "traefik.http.routers.{{ okd_bo_web_route }}.priority=1000",
+    "traefik.http.routers.{{ okd_bo_web_route }}.service={{ okd_bo_web_route }}",
+    "traefik.http.services.{{ okd_bo_web_route }}.loadbalancer.server.scheme=https",
+    "traefik.http.services.{{ okd_bo_web_route }}.loadbalancer.serverstransport=okd@file",
+  ]
+  meta = {
+    version = "{{ bo_version }}"
+  }
+  check {
+    id              = "bo-web-okd-ready"
+    name            = "bo-web readiness on OKD"
+    http            = "https://{{ okd_router_name }}:{{ okd_router_port }}/bo-web/health/ready"
+    header          = { Host = ["{{ okd_bo_web_host }}"] }
+    tls_server_name = "{{ okd_bo_web_host }}"
+    interval        = "5s"
+    timeout         = "3s"
+  }
+}
+
+# The check verifies the router's certificate against the lab CA, as Traefik does.
+enable_agent_tls_for_checks = true
+tls {
+  internal_rpc {
+    ca_file = "{{ okd_bo_web_consul_ca }}"
+  }
+}

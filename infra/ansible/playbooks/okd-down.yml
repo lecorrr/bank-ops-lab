@@ -1,3 +1,20 @@
+# OKD stops whether or not the edge answers: with OKD gone, Consul's check fails and the edge switches
+# by itself, a few seconds later.
+- name: Send the environment's requests for bo-web back to its own hosts
+  hosts: edge
+  become: true
+  gather_facts: false
+  ignore_unreachable: true
+  tasks:
+    - name: Leave the other environments' edges alone
+      ansible.builtin.meta: end_host
+      when: bo_env != okd_bo_env
+
+    - name: Take bo-web on OKD off the edge
+      ansible.builtin.include_role:
+        name: okd_bo_web
+        tasks_from: deregister
+
 - name: Stop OKD and give its memory back
   hosts: controller
   gather_facts: false

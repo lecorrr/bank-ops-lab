@@ -289,12 +289,21 @@ through CRC's kubeconfig, which authenticates with a client certificate.
 
 ### bo-web on OKD
 
-`make okd-up` also runs bo-web of the test environment on OKD, beside the one on test01: the same
-WAR, the same database, another way in.
+`make okd-up` also runs bo-web of the test environment on OKD: the same WAR and the same database
+as on test01. While the pods are ready, the environment's edge sends bo-web's requests to them,
+and to test01's own bo-web otherwise.
 
 ```
- https://bo-test.localhost/bo-web/     (443 on the desktop's loopback, forwarded by CRC)
+ https://bo-test.localhost:9443/bo-web/
         |
+        v
+ test01: Nginx --> Traefik --(while the pods are not ready)--> test01's own bo-web
+        |
+        |  while they are
+        v
+ okd-router:8443, a container on test's network --> unix socket --> 127.0.0.1:443 on the desktop
+        |
+        |  CRC forwards the port into its VM
         v
  OKD's router: TLS with a lab CA certificate, read from the Secret bo-web-tls
         |
@@ -320,6 +329,20 @@ DNS. Like Consul's check of the hosts, readiness asks the database, and liveness
 lost database takes the pods out of the service without restarting them. A release replaces the
 two pods one by one: a new pod has to be ready before an old one goes, the old one leaves the
 service five seconds before it is told to stop, and WildFly then finishes the requests it has.
+
+Consul decides who serves, as it does for the hosts. `make okd-up` registers the pods with test01's
+Consul agent as a second instance of bo-web, whose tags give it a route that Traefik takes before
+test01's own. Every five seconds the agent asks the pods' readiness, over the way Traefik takes and
+verifying the certificate as Traefik does. When it is not 200, the route goes and test01's bo-web
+serves again, within about five seconds of the pods saying no and ten of no answer at all. That
+covers a crash and a power cut, with nobody at the keyboard. `make okd-down` takes the
+registration back before it stops OKD, so no request meets a stopped cluster.
+
+CRC forwards OKD's router to the desktop's loopback only, where no container gets. systemd on the
+desktop listens on a unix socket and passes its connections on to 127.0.0.1:443, and a container
+named okd-router on test's network passes its port 8443 on to that socket. Both are
+systemd-socket-proxyd, start and stop with OKD, and leave TLS alone: Traefik and Consul verify the
+router's certificate under the public name, end to end.
 
 ## Environments and ports
 
@@ -349,7 +372,7 @@ published on the desktop's loopback only.
 | Caller | May call |
 |---|---|
 | Nginx | Traefik on the same host |
-| Traefik | the local Consul agent (catalog read), bo-web and the back office by their catalog address |
+| Traefik | the local Consul agent (catalog read), bo-web and the back office by their catalog address; on test01 also OKD's router, as okd-router:8443 |
 | bo-web | Oracle as `bo_web` |
 | Apache | Tomcat over AJP on 127.0.0.1 |
 | back office | Oracle as `bo_backoffice` |
@@ -362,6 +385,7 @@ published on the desktop's loopback only.
 | Filebeat (every environment host, and the desktop's shipper) | Logstash's Beats input on log01, with its client certificate |
 | Logstash (log01) | Elasticsearch on the same host as logstash_writer, which may only add documents to `logs-bankops.*-*` |
 | Zabbix Java gateway (mon01) | Tomcat's JMX port 9010 on bo01 and test01, as the read-only `zabbix` user; WildFly's management port 9990 on app01, app02 and test01, as `zabbix` in WildFly's Monitor role |
+| Any container on test's network | OKD's router through okd-router:8443, with every route it serves, the console among them; OKD asks for its own login |
 | OKD's router | bo-web's pods on 8080 |
 | bo-web's pods on OKD | Oracle as `bo_web`, at 192.168.127.254:1521 |
 | other pods in OKD | not the desktop: the node's nftables rule and an AdminNetworkPolicy deny them 192.168.127.254 |
@@ -434,6 +458,12 @@ workflow does not allow.
 - **bo-web's image for OKD is built in the cluster, from the release.** The hosts and OKD run one
   WAR and one server configuration, and the desktop needs no registry credentials. WildFly's S2I
   images would build from source instead, a second build beside the one that is tested.
+- **Consul's check moves test's traffic to OKD and back, not a playbook.** The playbooks only
+  register the pods and take them back; who serves depends on who answers. A switch thrown by
+  `make okd-up` would still point at OKD after a power cut.
+- **A unix socket carries OKD's router into test's network.** Podman could map the desktop's
+  loopback into its containers, but all of it: Oracle, Consul and every other lab port for every
+  container. The socket carries one port, to one network.
 - **Pods reach Oracle by address, through CRC's host access.** The alternative, a listener on an
   address the VM can route to, would open Oracle beyond loopback. Host access opens the whole
   loopback, hence the two fences and their one gap.

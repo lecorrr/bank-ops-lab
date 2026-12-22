@@ -1,0 +1,5 @@
+# How Traefik talks to servers that catalog tags cannot fully describe, by the name the tags use
+# (name@file). On the edge of the environment that OKD serves, one goes to OKD's router: it is
+# reached under a name of the lab's own, and picks the route and its certificate by the public one.
+traefik_transports: >-
+  {{ {'okd': {'server_name': bo_environments[okd_bo_env].web_host}} if bo_env == okd_bo_env else {} }}

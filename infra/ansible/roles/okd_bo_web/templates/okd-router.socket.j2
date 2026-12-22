@@ -1,0 +1,11 @@
+# OKD's router as a unix socket, for containers, which cannot reach the desktop's loopback, where
+# CRC forwards the router's HTTPS port. okd-router.service answers it.
+[Unit]
+Description=bank-ops-lab OKD's router as a unix socket
+PartOf=okd.service
+
+[Socket]
+ListenStream=%t/bank-ops-lab/okd-router/router.sock
+DirectoryMode=0700
+SocketMode=0600
+RemoveOnStop=yes

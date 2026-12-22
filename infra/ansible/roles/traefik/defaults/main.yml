@@ -1,0 +1,3 @@
+# Transports for servers behind TLS, whose certificates come from the lab CA: name -> server_name,
+# the name in the certificate. Consul's tags can name a transport but not define one.
+traefik_transports: {}

@@ -7,3 +7,6 @@
 
 - name: Deploy it
   ansible.builtin.import_tasks: deploy.yml
+
+- name: Put OKD's router on the environment's network
+  ansible.builtin.import_tasks: router.yml

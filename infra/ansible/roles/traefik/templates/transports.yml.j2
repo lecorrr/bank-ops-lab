@@ -1,0 +1,8 @@
+# Managed by Ansible (bank-ops-lab). The transports that Consul's tags name as NAME@file.
+http:
+  serversTransports:
+{% for name, transport in traefik_transports.items() %}
+    {{ name }}:
+      serverName: {{ transport.server_name }}
+      rootCAs: [/etc/traefik/lab-ca.crt]
+{% endfor %}

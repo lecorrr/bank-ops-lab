@@ -37,3 +37,10 @@ okd_bo_web_scratch:
   - {name: log, path: /opt/jboss/wildfly/standalone/log}
   - {name: work, path: /opt/jboss/wildfly/standalone/tmp}
   - {name: tmp, path: /tmp}
+
+# On the environment's edge: the registration with Consul, the name of Traefik's router and service
+# for it, and the address its clients use.
+okd_bo_web_registration: /etc/consul.d/bo-web-okd.hcl
+okd_bo_web_consul_ca: /etc/consul.d/lab-ca.crt
+okd_bo_web_route: bo-web-{{ okd_bo_env }}-okd
+okd_bo_web_edge_url: https://{{ okd_bo_web_host }}:{{ bo_environments[okd_bo_env].edge_port }}

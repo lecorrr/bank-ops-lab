@@ -31,6 +31,12 @@
   system, NetworkPolicies let them talk to the router and to Oracle only, and a release replaces
   them one by one, each new pod ready before an old one goes. `make okd-smoke` sends a payment
   through them.
+- While the pods are ready, test's edge sends bo-web's requests to them, and to test01's own bo-web
+  otherwise. `make okd-up` registers them with Consul as a second instance of bo-web, whose Traefik
+  route comes first. Consul's check decides: when the pods fail or OKD crashes, test01 serves again
+  within ten seconds, and after a power cut from the start. `make okd-down` moves the traffic
+  before OKD stops. The edge reaches OKD's router, which listens on the desktop's loopback only,
+  through a unix socket and a container on test's network, and verifies its certificate.
 - The fences around the desktop have one gap, Oracle's port, which an AdminNetworkPolicy keeps to
   bo-web's pods; the probe pod of `make okd-up` checks that no other pod gets through.
 - libvirt's QEMU user may pass through your home and CRC's directories, search only, by ACL;

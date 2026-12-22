@@ -1,0 +1,33 @@
+# Puts OKD's router on the environment's network, where its edge can reach it: a container passes
+# connections on to a unix socket, and systemd on the desktop passes them on to loopback.
+
+- name: Install the socket of OKD's router
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "{{ lab_systemd_user_dir }}/{{ item }}"
+    mode: "0644"
+  loop: [okd-router.socket, okd-router.service]
+  register: okd_bo_web_socket_units
+
+- name: Install the container that offers it on the environment's network
+  ansible.builtin.template:
+    src: okd-router.container.j2
+    dest: "{{ lab_quadlet_dir }}/okd-router-{{ okd_bo_env }}.container"
+    mode: "0600"
+  register: okd_bo_web_router_unit
+
+- name: Let systemd generate the units
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+    scope: user
+
+- name: Start both, restarting what changed
+  ansible.builtin.systemd_service:
+    name: "{{ item.unit }}"
+    state: "{{ 'restarted' if item.changed else 'started' }}"
+    scope: user
+  loop:
+    - {unit: okd-router.socket, changed: "{{ okd_bo_web_socket_units is changed }}"}
+    - {unit: "okd-router-{{ okd_bo_env }}.service", changed: "{{ okd_bo_web_router_unit is changed }}"}
+  loop_control:
+    label: "{{ item.unit }}"

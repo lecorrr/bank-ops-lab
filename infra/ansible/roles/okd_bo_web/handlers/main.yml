@@ -1,0 +1,4 @@
+- name: Reload consul for bo-web on OKD
+  ansible.builtin.systemd_service:
+    name: consul
+    state: reloaded

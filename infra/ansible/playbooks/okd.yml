@@ -19,3 +19,20 @@
       tags: [cluster]
     - role: okd_bo_web
       tags: [app]
+
+- name: Send the environment's requests for bo-web to OKD
+  hosts: edge
+  become: true
+  gather_facts: false
+  tags: [app]
+  pre_tasks:
+    - name: Leave the other environments' edges alone
+      ansible.builtin.meta: end_host
+      when: bo_env != okd_bo_env
+  roles:
+    - traefik
+  tasks:
+    - name: Register bo-web on OKD
+      ansible.builtin.import_role:
+        name: okd_bo_web
+        tasks_from: register
