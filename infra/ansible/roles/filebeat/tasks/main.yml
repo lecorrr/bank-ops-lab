@@ -10,10 +10,11 @@
   run_once: true
 
 - name: Install Filebeat
-  ansible.builtin.dnf:
-    name: filebeat-{{ elastic_version }}
-    enablerepo: elastic
-    state: present
+  ansible.builtin.import_role:
+    name: packages
+  vars:
+    packages_names: ["filebeat-{{ elastic_version }}"]
+    packages_repo: elastic
 
 - name: Create the TLS directory
   ansible.builtin.file:

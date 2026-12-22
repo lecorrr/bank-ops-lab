@@ -6,11 +6,10 @@
     state: present
 
 - name: Install the frontend for PostgreSQL and Nginx
-  ansible.builtin.dnf:
-    name:
-      - zabbix-web-pgsql-{{ zabbix_version }}
-      - zabbix-nginx-conf-{{ zabbix_version }}
-    state: present
+  ansible.builtin.import_role:
+    name: packages
+  vars:
+    packages_names: ["zabbix-web-pgsql-{{ zabbix_version }}", "zabbix-nginx-conf-{{ zabbix_version }}"]
 
 - name: Ask the package where the frontend lives  # noqa: command-instead-of-module (no module lists a package's files)
   ansible.builtin.command: rpm -ql zabbix-web

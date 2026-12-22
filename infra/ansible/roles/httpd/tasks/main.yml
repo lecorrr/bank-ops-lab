@@ -1,7 +1,8 @@
 - name: Install Apache
-  ansible.builtin.dnf:
-    name: [httpd, httpd-tools]
-    state: present
+  ansible.builtin.import_role:
+    name: packages
+  vars:
+    packages_names: [httpd, httpd-tools]
 
 - name: Create the operator directory
   ansible.builtin.file:

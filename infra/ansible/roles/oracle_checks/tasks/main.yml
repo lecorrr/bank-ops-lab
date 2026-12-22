@@ -1,14 +1,16 @@
 # mon01's agent runs the Oracle checks on the database's behalf. Zabbix's Oracle plugin needs
 # Oracle's client library, from Oracle's Instant Client repository for Oracle Linux 9.
 - name: Add Oracle's Instant Client repository
-  ansible.builtin.dnf:
-    name: oracle-instantclient-release-26ai-el9
-    state: present
+  ansible.builtin.import_role:
+    name: packages
+  vars:
+    packages_names: [oracle-instantclient-release-26ai-el9]
 
 - name: Install Oracle Instant Client
-  ansible.builtin.dnf:
-    name: oracle-instantclient-basic
-    state: present
+  ansible.builtin.import_role:
+    name: packages
+  vars:
+    packages_names: [oracle-instantclient-basic]
 
 - name: Create the directory of the agent's Oracle queries
   ansible.builtin.file:

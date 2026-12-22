@@ -1,11 +1,10 @@
 # The Zabbix Java gateway: the Zabbix server asks it for JMX values, and it connects to the Java
 # servers' JMX ports.
 - name: Install the Java gateway and its runtime
-  ansible.builtin.dnf:
-    name:
-      - "{{ java_package }}"
-      - zabbix-java-gateway-{{ zabbix_version }}
-    state: present
+  ansible.builtin.import_role:
+    name: packages
+  vars:
+    packages_names: ["{{ java_package }}", "zabbix-java-gateway-{{ zabbix_version }}"]
 
 # WildFly speaks JMX over its own remoting protocol, which the gateway learns from WildFly's
 # client jar. It comes from the WildFly download on the desktop, so it always matches the servers.

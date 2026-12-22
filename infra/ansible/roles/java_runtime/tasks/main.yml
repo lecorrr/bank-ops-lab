@@ -1,4 +1,5 @@
 - name: Install the Java runtime
-  ansible.builtin.dnf:
-    name: "{{ java_package }}"
-    state: present
+  ansible.builtin.import_role:
+    name: packages
+  vars:
+    packages_names: ["{{ java_package }}"]

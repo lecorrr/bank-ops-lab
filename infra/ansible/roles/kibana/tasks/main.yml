@@ -1,9 +1,10 @@
 # Kibana from Elastic's package, on the same host as Elasticsearch.
 - name: Install Kibana
-  ansible.builtin.dnf:
-    name: kibana-{{ elastic_version }}
-    enablerepo: elastic
-    state: present
+  ansible.builtin.import_role:
+    name: packages
+  vars:
+    packages_names: ["kibana-{{ elastic_version }}"]
+    packages_repo: elastic
 
 - name: Create the TLS directory
   ansible.builtin.file:

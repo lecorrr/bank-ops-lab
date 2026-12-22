@@ -1,7 +1,8 @@
 - name: Install Zabbix agent 2
-  ansible.builtin.dnf:
-    name: zabbix-agent2-{{ zabbix_version }}
-    state: present
+  ansible.builtin.import_role:
+    name: packages
+  vars:
+    packages_names: ["zabbix-agent2-{{ zabbix_version }}"]
 
 - name: Install the pre-shared key
   ansible.builtin.copy:

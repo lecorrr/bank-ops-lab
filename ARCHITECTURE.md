@@ -540,11 +540,11 @@ path. A review by someone else is still owed.
 ## Resource budget
 
 Memory limits per container, in MB: Oracle 3072; RabbitMQ 4 x 512; Consul servers 4 x 256;
-edge01 768 (dnf needs it, the edge itself much less), app01 and app02 1024 each, bo01 1024,
+edge01 768, app01, app02 and bo01 1536 each (dnf needs a part of it when it installs something),
 test01 3072 (both application servers); B2 relays and workers 4 x 256; cbs-sim 2 x 192; mon01
 2048 (PostgreSQL, the Zabbix server and its Java gateway, PHP-FPM, Nginx and Grafana); log01
 5120 (Elasticsearch with a 1 GB heap, Kibana with 1 GB, Logstash with 512 MB); Mailpit 128; the
-desktop's Filebeat 256. About 22 GB of limits. Before monitoring the lab used 8 to 9 GB; with
+desktop's Filebeat 256. About 23.5 GB of limits. Before monitoring the lab used 8 to 9 GB; with
 Zabbix running, mon01 uses about 470 MB and Mailpit 15 MB; with the logs, the lab's containers
 use 9.5 to 10.5 GiB, up to 4 GiB of it log01. OKD's VM takes 10.5 GiB while it runs, which is why
 it runs on demand and log01 stops for it. bo-web's two pods run inside the VM, each limited to

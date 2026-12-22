@@ -1,7 +1,8 @@
 - name: Install Nginx
-  ansible.builtin.dnf:
-    name: nginx
-    state: present
+  ansible.builtin.import_role:
+    name: packages
+  vars:
+    packages_names: [nginx]
 
 - name: Create the TLS directory
   ansible.builtin.file:

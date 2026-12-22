@@ -365,8 +365,9 @@ After changing code, `make apps` rebuilds and redeploys: bo-web one node at a ti
 images only if they changed. A change to WildFly's configuration script restarts WildFly from a
 clean configuration without bo-web, so run `make hosts apps` together.
 
-The hosts are created once and only started afterwards, so a new port or memory limit in the
-inventory needs the host recreated: `podman rm -f app01`, then `make lab hosts apps`.
+The hosts are created once and only started afterwards, so a new port in the inventory needs the
+host recreated: `podman rm -f app01`, then `make lab hosts apps`. `make lab` applies a new memory
+limit in place.
 
 ## 8. Starting over
 
@@ -439,6 +440,11 @@ rm -rf ~/.local/share/bank-ops-lab
   minutes, and the text in parentheses is what it got. Clients notice nothing while another
   instance serves. `bo-web-okd on test01` is bo-web on OKD: `make okd-down` takes it out of Consul
   if OKD no longer runs.
+- **A task fails with `rc: -9`.** The kernel killed its process, because the host reached its memory
+  limit and could not swap. `journalctl _TRANSPORT=kernel --since today | grep -i "out of memory"`
+  names the process and its size, and `free -h` shows whether the desktop's swap is full. Close
+  what uses it or reboot, and run the target again. If the host is short by itself, raise its
+  `lab_memory` in `infra/ansible/inventories/lab/hosts.yml` and run `make lab`.
 - **The middleware playbook waits on Oracle for minutes.** Expected on the first start; follow
   it with `journalctl --user -u oracle -f`.
 - **A RabbitMQ node does not join.** `podman exec rabbit1 rabbitmq-diagnostics cluster_status`.

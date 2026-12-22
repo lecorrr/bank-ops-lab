@@ -1,0 +1,20 @@
+# Installs packages_names, from packages_repo too if that repository is not enabled by default. dnf
+# loads the package lists of every repository before it looks at anything, which takes hundreds of
+# megabytes that a host needs for its own services, on every host at once. So rpm is asked first,
+# and dnf runs only when something is missing. packages_handler is notified when it installs.
+
+- name: Ask rpm about {{ packages_names | join(', ') }}  # noqa: command-instead-of-module (the dnf module is what this avoids)
+  ansible.builtin.command:
+    argv: "{{ ['rpm', '--query'] + packages_names }}"
+  register: packages_installed
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Install what is missing
+  ansible.builtin.dnf:
+    name: "{{ packages_names }}"
+    enablerepo: "{{ packages_repo | default(omit) }}"
+    state: present
+  notify: "{{ packages_handler | default([]) }}"
+  when: packages_installed.rc != 0

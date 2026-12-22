@@ -1,10 +1,11 @@
 # Logstash from Elastic's package, beside Elasticsearch: Filebeat on the environment hosts sends it
 # their logs over mutual TLS, and it writes them into the lab's data streams.
 - name: Install Logstash
-  ansible.builtin.dnf:
-    name: logstash-{{ elastic_version }}
-    enablerepo: elastic
-    state: present
+  ansible.builtin.import_role:
+    name: packages
+  vars:
+    packages_names: ["logstash-{{ elastic_version }}"]
+    packages_repo: elastic
 
 - name: Create the TLS directory
   ansible.builtin.file:

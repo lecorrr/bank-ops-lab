@@ -27,10 +27,11 @@
     force: false
 
 - name: Install Elasticsearch
-  ansible.builtin.dnf:
-    name: elasticsearch-{{ elastic_version }}
-    enablerepo: elastic
-    state: present
+  ansible.builtin.import_role:
+    name: packages
+  vars:
+    packages_names: ["elasticsearch-{{ elastic_version }}"]
+    packages_repo: elastic
 
 - name: List the secure settings in the keystore
   ansible.builtin.command: /usr/share/elasticsearch/bin/elasticsearch-keystore list

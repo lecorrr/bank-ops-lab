@@ -21,11 +21,12 @@
     enabled: false
 
 - name: Install Grafana
-  ansible.builtin.dnf:
-    name: grafana-{{ grafana_version }}
-    enablerepo: grafana
-    state: present
-  notify: Restart grafana
+  ansible.builtin.import_role:
+    name: packages
+  vars:
+    packages_names: ["grafana-{{ grafana_version }}"]
+    packages_repo: grafana
+    packages_handler: Restart grafana
 
 - name: Create Grafana's provisioning directories
   ansible.builtin.file:

@@ -41,6 +41,10 @@
   what its check got. The edge hides that from clients as long as another instance serves.
 - The fences around the desktop have one gap, Oracle's port, which an AdminNetworkPolicy keeps to
   bo-web's pods; the probe pod of `make okd-up` checks that no other pod gets through.
+- Ansible asks rpm whether a package is installed and runs dnf only for a missing one. dnf loads the
+  package lists of every repository first, hundreds of megabytes on every host at once, and a host
+  at its memory limit kills it. Its refresh of those lists in the background is off, and the hosts
+  with a Java server may use 1.5 GB instead of 1.
 - libvirt's QEMU user may pass through your home and CRC's directories, search only, by ACL;
   Ubuntu's 0750 home directories otherwise keep the VM from its disk. The search permission that
   CRC gives every local account on them when it creates the VM is taken back.

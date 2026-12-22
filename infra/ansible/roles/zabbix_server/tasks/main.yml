@@ -1,9 +1,8 @@
 - name: Install the Zabbix server for PostgreSQL
-  ansible.builtin.dnf:
-    name:
-      - zabbix-server-pgsql-{{ zabbix_version }}
-      - zabbix-sql-scripts-{{ zabbix_version }}
-    state: present
+  ansible.builtin.import_role:
+    name: packages
+  vars:
+    packages_names: ["zabbix-server-pgsql-{{ zabbix_version }}", "zabbix-sql-scripts-{{ zabbix_version }}"]
 
 - name: Ask the package where its PostgreSQL schema is  # noqa: command-instead-of-module (no module lists a package's files)
   ansible.builtin.command: rpm -ql zabbix-sql-scripts
