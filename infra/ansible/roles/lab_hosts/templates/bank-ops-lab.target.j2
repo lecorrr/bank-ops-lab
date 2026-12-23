@@ -1,0 +1,7 @@
+# Managed by Ansible (bank-ops-lab). Everything the lab runs on the desktop hangs on this target. While
+# it is enabled, the lab starts at boot: make up enables it and make down disables it.
+[Unit]
+Description=bank-ops-lab
+
+[Install]
+WantedBy=default.target

@@ -1,6 +1,7 @@
 # Managed by Ansible (bank-ops-lab). Consul server {{ item.name }} of the {{ item.env }} environment.
 [Unit]
 Description=bank-ops-lab Consul server {{ item.name }} ({{ item.env }})
+PartOf={{ lab_target }}
 
 [Container]
 ContainerName={{ item.name }}
@@ -27,4 +28,4 @@ TimeoutStartSec=180
 Restart=on-failure
 
 [Install]
-WantedBy=default.target
+WantedBy={{ lab_target }}

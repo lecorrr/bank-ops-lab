@@ -1,0 +1,14 @@
+# Managed by Ansible (bank-ops-lab). Starts and stops the lab hosts with the rest of the lab. In
+# between, podman restarts a host whose container ends by itself.
+[Unit]
+Description=bank-ops-lab hosts ({{ groups['lab_hosts'] | join(', ') }})
+PartOf={{ lab_target }}
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/podman start {{ groups['lab_hosts'] | join(' ') }}
+ExecStop=/usr/bin/podman stop --ignore --time 60 {{ groups['lab_hosts'] | join(' ') }}
+
+[Install]
+WantedBy={{ lab_target }}

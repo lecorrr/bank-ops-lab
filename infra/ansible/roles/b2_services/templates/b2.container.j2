@@ -2,6 +2,7 @@
 {% set env = bo_environments[item.env] %}
 [Unit]
 Description=bank-ops-lab B2 {{ item.role }} ({{ item.env }})
+PartOf={{ lab_target }}
 # oracle-ready rather than oracle: Oracle's unit is active as soon as its container runs.
 Wants=oracle-ready.service {{ env.rabbit_nodes[0] }}.service {{ env.consul_servers[0] }}.service cbs-sim-{{ item.env }}.service
 After=oracle-ready.service {{ env.rabbit_nodes[0] }}.service {{ env.consul_servers[0] }}.service cbs-sim-{{ item.env }}.service
@@ -40,4 +41,4 @@ Restart=always
 RestartSec=5
 
 [Install]
-WantedBy=default.target
+WantedBy={{ lab_target }}

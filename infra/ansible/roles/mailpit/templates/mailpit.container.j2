@@ -2,6 +2,7 @@
 # "mailpit", the web inbox on loopback port {{ mailpit_ui_port }}.
 [Unit]
 Description=bank-ops-lab mail server (Mailpit)
+PartOf={{ lab_target }}
 
 [Container]
 ContainerName=mailpit
@@ -30,4 +31,4 @@ TimeoutStartSec=120
 Restart=on-failure
 
 [Install]
-WantedBy=default.target
+WantedBy={{ lab_target }}

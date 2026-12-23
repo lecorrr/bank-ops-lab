@@ -1,6 +1,7 @@
 # Managed by Ansible (bank-ops-lab). Core banking simulator of the {{ item }} environment.
 [Unit]
 Description=bank-ops-lab core banking simulator ({{ item }})
+PartOf={{ lab_target }}
 
 [Container]
 ContainerName=cbs-sim-{{ item }}
@@ -30,4 +31,4 @@ TimeoutStartSec=120
 Restart=on-failure
 
 [Install]
-WantedBy=default.target
+WantedBy={{ lab_target }}

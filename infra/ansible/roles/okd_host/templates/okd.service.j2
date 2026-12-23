@@ -2,6 +2,7 @@
 # boot. Starting it pulls in the port watcher and with it CRC's daemon.
 [Unit]
 Description=bank-ops-lab OKD {{ okd_version }}
+PartOf={{ lab_target }}
 Requires=okd-ports.service
 After=okd-ports.service
 

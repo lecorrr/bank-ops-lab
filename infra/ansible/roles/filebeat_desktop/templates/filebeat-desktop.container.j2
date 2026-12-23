@@ -2,6 +2,7 @@
 # your journal and ships it to Logstash on log01. Like log01 it sits on both environment networks.
 [Unit]
 Description=bank-ops-lab Filebeat for the desktop services
+PartOf={{ lab_target }}
 
 [Container]
 ContainerName={{ filebeat_desktop_container }}
@@ -30,4 +31,4 @@ Restart=always
 RestartSec=10
 
 [Install]
-WantedBy=default.target
+WantedBy={{ lab_target }}

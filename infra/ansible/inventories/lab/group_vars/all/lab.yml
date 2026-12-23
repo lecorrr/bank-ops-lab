@@ -9,6 +9,10 @@ lab_systemd_user_dir: "{{ lookup('ansible.builtin.env', 'HOME') }}/.config/syste
 lab_timezone: Europe/Kyiv
 lab_data: "{{ lookup('ansible.builtin.file', lab_repo_root ~ '/config/lab-data.yml') | from_yaml }}"
 
+# The systemd target that everything the lab runs on the desktop hangs on. While it is enabled the
+# lab starts at boot, except OKD.
+lab_target: bank-ops-lab.target
+
 # Release of the applications deployed by apps.yml; the artifacts come from `make build`.
 bo_version: 0.1.0
 bo_web_war: "{{ lab_repo_root }}/apps/bo-web/target/bo-web-{{ bo_version }}.war"

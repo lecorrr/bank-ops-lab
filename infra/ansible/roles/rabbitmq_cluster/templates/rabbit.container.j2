@@ -1,6 +1,7 @@
 # Managed by Ansible (bank-ops-lab). RabbitMQ node {{ item.name }} of the {{ item.env }} cluster.
 [Unit]
 Description=bank-ops-lab RabbitMQ {{ item.name }} ({{ item.env }})
+PartOf={{ lab_target }}
 
 [Container]
 ContainerName={{ item.name }}
@@ -29,4 +30,4 @@ TimeoutStartSec=300
 Restart=on-failure
 
 [Install]
-WantedBy=default.target
+WantedBy={{ lab_target }}

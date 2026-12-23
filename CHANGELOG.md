@@ -41,6 +41,10 @@
   what its check got. The edge hides that from clients as long as another instance serves.
 - The fences around the desktop have one gap, Oracle's port, which an AdminNetworkPolicy keeps to
   bo-web's pods; the probe pod of `make okd-up` checks that no other pod gets through.
+- Everything the lab runs on the desktop hangs on one systemd target, `bank-ops-lab.target`, which
+  decides whether it starts at boot. The hosts have a unit of their own there: podman's
+  podman-restart.service started them at every boot, stopped or not. An existing lab needs
+  `make site` once, which moves its units.
 - Ansible asks rpm whether a package is installed and runs dnf only for a missing one. dnf loads the
   package lists of every repository first, hundreds of megabytes on every host at once, and a host
   at its memory limit kills it. Its refresh of those lists in the background is off, and the hosts

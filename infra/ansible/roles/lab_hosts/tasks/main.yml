@@ -2,6 +2,20 @@
 # run systemd and sshd, and Ansible configures them over SSH like any server. Unlike the
 # middleware (Quadlet units, state in volumes), a host keeps its own filesystem across restarts,
 # so what Ansible installs stays installed.
+
+# This stage starts every host, and beside OKD there is no room for all of them.
+- name: Read whether OKD runs
+  ansible.builtin.systemd_service:
+    name: okd.service
+    scope: user
+  register: lab_hosts_okd
+
+- name: Require OKD to be off, as lab hosts stay off beside it
+  ansible.builtin.assert:
+    that: lab_hosts_okd.status.ActiveState | default('') not in ['active', 'activating'] or okd_stopped_hosts | length == 0
+    fail_msg: "OKD runs, and {{ okd_stopped_hosts | join(' and ') }} stays off beside it. Run make okd-down first."
+    quiet: true
+
 - name: Create the SSH directory
   ansible.builtin.file:
     path: "{{ lab_state_dir }}/ssh"
@@ -58,7 +72,7 @@
       - "{{ lab_state_dir }}/ssh/authorized_keys:/etc/ssh/authorized_keys/ansible:ro"
     memory: "{{ hostvars[item].lab_memory }}"
     systemd: "always"
-    restart_policy: always
+    restart_policy: unless-stopped
   loop: "{{ groups['lab_hosts'] | difference(lab_hosts_existing) }}"
   register: lab_hosts_created
 
@@ -98,11 +112,42 @@
   when: item.HostConfig.Memory != (hostvars[item.Name].lab_memory | human_to_bytes)
   changed_when: true
 
-- name: Start the hosts again after a reboot of the desktop
+# podman-restart.service starts every container with the policy "always" at boot, stopped or not.
+# With this one podman still restarts a host that ends by itself, and lab-hosts.service starts them
+# at boot, as long as the lab is switched on.
+- name: Leave the hosts' start at boot to the lab's own unit
+  ansible.builtin.command: podman update --restart unless-stopped {{ item.Name }}
+  loop: "{{ lab_hosts_inspect.stdout | from_json }}"
+  loop_control:
+    label: "{{ item.Name }}"
+  when: item.HostConfig.RestartPolicy.Name != 'unless-stopped'
+  changed_when: true
+
+- name: Create the directory of user units
+  ansible.builtin.file:
+    path: "{{ lab_systemd_user_dir }}"
+    state: directory
+    mode: "0755"
+
+- name: Install the lab's target and the unit that starts the hosts
+  ansible.builtin.template:
+    src: "{{ item.template }}"
+    dest: "{{ lab_systemd_user_dir }}/{{ item.unit }}"
+    mode: "0644"
+  loop:
+    - {template: bank-ops-lab.target.j2, unit: "{{ lab_target }}"}
+    - {template: lab-hosts.service.j2, unit: lab-hosts.service}
+  loop_control:
+    label: "{{ item.unit }}"
+
+- name: Switch the lab on
   ansible.builtin.systemd_service:
-    name: podman-restart.service
-    scope: user
+    name: "{{ item }}"
+    daemon_reload: true
     enabled: true
+    state: started
+    scope: user
+  loop: [lab-hosts.service, "{{ lab_target }}"]
 
 - name: Wait for sshd on every host
   ansible.builtin.wait_for:
