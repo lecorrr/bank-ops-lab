@@ -72,12 +72,11 @@ tools/okd/       Python helpers for the desktop: OKD's ports kept on loopback, m
 ## Checks
 
 `make check` runs what the pipeline runs: the Maven build with an Oracle integration test in
-Testcontainers, ruff, strict mypy and pytest for both Python services and the OKD helpers, and
-ansible-lint with the production profile. In CI the Python suites also run against real RabbitMQ
-and Oracle, and `make okd-image` builds bo-web's image for OKD and starts it under OKD's
-restrictions: a UID the image does not know, no capabilities, a read-only root file system.
+Testcontainers, ruff, strict mypy and pytest for the Python services and tools, and ansible-lint
+with the production profile. In CI the Python suites also run against real RabbitMQ and Oracle, and
+`make okd-image` builds bo-web's image for OKD and starts it under OKD's restrictions: a UID the
+image does not know, no capabilities, a read-only root file system.
 
 ## Roadmap
 
-- 0.4: vendor-style releases rolled from test to prod with a database migration, a smoke test and rollback
 - 0.5: incident drills with runbooks and postmortems

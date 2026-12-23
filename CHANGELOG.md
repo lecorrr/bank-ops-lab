@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.4.0 - 2026-12-24
+
+Releases: Business Online comes as signed packages. One command installs one in test and then in prod,
+with its database migration, and takes it back when a step fails.
 
 - A system service, installed once with sudo, stops the lab before the desktop shuts down. Ubuntu
   gives a user session 5 seconds to end and then kills what is left, so every ordinary shutdown
