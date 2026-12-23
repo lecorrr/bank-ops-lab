@@ -548,4 +548,6 @@ desktop's Filebeat 256. About 23.5 GB of limits. Before monitoring the lab used 
 Zabbix running, mon01 uses about 470 MB and Mailpit 15 MB; with the logs, the lab's containers
 use 9.5 to 10.5 GiB, up to 4 GiB of it log01. OKD's VM takes 10.5 GiB while it runs, which is why
 it runs on demand and log01 stops for it. bo-web's two pods run inside the VM, each limited to
-1 GiB; one used about 480 MB after its start.
+1 GiB; one used about 480 MB after its start. They reserve only 160 MiB each, because Kubernetes
+places pods by what is reserved, not by what is used: of the VM's 10.2 GiB, OKD's own pods reserve
+about 9 and use less than 6. What they leave has to hold a third pod during a release.

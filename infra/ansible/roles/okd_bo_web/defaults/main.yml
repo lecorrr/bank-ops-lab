@@ -13,9 +13,11 @@ okd_bo_web_wildfly_templates: "{{ role_path }}/../wildfly/templates"
 okd_bo_web_driver: "{{ lab_downloads_dir }}/ojdbc17-{{ ojdbc_version }}.jar"
 
 # Two pods, so that a release or a lost pod never leaves the route without one. The limit is that
-# of a bo-web host; a pod used 480 MB once it had started.
+# of a bo-web host; a pod used 480 MB once it had started. They reserve much less than they use:
+# OKD's own pods reserve nearly all of the VM's memory, though they use little more than half, and
+# what they leave has to hold a third pod during a release, or a build beside the two.
 okd_bo_web_replicas: 2
-okd_bo_web_memory_request: 512Mi
+okd_bo_web_memory_request: 160Mi
 okd_bo_web_memory_limit: 1Gi
 
 # At a pod's end the router first stops sending requests to it, then WildFly finishes the running

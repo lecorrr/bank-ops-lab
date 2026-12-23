@@ -53,7 +53,7 @@ spec:
   resources:
     requests:
       cpu: 200m
-      memory: 512Mi
+      memory: {{ okd_bo_web_memory_request }}
     limits:
       memory: 2Gi
 ---

@@ -41,6 +41,31 @@
     okd_bo_web_account: bo-web
     okd_bo_web_account_namespace: "{{ okd_bo_web_namespace }}"
 
+# The pods of a first rollout that never finished serve nobody, but they keep what they reserved
+# from the pods of this one. After a later rollout the pods before it still serve, and Kubernetes
+# clears the failed ones itself. A finished rollout keeps its reason through restarts; one that
+# failed counts as under way again for a while.
+- name: Read how the last rollout ended
+  ansible.builtin.command:
+    argv:
+      - "{{ okd_oc }}"
+      - get
+      - deployment
+      - bo-web
+      - --namespace={{ okd_bo_web_namespace }}
+      - --ignore-not-found
+      - '--output=jsonpath={.metadata.annotations.deployment\.kubernetes\.io/revision} {.status.conditions[?(@.type=="Progressing")].reason}'
+  environment: "{{ okd_bo_web_oc_env }}"
+  register: okd_bo_web_last_rollout
+  changed_when: false
+
+- name: Clear a first rollout that never finished
+  ansible.builtin.command:
+    argv: ["{{ okd_oc }}", delete, deployment, bo-web, "--namespace={{ okd_bo_web_namespace }}", --cascade=foreground, --timeout=2m]
+  environment: "{{ okd_bo_web_oc_env }}"
+  changed_when: true
+  when: okd_bo_web_last_rollout.stdout is match('1 (?!NewReplicaSetAvailable)')
+
 # An apply replaces a PodDisruptionBudget's selector every time, and so calls it configured even
 # when nothing in it changed.
 - name: Deploy bo-web
