@@ -1,15 +1,20 @@
-"""The packages on the lab desktop, each as it was published, with its signature, and unpacked:
+"""The packages on the lab desktop. A published one is kept as it was published, with its signature, and
+unpacked, so that everything needed to check it again stays with it:
 
-    packages/bo-0.1.0.tar.gz
-    packages/bo-0.1.0.tar.gz.sigstore.json
-    packages/bo-0.1.0/
+    packages/bo-0.2.0.tar.gz
+    packages/bo-0.2.0.tar.gz.sigstore.json
+    packages/bo-0.2.0/
 
-Everything needed to check a package again stays with it. The directory comes last, so where it
-exists the package is complete.
+One that was built here has no signature. Its name says so, and which build of the version it is:
+
+    packages/bo-0.2.1-local.3f9a1c2b/
+
+A directory gets its name last, so where it exists the package is complete.
 """
 
 from __future__ import annotations
 
+import re
 import shutil
 import tarfile
 import tempfile
@@ -22,7 +27,7 @@ from pathlib import Path
 from borelease import manifest, signature
 from borelease.build import SOURCE_URL, TAG_PREFIX
 from borelease.errors import PackageError, ReleaseError
-from borelease.manifest import Manifest, package_name
+from borelease.manifest import LOCAL, Manifest, package_name, sha256_of
 from borelease.signature import SUFFIX, Signature, signer
 
 #: Saves a URL as a file.
@@ -72,6 +77,29 @@ class Package:
     directory: Path
     manifest: Manifest
 
+    @property
+    def name(self) -> str:
+        """The version, and for a package that was built here also which build it is."""
+        return self.directory.name.removeprefix("bo-")
+
+    @property
+    def published(self) -> bool:
+        return LOCAL not in self.name
+
+    @property
+    def fingerprint(self) -> str:
+        """Tells two builds of one version apart: the manifest names the content of every file."""
+        return sha256_of(self.directory / manifest.NAME)
+
+
+def version_in(archive: Path) -> str:
+    """The version that a package's file name gives."""
+    match = re.fullmatch(r"bo-(.+)\.tar\.gz", archive.name)
+    if match is None:
+        raise ReleaseError(f"{archive.name} is not named like a package, bo-0.2.0.tar.gz")
+    package_name(match[1])
+    return match[1]
+
 
 def check_archive(archive: Path, version: str, scratch: Path, verify: Verify, offline: bool) -> Package:
     """Checks who signed an archive before anything reads what is in it, then unpacks it into scratch
@@ -107,14 +135,30 @@ class Store:
                 path.replace(self._packages / path.name)
         return self.open(version)
 
-    def open(self, version: str) -> Package:
-        """A package that is here, with its signature and every file checked again."""
-        directory = self._packages / package_name(version)
-        archive = directory.with_name(f"{directory.name}.tar.gz")
-        if not directory.is_dir() or not archive.is_file():
-            raise ReleaseError(f"there is no package of version {version} in {self._packages}")
-        with tempfile.TemporaryDirectory(prefix=".check-", dir=self._packages) as scratch:
-            published = check_archive(archive, version, Path(scratch), self._verify, offline=True)
-            if manifest.check(directory) != published.manifest:
-                raise PackageError(f"{directory} is not what {archive.name} holds")
-        return Package(directory, published.manifest)
+    def add(self, archive: Path) -> Package:
+        """Takes in a package that was built here."""
+        version = version_in(archive)
+        if not archive.is_file():
+            raise ReleaseError(f"{archive} does not exist; make package builds one")
+        self._packages.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix=".add-", dir=self._packages) as scratch:
+            directory = unpack(archive, version, Path(scratch))
+            package = Package(directory, manifest.check(directory))
+            target = self._packages / f"{directory.name}{LOCAL}{package.fingerprint[:8]}"
+            if not target.exists():
+                directory.replace(target)
+        return self.open(target.name.removeprefix("bo-"))
+
+    def open(self, name: str) -> Package:
+        """A package that is here, with every file checked again, and its signature if it has one."""
+        directory = self._packages / f"bo-{name}"
+        if not directory.is_dir():
+            raise ReleaseError(f"there is no package {name} in {self._packages}")
+        package = Package(directory, manifest.check(directory))
+        if package.published:
+            archive = directory.with_name(f"{directory.name}.tar.gz")
+            with tempfile.TemporaryDirectory(prefix=".check-", dir=self._packages) as scratch:
+                published = check_archive(archive, name, Path(scratch), self._verify, offline=True)
+                if package.manifest != published.manifest:
+                    raise PackageError(f"{directory} is not what {archive.name} holds")
+        return package

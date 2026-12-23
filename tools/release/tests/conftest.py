@@ -1,14 +1,20 @@
-"""A small repository to build packages from, and a podman that only pretends."""
+"""A small repository to build packages from, a podman that only pretends, and a releases page."""
 
 from __future__ import annotations
 
+import re
+import shutil
 import tarfile
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import cast
 
 import pytest
 
 from borelease.build import Checkout, build
+from borelease.errors import SignatureError
+from borelease.signature import Signature
+from borelease.store import Store
 
 COMMIT = "4f" * 20
 IMAGE_ID = "c0" * 32
@@ -90,3 +96,65 @@ def package(archive: Path, tmp_path: Path) -> Path:
     with tarfile.open(archive) as tar:
         tar.extractall(tmp_path / "unpacked", filter="data")
     return tmp_path / "unpacked/bo-0.2.0"
+
+
+class FakeSignature:
+    def __init__(self, commit: str) -> None:
+        self.commit = commit
+
+    def require_commit(self, commit: str) -> None:
+        if commit != self.commit:
+            raise SignatureError(f"the signer ran on {self.commit}")
+
+
+class Releases:
+    """The releases page and the signature check, without a network."""
+
+    def __init__(self, repo: Path, commands: FakeCommands, output: Path) -> None:
+        self._checkout = Checkout(repo, commands)
+        self.output = output
+        self.downloads: list[str] = []
+        self.checks: list[tuple[str, bool]] = []
+        self.commit = COMMIT
+
+    def build(self, version: str, web: str = "the client API") -> Path:
+        """A package of this version, in which web is what bo-web's WAR holds."""
+        root = self._checkout.root
+        for name in ("apps/pom.xml", "services/b2-side/pyproject.toml"):
+            text = (root / name).read_text()
+            (root / name).write_text(re.sub(r"\d+\.\d+\.\d+(?=<|\"\n$)", version, text))
+        changelog = root / "apps/CHANGELOG.md"
+        if f"## {version} " not in changelog.read_text():
+            changelog.write_text(f"{changelog.read_text()}\n## {version} (2026-12-31)\n\nMore.\n")
+        for app, content in (("bo-web", web), ("bo-backoffice", "the back office")):
+            (root / f"apps/{app}/target/{app}-{version}.war").write_text(content)
+        return build(self._checkout, self.output)
+
+    def download(self, url: str, target: Path) -> None:
+        self.downloads.append(url)
+        if url.endswith(".tar.gz"):
+            shutil.copy(self.output / url.rpartition("/")[2], target)
+        else:
+            target.write_text("signature")
+
+    def verify(self, archive: Path, bundle: Path, identity: str, offline: bool) -> Signature:
+        assert archive.is_file()
+        assert bundle.read_text() == "signature"
+        self.checks.append((identity, offline))
+        return cast(Signature, FakeSignature(self.commit))
+
+
+@pytest.fixture
+def releases(repo: Path, commands: FakeCommands, tmp_path: Path) -> Releases:
+    return Releases(repo, commands, tmp_path / "dist")
+
+
+@pytest.fixture
+def root(tmp_path: Path) -> Path:
+    """The lab's directory of releases."""
+    return tmp_path / "releases"
+
+
+@pytest.fixture
+def store(releases: Releases, root: Path) -> Store:
+    return Store(root, releases.download, releases.verify)

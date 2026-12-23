@@ -41,8 +41,9 @@ max-positional-args = 6
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S101", "PLR0913"]
 "src/borelease/cli.py" = ["T20"]
-# The commands it runs are lists, never a shell.
+# The commands they run are lists, never a shell.
 "src/borelease/build.py" = ["S603", "S607"]
+"src/borelease/deploy.py" = ["S603"]
 
 [tool.mypy]
 strict = true

@@ -36,6 +36,8 @@ from pydantic import (
 from borelease.errors import PackageError
 
 NAME = "release.json"
+#: In the name of a package that was built here, between its version and the start of its fingerprint.
+LOCAL = "-local."
 NOTES = "RELEASE_NOTES.md"
 WEB_WAR = "apps/bo-web.war"
 BACKOFFICE_WAR = "apps/bo-backoffice.war"
@@ -156,7 +158,7 @@ def read(directory: Path) -> Manifest:
         raise PackageError(f"{directory} has no {NAME}, so it is not a release package") from e
     except ValidationError as e:
         raise PackageError(f"{path} is not a valid manifest: {_problems(e)}") from e
-    if directory.name != package_name(manifest.version):
+    if directory.name.partition(LOCAL)[0] != package_name(manifest.version):
         raise PackageError(f"{directory} holds version {manifest.version}, which does not fit its name")
     return manifest
 

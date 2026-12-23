@@ -11,6 +11,7 @@ hours in prod), the script approves it in the back office as operator1, the way 
 
     uv run tools/smoke.py --env prod
 
+--release also requires both applications to be of that version, and --ready sends no payment.
 --okd checks the environment whose bo-web runs on OKD, and reaches bo-web through OKD's router
 instead of the edge. Everything behind it is the same environment.
 """
@@ -43,6 +44,9 @@ STATE = Path(os.environ.get("BANKOPS_LAB_STATE", Path.home() / ".local/share/ban
 ROUTINE_AMOUNT = "1500.00"
 BLOCKED_AMOUNT = "100.00"
 TERMINAL = {"POSTED", "FAILED", "REJECTED"}
+# An application that has just started or changed answers through the edge only after Consul's next
+# check has passed, and that comes every ten seconds.
+READY_WAIT_S = 30
 CSRF_FIELD = re.compile(r'name="csrf" value="([^"]+)"')
 
 
@@ -196,7 +200,17 @@ def lab_ca() -> ssl.SSLContext:
         raise SmokeError(f"{path} is missing; run the lab playbook first") from e
 
 
-def run(env: Environment, timeout_s: float) -> list[str]:
+def answering_version(client: httpx.Client, path: str, name: str, deadline: float) -> str:
+    """The version of an application, once it answers that it is ready."""
+    while True:
+        response = client.get(f"{path}/health/ready")
+        if response.status_code == 200 or time.monotonic() > deadline:
+            break
+        time.sleep(1)
+    return str(expect(response, 200, f"{name} readiness").json()["version"])
+
+
+def run(env: Environment, timeout_s: float, release: str | None, payment: bool) -> list[str]:
     ca = lab_ca()
     token = read_secret(f"{env.name}-client-{env.client_code}")
     operator = ("operator1", read_secret(f"{env.name}-operator1"))
@@ -207,11 +221,18 @@ def run(env: Environment, timeout_s: float) -> list[str]:
         httpx.Client(base_url=env.web, verify=ca, timeout=10, headers=bearer) as api,
         httpx.Client(base_url=env.backoffice, verify=ca, timeout=10, auth=operator) as backoffice,
     ):
-        expect(api.get("/bo-web/health/ready"), 200, "bo-web readiness")
-        expect(backoffice.get("/backoffice/health/ready"), 200, "back office readiness")
+        ready_by = time.monotonic() + READY_WAIT_S
+        web = answering_version(api, "/bo-web", "bo-web", ready_by)
+        office = answering_version(backoffice, "/backoffice", "back office", ready_by)
         report.append(
-            f"bo-web answers through {env.web_way}, the back office through Nginx and Traefik"
+            f"bo-web {web} answers through {env.web_way}, the back office {office} through Nginx and Traefik"
         )
+        if release is not None and (web, office) != (release, release):
+            raise SmokeError(
+                f"expected version {release}, but bo-web is {web} and the back office {office}"
+            )
+        if not payment:
+            return report
 
         msg_id = f"SMOKE-{datetime.now(tz=UTC):%Y%m%d%H%M%S}"
         upload = api.post(
@@ -254,6 +275,10 @@ def main(argv: list[str] | None = None) -> int:
     where.add_argument(
         "--okd", action="store_true", help="the environment on OKD, bo-web through OKD's router"
     )
+    parser.add_argument("--release", help="the version that both applications must have")
+    parser.add_argument(
+        "--ready", action="store_true", help="only ask whether both applications answer"
+    )
     parser.add_argument(
         "--timeout", type=float, default=120, help="seconds to wait for the documents"
     )
@@ -263,7 +288,9 @@ def main(argv: list[str] | None = None) -> int:
         name = yaml.safe_load(OKD_VARS.read_text(encoding="utf-8"))["okd_bo_env"]
     label = f"{name} on OKD" if args.okd else name
     try:
-        report = run(load_environment(name, args.okd), args.timeout)
+        report = run(
+            load_environment(name, args.okd), args.timeout, args.release, payment=not args.ready
+        )
     except (SmokeError, httpx.HTTPError) as e:
         print(f"FAIL [{label}] {e}", file=sys.stderr)
         return 1

@@ -2,75 +2,35 @@ from __future__ import annotations
 
 import gzip
 import io
-import shutil
 import tarfile
 import threading
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
-from typing import cast
 
 import pytest
 
 from borelease import store as stores
 from borelease.errors import PackageError, ReleaseError, SignatureError
 from borelease.manifest import sha256_of
-from borelease.signature import Signature
 from borelease.store import Store
 
-from .conftest import COMMIT
+from .conftest import COMMIT, Releases
 
 URL = "https://github.com/lecorrr/bank-ops-lab/releases/download/bo-v0.2.0/bo-0.2.0.tar.gz"
 
 
-class FakeSignature:
-    def __init__(self, commit: str) -> None:
-        self.commit = commit
-
-    def require_commit(self, commit: str) -> None:
-        if commit != self.commit:
-            raise SignatureError(f"the signer ran on {self.commit}")
+@pytest.fixture(autouse=True)
+def _published(releases: Releases) -> None:
+    releases.build("0.2.0")
 
 
-class Releases:
-    """The releases page and the signature check, without a network."""
-
-    def __init__(self, archive: Path) -> None:
-        self.archive = archive
-        self.downloads: list[str] = []
-        self.checks: list[tuple[str, bool]] = []
-        self.commit = COMMIT
-
-    def download(self, url: str, target: Path) -> None:
-        self.downloads.append(url)
-        if url == URL:
-            shutil.copy(self.archive, target)
-        else:
-            target.write_text("signature")
-
-    def verify(self, archive: Path, bundle: Path, identity: str, offline: bool) -> Signature:
-        assert archive.is_file()
-        assert bundle.read_text() == "signature"
-        self.checks.append((identity, offline))
-        return cast(Signature, FakeSignature(self.commit))
-
-
-@pytest.fixture
-def releases(archive: Path) -> Releases:
-    return Releases(archive)
-
-
-@pytest.fixture
-def store(releases: Releases, tmp_path: Path) -> Store:
-    return Store(tmp_path / "releases", releases.download, releases.verify)
-
-
-def _packages(tmp_path: Path) -> list[str]:
-    return sorted(path.name for path in (tmp_path / "releases/packages").iterdir())
+def _packages(root: Path) -> list[str]:
+    return sorted(path.name for path in (root / "packages").iterdir())
 
 
 def test_a_published_package_is_downloaded_checked_and_unpacked(
-    store: Store, releases: Releases, tmp_path: Path
+    store: Store, releases: Releases, root: Path
 ) -> None:
     package = store.fetch("0.2.0")
 
@@ -79,7 +39,7 @@ def test_a_published_package_is_downloaded_checked_and_unpacked(
         "https://github.com/lecorrr/bank-ops-lab/.github/workflows/release.yml@refs/tags/bo-v0.2.0",
         False,
     )
-    assert _packages(tmp_path) == ["bo-0.2.0", "bo-0.2.0.tar.gz", "bo-0.2.0.tar.gz.sigstore.json"]
+    assert _packages(root) == ["bo-0.2.0", "bo-0.2.0.tar.gz", "bo-0.2.0.tar.gz.sigstore.json"]
     assert package.manifest.commit == COMMIT
     assert (package.directory / "apps/bo-web.war").read_text() == "the client API"
 
@@ -110,18 +70,39 @@ def test_a_package_that_was_changed_here_is_refused(store: Store) -> None:
 
 
 def test_a_package_whose_signer_ran_on_another_commit_is_refused(
-    store: Store, releases: Releases, tmp_path: Path
+    store: Store, releases: Releases, root: Path
 ) -> None:
     releases.commit = "0" * 40
 
     with pytest.raises(SignatureError, match="the signer ran on 000"):
         store.fetch("0.2.0")
-    assert _packages(tmp_path) == []
+    assert _packages(root) == []
 
 
 def test_a_package_that_is_not_here_cannot_be_opened(store: Store) -> None:
-    with pytest.raises(ReleaseError, match=r"there is no package of version 0\.3\.0"):
+    with pytest.raises(ReleaseError, match=r"there is no package 0\.3\.0"):
         store.open("0.3.0")
+
+
+def test_each_build_from_here_is_a_package_of_its_own(store: Store, releases: Releases, root: Path) -> None:
+    first = store.add(releases.build("0.2.1"))
+    second = store.add(releases.build("0.2.1", web="another client API"))
+
+    assert _packages(root) == sorted([first.directory.name, second.directory.name])
+    assert first.name == f"0.2.1-local.{first.fingerprint[:8]}"
+    assert not first.published
+    assert first.manifest.version == second.manifest.version == "0.2.1"
+    assert store.open(first.name) == first
+    assert releases.checks == []
+
+
+def test_only_a_package_file_can_be_added(store: Store, tmp_path: Path) -> None:
+    with pytest.raises(ReleaseError, match=r"bo-0\.4\.0\.tar\.gz does not exist; make package builds one"):
+        store.add(tmp_path / "bo-0.4.0.tar.gz")
+    with pytest.raises(ReleaseError, match=r"bo-latest\.tar\.gz|'latest' is not a version"):
+        store.add(tmp_path / "bo-latest.tar.gz")
+    with pytest.raises(ReleaseError, match=r"package\.zip is not named like a package"):
+        store.add(tmp_path / "package.zip")
 
 
 @pytest.mark.parametrize(

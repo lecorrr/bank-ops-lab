@@ -4,12 +4,14 @@ from pathlib import Path
 
 import pytest
 
-from borelease import cli, signature
+from borelease import cli, dashboard, signature
 from borelease.build import Checkout
+from borelease.deploy import Lab
 from borelease.errors import SignatureError
 from borelease.manifest import sha256_of
+from borelease.store import Store
 
-from .conftest import COMMIT, FakeCommands
+from .conftest import COMMIT, FakeCommands, Releases
 
 
 def test_build_prints_the_package_and_its_checksum(
@@ -63,3 +65,76 @@ def test_a_command_is_required(capsys: pytest.CaptureFixture[str]) -> None:
         cli.main([])
     assert stopped.value.code == 2
     assert "COMMAND" in capsys.readouterr().err
+
+
+@pytest.fixture
+def lab(releases: Releases, store: Store, root: Path, monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
+    """The commands on a lab whose environments have no release yet; returns what they would run."""
+    ran: list[list[str]] = []
+
+    def run(argv: list[str], _directory: Path, log: Path) -> int:
+        ran.append(argv)
+        return 1 if "broken" in log.name else 0
+
+    monkeypatch.setattr(cli, "STATE", root.parent)
+    monkeypatch.setattr(cli, "Store", lambda _root: store)
+    monkeypatch.setattr(cli, "Lab", lambda repo: Lab(repo, run))
+    monkeypatch.setattr(dashboard, "GRAFANA", "http://127.0.0.1:1/grafana")
+    releases.build("0.1.0")
+    return ran
+
+
+def test_first_leaves_an_environment_with_a_release_alone(
+    lab: list[list[str]], releases: Releases, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert cli.main(["status"]) == 0
+    assert capsys.readouterr().out == "test  no release yet\nprod  no release yet\n"
+
+    assert cli.main(["first", "0.1.0"]) == 0
+    assert capsys.readouterr().out == "test starts with 0.1.0\nprod starts with 0.1.0\n"
+
+    releases.build("0.2.0")
+    assert cli.main(["first", "0.2.0"]) == 0
+    assert capsys.readouterr().out == ""
+    assert lab == []
+
+
+def test_a_release_goes_to_test_then_to_prod_and_back(
+    lab: list[list[str]], releases: Releases, capsys: pytest.CaptureFixture[str]
+) -> None:
+    cli.main(["first", "0.1.0"])
+    releases.build("0.2.0")
+    capsys.readouterr()
+
+    assert cli.main(["deploy", "prod", "0.2.0"]) == 1
+    assert "0.2.0 was never on test" in capsys.readouterr().err
+
+    assert cli.main(["deploy", "test", "0.2.0"]) == 0
+    assert cli.main(["deploy", "prod", "0.2.0"]) == 0
+    assert cli.main(["rollback", "prod"]) == 0
+    assert capsys.readouterr().out.splitlines()[1::2] == [
+        "test runs 0.2.0 now, instead of 0.1.0",
+        "prod runs 0.2.0 now, instead of 0.1.0",
+    ]
+    assert ["uv", "run", "tools/smoke.py", "--env", "prod", "--release", "0.2.0"] in lab
+
+    assert cli.main(["status"]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[:2] == ["test  0.2.0", "prod  0.1.0"]
+    assert [line.split("  ", 1)[1] for line in lines[2:]] == [
+        "test  deploy   0.1.0 -> 0.2.0  passed after 0 min 00 s",
+        "prod  deploy   0.1.0 -> 0.2.0  passed after 0 min 00 s",
+        "prod  rollback 0.2.0 -> 0.1.0  passed after 0 min 00 s",
+    ]
+
+
+def test_a_file_is_a_package_that_was_built_here(
+    lab: list[list[str]], releases: Releases, capsys: pytest.CaptureFixture[str]
+) -> None:
+    cli.main(["first", "0.1.0"])
+    built = releases.build("0.2.0")
+
+    assert cli.main(["deploy", "test", str(built)]) == 0
+    assert "test runs 0.2.0-local." in capsys.readouterr().out
+    assert cli.main(["deploy", "prod", str(built)]) == 1
+    assert "prod takes published packages only" in capsys.readouterr().err
