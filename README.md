@@ -50,6 +50,8 @@ one small system service: [docs/setup.md](docs/setup.md), section 7.
 
 Step by step, with the URLs and where the generated credentials live: [docs/setup.md](docs/setup.md).
 Installing a release, first in test, then in prod, and going back: [docs/releases.md](docs/releases.md).
+When something does not work: [runbooks](docs/runbooks) to begin with, and [postmortems](docs/postmortems)
+of what went wrong so far.
 OKD is separate and runs on demand (`make okd-setup` once, then `make okd-up` and `make okd-down`):
 section 5 there. `make okd-up` also builds and deploys test's bo-web on it, and test's edge sends
 its clients there for as long as OKD runs.

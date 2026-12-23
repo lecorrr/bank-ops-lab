@@ -63,6 +63,29 @@ zabbix_config_role_templates:
     macros: []
     probe: bankops.grafana.database
 
+# An alert carries the URL of its trigger, which here is the runbook that says where to begin.
+# The lab's own checks name theirs in files/templates, with a global macro for the address. Those
+# of Zabbix's templates get it on the lab template that links them (tasks/runbooks.yml).
+zabbix_config_runbooks_url: https://github.com/lecorrr/bank-ops-lab/blob/main/docs/runbooks
+zabbix_config_runbooks:
+  - template: bank-ops-lab Oracle
+    api: trigger
+    names: ["Oracle: Too many sessions locked", "Oracle: Too many locked sessions"]
+    runbook: database-locks.md
+  - template: bank-ops-lab Oracle
+    api: triggerprototype
+    # Unsafe only means that Jinja leaves them alone: it takes {# for the start of a comment.
+    names:
+      - !unsafe "Oracle: '{#CON_NAME}' TBS '{#TABLESPACE}': Tablespace usage from MAX is too high"
+      - !unsafe "Oracle: '{#CON_NAME}' TBS '{#TABLESPACE}': Tablespace utilization from MAX is too high"
+      - !unsafe "Oracle: '{#CON_NAME}' TBS '{#TABLESPACE}': Tablespace utilization is too high"
+    runbook: tablespace-full.md
+  - template: bank-ops-lab RabbitMQ node
+    api: triggerprototype
+    names:
+      - !unsafe "RabbitMQ node: Too many messages in queue [{#VHOST}][{#QUEUE}]"
+    runbook: stuck-payment.md
+
 # Zabbix hosts for what is not a lab machine, each linked to the lab template of its kind and in
 # the host group of every environment it serves, or in bankops/monitoring for the lab's own
 # tooling on log01. A Java server needs a JMX endpoint of its own: a
@@ -123,6 +146,10 @@ zabbix_config_service_templates:
       # A log switch needs one redo log group free to switch into, and the database waits when
       # none is. The default of three would warn all the time on a database with three groups.
       - {macro: "{$ORACLE.REDO.MIN.WARN}", value: "1"}
+      # Nothing in the lab holds a lock for longer than a moment, so one session that waits for a
+      # minute is an incident already. Zabbix's defaults are four sessions and ten minutes.
+      - {macro: "{$ORACLE.SESSION.LOCK.MAX.TIME}", value: "60"}
+      - {macro: "{$ORACLE.SESSION.LONG.LOCK.MAX.WARN}", value: "0"}
     probe: oracle.instance_status
   - name: bank-ops-lab payment workflow
     link: [bank-ops-lab payment workflow checks]

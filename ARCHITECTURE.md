@@ -116,10 +116,12 @@ environments' groups. Zabbix reads it as `C##ZABBIX_MON`, a common user with the
 Zabbix's README; its CONTAINER_DATA attribute lets it see the rows of every pluggable database,
 which the tablespace discovery needs. `make monitoring` runs the template's version and
 tablespace checks through the agent, and fails unless every pluggable database's tablespaces come
-back. Two thresholds differ from the template: the datafiles grow on their own, so used against
-allocated space does not alert, and the redo log warning waits until no group is free to switch
-into. Some of the template's queries read the active session history, part of the Diagnostics
-Pack: included in Oracle Database Free, licensed separately on Enterprise Edition.
+back. Three thresholds differ from the template: the datafiles grow on their own, so used against
+allocated space does not alert; the redo log warning waits until no group is free to switch into;
+and one session that has waited a minute for a lock is worth an alert, since nothing in the lab
+holds one for longer than a moment. Some of the template's queries read the active session history,
+part of the Diagnostics Pack: included in Oracle Database Free, licensed separately on Enterprise
+Edition.
 
 The bank's own checks come through the same agent. Each pluggable database has a view,
 `workflow_backlog`, with a row per stage: documents waiting for B2's rules (SUBMITTED), for an
@@ -139,6 +141,10 @@ public names to the edge, and the edge refuses a TLS handshake for any other nam
 checks in a row raise a problem, High for bo-web and Average for the back office. The same check
 reports the days left on the edge certificate, with a warning in its last 30 days: the window in
 which `make lab` issues a new one.
+
+An alert that has a [runbook](docs/runbooks) carries its address, in the mail and in Telegram. It is
+the URL of the trigger, which Zabbix puts under every message. The lab's own templates hold it, and
+Zabbix's get it on the lab template that links them, so they too stay as Zabbix ships them.
 
 Grafana on mon01 draws the dashboards: the payment flow, the edge's traffic and latency, errors
 by service and the log pipeline of either environment, under the problems Zabbix has open. It

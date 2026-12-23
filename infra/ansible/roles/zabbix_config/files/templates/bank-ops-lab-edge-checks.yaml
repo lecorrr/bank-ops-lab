@@ -26,6 +26,8 @@ zabbix_export:
               expression: 'count(/bank-ops-lab edge checks/bankops.edge.backoffice.status,#3,"ne","200")=3'
               name: 'The back office does not answer through the edge'
               event_name: 'The back office does not answer through the edge (status {ITEM.LASTVALUE})'
+              url_name: Runbook
+              url: '{$BANKOPS.RUNBOOKS}/bo-web-down.md'
               priority: AVERAGE
               description: 'The last three checks, a minute apart, got no 200 from the back office''s readiness through the edge. Status 0 means no connection or a certificate that failed to verify.'
               tags:
@@ -47,6 +49,8 @@ zabbix_export:
             - uuid: e22517a0d9c64efeb4ad70562e0846d3
               expression: 'last(/bank-ops-lab edge checks/bankops.edge.cert.days)<{$BANKOPS.EDGE.CERT.DAYS.WARN}'
               name: 'The edge certificate expires in less than {$BANKOPS.EDGE.CERT.DAYS.WARN} days'
+              url_name: Runbook
+              url: '{$BANKOPS.RUNBOOKS}/edge-certificate.md'
               priority: WARNING
               description: 'make lab issues a new edge certificate in the last 30 days of the old one, and make hosts installs it. An expired certificate fails every client''s TLS check.'
               tags:
@@ -67,6 +71,8 @@ zabbix_export:
               expression: 'count(/bank-ops-lab edge checks/bankops.edge.web.status,#3,"ne","200")=3'
               name: 'bo-web does not answer through the edge'
               event_name: 'bo-web does not answer through the edge (status {ITEM.LASTVALUE})'
+              url_name: Runbook
+              url: '{$BANKOPS.RUNBOOKS}/bo-web-down.md'
               priority: HIGH
               description: 'The last three checks, a minute apart, got no 200 from bo-web''s readiness through the edge. Status 0 means no connection or a certificate that failed to verify.'
               tags:

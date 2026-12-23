@@ -1,0 +1,52 @@
+# Zabbix lets an inherited trigger have a URL of its own, on the template that inherits it, and
+# passes it on to the hosts. The triggers of a discovered tablespace or queue take it over with the
+# next discovery.
+- name: Find the triggers of Zabbix's templates that have a runbook
+  ansible.builtin.uri:
+    url: "{{ zabbix_api_url }}"
+    method: POST
+    body_format: json
+    headers:
+      Content-Type: application/json-rpc
+      Authorization: Bearer {{ zabbix_config_agents_login.json.result }}
+    body:
+      jsonrpc: "2.0"
+      method: "{{ item.api }}.get"
+      id: 1
+      params:
+        output: [triggerid, description, url]
+        templateids: >-
+          {{ zabbix_config_lab_templates.json.result | selectattr('host', 'equalto', item.template)
+             | map(attribute='templateid') | list }}
+        filter: {description: "{{ item.names }}"}
+  register: zabbix_config_runbook_triggers
+  # A new version of Zabbix may call a trigger something else, and its runbook would silently go.
+  failed_when: >-
+    zabbix_config_runbook_triggers.json.error is defined
+    or item.names | difference(zabbix_config_runbook_triggers.json.result | map(attribute='description')) | length > 0
+  loop: "{{ zabbix_config_runbooks }}"
+  loop_control:
+    label: "{{ item.template }}: {{ item.runbook }}"
+
+- name: Link them to it
+  vars:
+    zabbix_config_runbook_url: "{$BANKOPS.RUNBOOKS}/{{ item.0.item.runbook }}"
+  ansible.builtin.uri:
+    url: "{{ zabbix_api_url }}"
+    method: POST
+    body_format: json
+    headers:
+      Content-Type: application/json-rpc
+      Authorization: Bearer {{ zabbix_config_agents_login.json.result }}
+    body:
+      jsonrpc: "2.0"
+      method: "{{ item.0.item.api }}.update"
+      id: 1
+      params: {triggerid: "{{ item.1.triggerid }}", url: "{{ zabbix_config_runbook_url }}", url_name: Runbook}
+  register: zabbix_config_runbook_linked
+  failed_when: zabbix_config_runbook_linked.json.error is defined
+  changed_when: true
+  when: item.1.url != zabbix_config_runbook_url
+  loop: "{{ zabbix_config_runbook_triggers.results | subelements('json.result') }}"
+  loop_control:
+    label: "{{ item.1.description }}"

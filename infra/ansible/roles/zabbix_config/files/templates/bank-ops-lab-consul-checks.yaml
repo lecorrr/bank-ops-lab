@@ -70,6 +70,8 @@ zabbix_export:
               expression: 'min(/bank-ops-lab Consul checks/bankops.consul.out.count,5m)>0'
               name: 'Consul keeps an instance out of service'
               event_name: 'Consul keeps out of service: {?last(/{HOST.HOST}/bankops.consul.out)}'
+              url_name: Runbook
+              url: '{$BANKOPS.RUNBOOKS}/bo-web-down.md'
               priority: WARNING
               description: 'An instance has been out of service for 5 minutes, so its service has lost its spare. The text in parentheses is what its check got, or why somebody put it into maintenance. A bo-web-okd on test01 means bo-web''s pods on OKD: while they are not ready, test01''s own bo-web serves.'
               tags:

@@ -154,6 +154,9 @@
     zabbix_config_lab_templates.json.error is defined
     or zabbix_config_lab_templates.json.result | length != zabbix_config_all_templates | length
 
+- name: Link the alerts of Zabbix's templates to their runbooks
+  ansible.builtin.include_tasks: runbooks.yml
+
 - name: Link each lab template to the hosts of its group
   vars:
     zabbix_config_template_id: >-

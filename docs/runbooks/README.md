@@ -1,0 +1,50 @@
+# Runbooks
+
+Where to begin when something in the lab does not work, by the alert or by what a client says. Each
+runbook goes from there to the cause, and repairs what it has found.
+
+| Alert, or complaint | Runbook |
+|---|---|
+| bo-web or the back office does not answer through the edge; Consul keeps an instance out of service; nothing works for clients | [bo-web-down.md](bo-web-down.md) |
+| Uploads get no answer; Oracle: Too many sessions locked | [database-locks.md](database-locks.md) |
+| Files are refused with 503; Oracle: Tablespace usage or utilization is too high | [tablespace-full.md](tablespace-full.md) |
+| A payment does not move; payments or outbox events wait for over 5m; Too many messages in queue `b2.dead-letter` | [stuck-payment.md](stuck-payment.md) |
+| "Certificate has expired"; The edge certificate expires in less than 30 days | [edge-certificate.md](edge-certificate.md) |
+| Something fails since a deployment | [bad-release.md](bad-release.md) |
+
+"A payment waits for an operator's review for over 1h" needs an operator, not a runbook: it is in the
+back office's queue.
+
+## Every time
+
+1. Note when it was reported, by whom, and the exact words of the error.
+2. See it yourself, as a client. `make smoke ENV=prod` sends a payment and says where it stops, and the
+   command below sends a file that the client has given you.
+3. Look at what is open in Zabbix, and at what changed last: `make releases`, `git log`.
+4. Serve the clients again first, then look for the cause, but save what the repair would destroy: the
+   sessions of the database, the messages in a queue, the log of a process before its restart.
+5. Write down what you do and when. The [postmortem](../postmortems) needs it.
+
+## Ways in
+
+```bash
+podman exec -it -e ORACLE_PDB_SID=BOPROD oracle sqlplus / as sysdba    # BOTEST for test
+podman exec -it app01 journalctl -u wildfly -f                         # a service on a host
+journalctl --user -u b2-worker-prod -f                                 # a service on the desktop
+```
+
+`SET LINESIZE 200 PAGESIZE 100` makes SQL*Plus print the queries here in readable rows. Kibana has the logs of
+every part in one place. Its address and those of the other web interfaces are in [setup.md](../setup.md),
+section 6, with their logins.
+
+A client's file, sent as that client:
+
+```bash
+S=~/.local/share/bank-ops-lab
+curl -i --cacert $S/pki/ca.crt -H @<(echo "Authorization: Bearer $(cat $S/secrets/test-client-40000001)") \
+     -H 'Content-Type: application/xml' --data-binary @file.xml \
+     https://bo-test.localhost:9443/bo-web/api/v1/documents
+```
+
+Sending a file twice does not pay twice: the bank knows it by its `MsgId` and answers with the payments that it
+has made of it. An `X-Request-Id` in the answer finds the request in every log.

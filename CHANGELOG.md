@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- [Runbooks](docs/runbooks) for what a client reports and for the alerts that need a person. Those alerts
+  carry the address of their runbook, in the mail and in Telegram.
+- Zabbix reports a session that waits for a lock in Oracle within minutes: one that has waited for a
+  minute counts. The defaults of its template are four sessions and ten minutes.
 - [Postmortems](docs/postmortems) of two incidents of the lab: the desktop that froze when log01 started
   again, and the shutdowns that ended every database like a power cut.
 - The examples with `curl` in the setup guide keep tokens and passwords off the command line.

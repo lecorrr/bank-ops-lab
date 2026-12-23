@@ -31,6 +31,8 @@ zabbix_export:
             - uuid: 5ed0900f23d64601b9251bb55ff3f208
               expression: 'last(/bank-ops-lab payment workflow checks/bankops.workflow.oldest[ACCEPTED])>{$BANKOPS.WORKFLOW.STUCK.MAX}'
               name: 'Accepted payments wait for core banking for over {$BANKOPS.WORKFLOW.STUCK.MAX}'
+              url_name: Runbook
+              url: '{$BANKOPS.RUNBOOKS}/stuck-payment.md'
               priority: HIGH
               description: 'B2 posts an accepted payment to core banking within seconds. Look at this environment''s cbs-sim (systemctl --user status ''cbs-sim-*''), its b2-worker units and RabbitMQ''s b2.accepted queue.'
               dependencies:
@@ -84,6 +86,8 @@ zabbix_export:
             - uuid: 89e68db4af1742cab94c71a6de391c78
               expression: 'last(/bank-ops-lab payment workflow checks/bankops.workflow.oldest[OUTBOX])>{$BANKOPS.WORKFLOW.STUCK.MAX}'
               name: 'Outbox events wait for the B2 relay for over {$BANKOPS.WORKFLOW.STUCK.MAX}'
+              url_name: Runbook
+              url: '{$BANKOPS.RUNBOOKS}/stuck-payment.md'
               priority: HIGH
               description: 'The relay publishes an event within a second of its commit, and marks it published once RabbitMQ confirms it. Look at this environment''s b2-relay units (systemctl --user status ''b2-relay-*'') and at RabbitMQ.'
               tags:
@@ -109,6 +113,8 @@ zabbix_export:
             - uuid: dc166b014bd1445e9f470e341070e27b
               expression: 'last(/bank-ops-lab payment workflow checks/bankops.workflow.oldest[SUBMITTED])>{$BANKOPS.WORKFLOW.STUCK.MAX}'
               name: 'Payments wait for B2''s rules for over {$BANKOPS.WORKFLOW.STUCK.MAX}'
+              url_name: Runbook
+              url: '{$BANKOPS.RUNBOOKS}/stuck-payment.md'
               priority: HIGH
               description: 'B2''s worker decides a document within seconds of its upload. Look at this environment''s b2-worker units (systemctl --user status ''b2-worker-*'') and at RabbitMQ''s b2.submitted queue.'
               dependencies:
