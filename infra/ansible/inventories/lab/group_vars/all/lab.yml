@@ -14,6 +14,8 @@ lab_data: "{{ lookup('ansible.builtin.file', lab_repo_root ~ '/config/lab-data.y
 lab_target: bank-ops-lab.target
 # What the whole lab uses once it has settled, without OKD.
 lab_memory_mib: 10240
+# The order in which the hosts stop: mon01 first, so that Zabbix does not alert about the rest.
+lab_stop_order: "{{ (groups['monitoring'] + groups['lab_hosts']) | unique }}"
 
 # Release of the applications deployed by apps.yml; the artifacts come from `make build`.
 bo_version: 0.1.0

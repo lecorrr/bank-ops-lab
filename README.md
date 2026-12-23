@@ -45,7 +45,8 @@ make smoke ENV=test
 ```
 
 The lab uses about 10 GiB of memory and starts at boot. `make down` switches it off, also for the
-next boot, and `make up` brings it back.
+next boot, and `make up` brings it back. For its databases to end cleanly at every shutdown, install
+one small system service: [docs/setup.md](docs/setup.md), section 7.
 
 Step by step, with the URLs and where the generated credentials live: [docs/setup.md](docs/setup.md).
 OKD is separate and runs on demand (`make okd-setup` once, then `make okd-up` and `make okd-down`):
@@ -61,8 +62,9 @@ services/        Python: b2-side (relay, worker) and cbs-sim, each with its Cont
 config/          Lab clients and accounts, B2 rule sets per environment
 infra/ansible/   Inventory, roles and playbooks for the whole lab
 infra/images/    The Oracle Linux 9 host image
+infra/systemd/   The system service that stops the lab before a shutdown, installed by hand
 tools/           smoke.py, the end-to-end check
-tools/okd/       Python helpers for OKD: its ports kept on loopback, the desktop's memory guarded
+tools/okd/       Python helpers for the desktop: OKD's ports kept on loopback, memory guarded, hosts stopped
 ```
 
 ## Checks

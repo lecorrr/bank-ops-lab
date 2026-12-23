@@ -8,7 +8,10 @@ PartOf={{ lab_target }}
 Type=oneshot
 RemainAfterExit=yes
 ExecStart=/usr/bin/podman start {{ groups['lab_hosts'] | join(' ') }}
-ExecStop=/usr/bin/podman stop --ignore --time 60 {{ groups['lab_hosts'] | join(' ') }}
+# Together only when memory allows it: five hosts at once have frozen a full desktop.
+ExecStop=/usr/bin/python3 -I {{ lab_state_dir }}/bin/lab-stop {{ lab_stop_order | join(' ') }}
+TimeoutStopSec=4min
+SyslogIdentifier=lab-hosts
 
 [Install]
 WantedBy={{ lab_target }}

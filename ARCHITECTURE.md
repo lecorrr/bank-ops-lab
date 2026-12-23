@@ -422,6 +422,11 @@ workflow does not allow.
   `make up` change. The hosts have a unit for that, `lab-hosts.service`, and the restart policy
   `unless-stopped`: podman's own podman-restart.service starts every container with the policy
   `always` at each boot, also one that was stopped on purpose.
+- **A system service ends the lab at a shutdown.** Everything runs in the user's session, and Ubuntu
+  kills a session 5 seconds after a shutdown begins. Raising that limit is not enough: systemd
+  stops the containers' scopes and podman's network at the same time as their units, and podman
+  then waits for processes that are gone. So `bank-ops-lab-stop@.service` stops the target while the
+  session is still whole. It is the lab's one unit outside the session, so you install it yourself.
 - **Ops owns the messaging topology.** Exchanges, quorum queues, bindings and the
   delivery-limit policy are declared by Ansible through the management API. The services only
   check that they exist, and their RabbitMQ user cannot declare anything.

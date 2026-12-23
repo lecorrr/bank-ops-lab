@@ -1,17 +1,12 @@
-# Stops the lab once it is switched off (off.yml) and OKD is gone. mon01 goes first, so that Zabbix
-# does not alert about the rest. The hosts stop one at a time: five at once, with most of their
-# memory in swap, have frozen the desktop.
+# Stops the lab once it is switched off (off.yml) and OKD is gone: the hosts, mon01 first, and then
+# the services.
 
-- name: Read which containers run
-  ansible.builtin.command: podman ps --format {{ '{{.Names}}' }}
-  register: lab_switch_running
-  changed_when: false
-
-- name: Stop the hosts that run, mon01 first
-  ansible.builtin.include_tasks: stop-host.yml
-  loop: "{{ (groups['monitoring'] + groups['lab_hosts']) | unique | select('in', lab_switch_running.stdout_lines) }}"
-  loop_control:
-    loop_var: lab_switch_host
+- name: Stop the hosts (a minute or two)
+  ansible.builtin.command:
+    argv: "{{ ['/usr/bin/python3', '-I', lab_repo_root ~ '/tools/okd/src/okdtools/lab_stop.py'] + lab_stop_order }}"
+  register: lab_switch_host_stop
+  changed_when: lab_switch_host_stop.stdout != 'none of them runs'
+  failed_when: false
 
 # Each unit by name as well: a unit that was started alone runs while the target does not.
 - name: Stop the services, and Oracle after the B2 services  # noqa: command-instead-of-module (one job for all of them, in their order)
@@ -33,8 +28,9 @@
   ansible.builtin.assert:
     that: lab_switch_still | length == 0
     fail_msg: >-
-      {{ lab_switch_still | join(', ') }} did not stop: {{ ([lab_switch_stop.stderr] + lab_switch_errors | default([]))
-      | select | join(' / ') or 'nothing says why' }}. Run make down again.
+      {{ lab_switch_still | join(', ') }} did not stop: {{ ([lab_switch_host_stop.stderr, lab_switch_stop.stderr]
+      + lab_switch_host_stop.stdout_lines | select('match', 'still running') | list) | select | join(' / ')
+      or 'nothing says why' }}. Run make down again.
     quiet: true
 
 # AppArmor keeps podman from ending pasta, the process behind its rootless network, so the last
@@ -55,4 +51,5 @@
   ansible.builtin.debug:
     msg:
       - The lab is off, and stays off after a reboot. make up brings it back.
+      - "{{ 'Hosts ' ~ lab_switch_host_stop.stdout_lines | join('; ') if lab_switch_host_stop.changed else 'No host was running' }}."
       - "Memory available: {{ lab_switch_memory_after.stdout }} GiB, before {{ lab_switch_memory_before.stdout }}."

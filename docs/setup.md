@@ -292,10 +292,11 @@ make down    # everything off, OKD too, and it stays off after a reboot
 make up      # everything on again, once it answers
 ```
 
-`make down` stops mon01 first, so that Zabbix does not alert about the rest, then the other hosts
-one at a time, then the services. While a host shuts down, what it has in swap comes back into
-memory; where that does not fit, `make down` kills the host instead, and the next start recovers it
-as after a power cut. `make up` starts nothing unless the lab fits, and neither does `make lab`:
+`make down` stops the hosts, then the services. While a host shuts down, what it has in swap comes
+back into memory. So the hosts stop together only when all of that fits, otherwise one at a time,
+mon01 first so that Zabbix does not alert about the rest; a host that does not fit even alone is
+killed, and the next start recovers it as after a power cut. The report at the end says how each one
+ended. `make up` starts nothing unless the lab fits, and neither does `make lab`:
 the 10 GiB it uses and 2 GiB more have to be available, and 4 GiB of memory and swap together have
 to remain beside it. `make up` ends once bo-web and the back office answer in both environments. OKD
 stays off until `make okd-up`. `make lab` and `make site` switch the lab on as well.
@@ -340,10 +341,32 @@ turns active once Oracle answers its health check; `systemctl --user status orac
 when that was. `make up` waits until all of it answers, and `make smoke` then tells you whether a
 payment goes through.
 
-An ordinary shutdown ends the lab the way a power cut does: Ubuntu gives your user session 5
+An ordinary shutdown would end the lab the way a power cut does: Ubuntu gives your user session 5
 seconds (`/usr/lib/systemd/system/user@.service.d/timeout.conf`) and then kills what is left, the
-databases among it. They recover on the next start. For a clean end, run `make down` before you
-shut down and `make up` afterwards.
+databases among it. A small system service stops the lab first, and the shutdown waits for it:
+usually about a minute, eight at most. Install it once:
+
+```bash
+sudo install -m 644 infra/systemd/bank-ops-lab-stop@.service /etc/systemd/system/
+sudo systemctl enable --now bank-ops-lab-stop@$(id -u)
+```
+
+How the hosts ended is in the journal of the boot before. "stopped cleanly" names each one that did:
+
+```bash
+journalctl --user -b -1 -t lab-hosts -n 3
+```
+
+To remove it again:
+
+```bash
+sudo systemctl disable bank-ops-lab-stop@$(id -u)
+sudo rm /etc/systemd/system/bank-ops-lab-stop@.service
+sudo systemctl daemon-reload
+```
+
+OKD's VM does not need it: Ubuntu's `libvirt-guests.service` shuts running VMs down and gives them
+two minutes.
 
 A power cut in the middle of a run can also leave the files written in its last half minute
 empty. Check the repository first, as a pull just before the cut is the likeliest victim:

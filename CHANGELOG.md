@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- A system service, installed once with sudo, stops the lab before the desktop shuts down. Ubuntu
+  gives a user session 5 seconds to end and then kills what is left, so every ordinary shutdown
+  ended Oracle, PostgreSQL and Elasticsearch the way a power cut does.
+- The hosts stop together when what they have in swap fits back into memory, and one at a time
+  otherwise. `make down` and the shutdown use the same script for it, lab-stop, and `make down`
+  says how each host ended.
+
 ## 0.3.0 - 2026-12-23
 
 OKD: a single-node OKD 4.22 runs beside the lab on demand, with test's bo-web on it behind the

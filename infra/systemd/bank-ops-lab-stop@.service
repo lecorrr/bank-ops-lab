@@ -1,0 +1,22 @@
+# Stops the lab cleanly when the desktop shuts down. Ubuntu gives a user session 5 seconds to end and
+# then kills what is left, the lab's databases among it. This unit ends before the session does, and
+# it does not end until the lab has stopped. Installed once, by hand (docs/setup.md, section 7); the
+# instance is your user id.
+[Unit]
+Description=Stop bank-ops-lab before the session of user %i ends
+After=user@%i.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+User=%i
+Environment=XDG_RUNTIME_DIR=/run/user/%i
+ExecStart=/usr/bin/true
+# The hosts before the services they use, like make down. Then every unit by name: a target counts as
+# stopped before the units that hang on it have ended.
+ExecStop=/bin/sh -c 'systemctl --user stop lab-hosts.service; exec systemctl --user stop bank-ops-lab.target $$(systemctl --user show bank-ops-lab.target --property=Wants --value)'
+# Usually about a minute. The hosts have four at most, and Oracle, which stops last, needs its own.
+TimeoutStopSec=8min
+
+[Install]
+WantedBy=multi-user.target

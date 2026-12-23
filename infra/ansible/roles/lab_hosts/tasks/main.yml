@@ -128,13 +128,20 @@
   when: item.HostConfig.RestartPolicy.Name != 'unless-stopped'
   changed_when: true
 
-- name: Create the directory of user units
+- name: Create the directories of the lab's helpers and of user units
   ansible.builtin.file:
-    path: "{{ lab_systemd_user_dir }}"
+    path: "{{ item }}"
     state: directory
     mode: "0755"
+  loop: ["{{ lab_state_dir }}/bin", "{{ lab_systemd_user_dir }}"]
 
-- name: Install the lab's target and the unit that starts the hosts
+- name: Install the script that stops the hosts
+  ansible.builtin.copy:
+    src: "{{ lab_repo_root }}/tools/okd/src/okdtools/lab_stop.py"
+    dest: "{{ lab_state_dir }}/bin/lab-stop"
+    mode: "0755"
+
+- name: Install the lab's target and the unit of the hosts
   ansible.builtin.template:
     src: "{{ item.template }}"
     dest: "{{ lab_systemd_user_dir }}/{{ item.unit }}"

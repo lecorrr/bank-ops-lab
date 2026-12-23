@@ -1,7 +1,7 @@
 [project]
 name = "okdtools"
 version = "0.1.0"
-description = "Helpers for OKD on the lab desktop: CRC's forwards kept on loopback, a memory guard"
+description = "Helpers for the lab desktop: CRC's forwards kept on loopback, a memory guard, stopping the hosts"
 requires-python = ">=3.13"
 # None at run time: Ansible installs each module as a script for the desktop's own Python.
 dependencies = []

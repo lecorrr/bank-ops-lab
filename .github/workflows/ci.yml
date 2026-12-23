@@ -166,7 +166,7 @@ jobs:
         run: make -C services/cbs-sim check
 
   okd-tools:
-    name: OKD helpers (port watcher against a fake CRC daemon, memory guard)
+    name: Desktop helpers (CRC's ports against a fake daemon, the memory guard, stopping hosts)
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
