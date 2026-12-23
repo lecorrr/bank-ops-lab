@@ -1,0 +1,91 @@
+name: release
+
+# A tag bo-v<version> publishes the Business Online package of that version: built from the tagged
+# commit, signed as this workflow, attached to a GitHub release (docs/releases.md). The lab's own
+# versions are tags v<version> and start nothing here.
+on:
+  push:
+    tags: ["bo-v*"]
+
+# Every job names what it needs.
+permissions: {}
+
+# One run per tag at a time, and never one that stops halfway.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  UV_VERSION: "0.11.32"
+
+jobs:
+  test:
+    name: Checks
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci.yml
+
+  build:
+    name: Build the package
+    needs: test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # No caches: another run could have written them, and what is built here is signed.
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: false
+      - name: Build the package of this tag
+        run: make package TAG="$GITHUB_REF_NAME"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package
+          path: dist/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  # A job of its own: its permissions stay out of reach of everything a build downloads and runs.
+  publish:
+    name: Sign and publish it
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write # creates the release
+      id-token: write # proves to Sigstore which workflow this is
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: package
+          path: dist
+      - name: Sign the package, then check it the way the lab does
+        run: |
+          package="dist/bo-${GITHUB_REF_NAME#bo-v}.tar.gz"
+          uv run --locked --no-dev --project tools/release sigstore sign --bundle "$package.sigstore.json" "$package"
+          uv run --locked --no-dev --project tools/release bo-release verify "$package"
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${GITHUB_REF_NAME#bo-v}"
+          tar -xzOf "dist/bo-$version.tar.gz" "bo-$version/RELEASE_NOTES.md" | tail -n +3 > notes.md
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "Business Online $version" \
+            --notes-file notes.md "dist/bo-$version.tar.gz" "dist/bo-$version.tar.gz.sigstore.json"

@@ -7,9 +7,10 @@ ENV ?= prod
 PLAYBOOK := cd infra/ansible && uv run --locked ansible-playbook
 # The crc of the version in versions.yml, which make okd-setup installs.
 CRC := $(HOME)/.local/share/bank-ops-lab/bin/crc
+BO_RELEASE := uv run --locked --no-dev --project tools/release bo-release
 
-.PHONY: help check lint-ansible build site lab middleware hosts apps logging monitoring telegram smoke \
-	up down okd-setup okd-up okd-smoke okd-down okd-image
+.PHONY: help check lint-ansible build package fetch site lab middleware hosts apps logging monitoring \
+	telegram smoke up down okd-setup okd-up okd-smoke okd-down okd-image
 
 help: ## List the targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-13s %s\n", $$1, $$2}'
@@ -19,6 +20,7 @@ check: ## Everything the pipeline runs (Oracle and RabbitMQ tests skip unless TE
 	$(MAKE) -C services/b2-side check
 	$(MAKE) -C services/cbs-sim check
 	$(MAKE) -C tools/okd check
+	$(MAKE) -C tools/release check
 	$(MAKE) lint-ansible
 
 lint-ansible: ## ansible-lint and a syntax check of every playbook
@@ -28,6 +30,12 @@ lint-ansible: ## ansible-lint and a syntax check of every playbook
 
 build: ## Build the two WARs that the apps playbook deploys
 	cd apps && ./mvnw -B -ntp -DskipITs package
+
+package: build ## Build the Business Online package into dist/, unsigned; the pipeline names the TAG it is for
+	$(BO_RELEASE) build $${TAG:+--tag "$$TAG"}
+
+fetch: ## Download a published package and check it: make fetch RELEASE=0.1.0
+	$(BO_RELEASE) fetch "$${RELEASE:?says which version, for example make fetch RELEASE=0.1.0}"
 
 site: build ## The whole lab: desktop, middleware, hosts, applications and monitoring
 	$(PLAYBOOK) playbooks/site.yml

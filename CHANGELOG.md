@@ -8,6 +8,11 @@
 - The hosts stop together when what they have in swap fits back into memory, and one at a time
   otherwise. `make down` and the shutdown use the same script for it, lab-stop, and `make down`
   says how each host ended.
+- Business Online has releases of its own. A tag `bo-v<version>` makes the pipeline build one package
+  with the WARs, the B2 image, the migrations and the release notes, sign it as the workflow it is,
+  and publish it on the releases page. `make package` builds the same package without a signature,
+  and `make fetch` downloads a published one and checks its signature, its commit and every file.
+  The lab still installs what `make build` built.
 
 ## 0.3.0 - 2026-12-23
 

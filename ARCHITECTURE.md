@@ -427,6 +427,11 @@ workflow does not allow.
   stops the containers' scopes and podman's network at the same time as their units, and podman
   then waits for processes that are gone. So `bank-ops-lab-stop@.service` stops the target while the
   session is still whole. It is the lab's one unit outside the session, so you install it yourself.
+- **The applications are released apart from the lab.** A tag `bo-v<version>` makes the pipeline build
+  one package with everything a release installs, and sign it. The signature needs no key: Sigstore
+  certifies which workflow of which repository ran for which tag, so there is nothing to store, leak
+  or rotate. The job that builds has no right to sign or publish, since a build downloads and runs
+  other people's code. How it works: [docs/releases.md](docs/releases.md).
 - **Ops owns the messaging topology.** Exchanges, quorum queues, bindings and the
   delivery-limit policy are declared by Ansible through the management API. The services only
   check that they exist, and their RabbitMQ user cannot declare anything.
@@ -517,6 +522,7 @@ payments, and the services between them.
 | OKD is reachable from the home network | okd-ports moves every port CRC forwards to 127.0.0.1 within two seconds, before the VM answers; `make okd-up` checks the daemon's forwards and the kernel's sockets |
 | A pod reaches the desktop | Two fences deny every pod 192.168.127.254, where CRC's daemon serves its API and the desktop's loopback: an nftables rule on the node from a pod's first packet, and an AdminNetworkPolicy once it covers the pod; only bo-web gets through, to Oracle's port; `make okd-up` checks both from a pod |
 | A compromised bo-web pod | It runs as an unprivileged UID on a read-only root file system, holds no token for the cluster's API, reaches Oracle as `bo_web` and nothing else, and its namespace admits only pods as restricted as it is |
+| A release is replaced on its way, or built from something else | A package is accepted only with the signature of this repository's release workflow for that version's tag, from the commit its manifest names, and with every file as the manifest describes it |
 | The VM reads your files | No directory is shared into the VM; libvirt's QEMU user may only pass through your home and CRC's directories |
 
 **Known gaps, accepted for a lab:** hops inside the Podman networks are plain HTTP, AMQP and
