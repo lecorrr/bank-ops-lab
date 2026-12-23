@@ -27,5 +27,8 @@
       - bo-release
       - first
       - "{{ bo_first_release }}"
+  # Set by the uv that runs Ansible, and this one would warn about it.
+  environment:
+    VIRTUAL_ENV: ""
   register: lab_downloads_first_release
   changed_when: "'starts with' in lab_downloads_first_release.stdout"
