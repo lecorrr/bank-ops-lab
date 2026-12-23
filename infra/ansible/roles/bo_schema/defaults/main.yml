@@ -1,0 +1,20 @@
+# Flyway as the schema owner of the environment bo_env, with its release's migrations. Its command,
+# such as migrate, comes after these.
+bo_schema_flyway:
+  - podman
+  - run
+  - --rm
+  - --network={{ bo_environments[bo_env].network }}
+  - --secret=bankops-{{ bo_env }}-db-owner,type=env,target=FLYWAY_PASSWORD
+  - --volume={{ bo_release_dir | realpath }}/db/migrations:/flyway/sql:ro
+  - "{{ flyway_image }}"
+  - -url=jdbc:oracle:thin:@//oracle:1521/{{ bo_environments[bo_env].oracle_pdb }}
+  - -user=bo_owner
+  - -locations=filesystem:/flyway/sql
+  - -validateMigrationNaming=true
+
+# Where a schema is exported before a release changes it: in the database's volume, and copied from
+# there to the desktop, since a backup beside its database is lost with it.
+bo_schema_backup_volume_dir: /opt/oracle/oradata/backup
+bo_schema_backup_dir: "{{ lab_state_dir }}/backups"
+bo_schema_backup_file: "{{ bo_env }}-before-{{ bo_version }}.dmp"

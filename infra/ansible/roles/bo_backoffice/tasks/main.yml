@@ -27,6 +27,22 @@
     checksum_algorithm: sha1
   register: bo_backoffice_served
 
+# Consul keeps a service drained until somebody ends it, so a deployment that a power cut or Ctrl-C ended
+# leaves the back office away, and Tomcat perhaps stopped. Deploying again ends with putting it back.
+- name: Ask Consul whether the back office is drained
+  ansible.builtin.uri: &bo_backoffice_in_consul
+    url: http://127.0.0.1:8500/v1/agent/health/service/id/bo-backoffice
+    headers:
+      X-Consul-Token: "{{ lookup('ansible.builtin.file', lab_secret_prefix ~ bo_env ~ '-consul-bo-backoffice-secret') }}"
+    status_code: [200, 429, 503]
+  register: bo_backoffice_in_consul
+  # Right after a reload the agent may not know the service yet.
+  until: bo_backoffice_in_consul.status in [200, 429, 503]
+  retries: 5
+  delay: 2
+  check_mode: false
+  no_log: true
+
 # The back office runs on one node, so a deploy is a short planned outage: drain, stop Tomcat,
 # replace the WAR, start, wait for readiness, undrain.
 - name: Deploy the release
@@ -34,6 +50,7 @@
     bo_backoffice_release.changed
     or not bo_backoffice_served.stat.exists
     or bo_backoffice_served.stat.checksum != bo_backoffice_release.checksum
+    or bo_backoffice_in_consul.json.AggregatedStatus == 'maintenance'
   environment:
     CONSUL_HTTP_TOKEN: "{{ lookup('ansible.builtin.file', lab_secret_prefix ~ bo_env ~ '-consul-bo-backoffice-secret') }}"
   block:
@@ -86,12 +103,23 @@
       ansible.builtin.command: consul maint -disable -service=bo-backoffice
       changed_when: true
 
-# Whether or not this run deployed, the back office has to serve: a run that ends with it down
-# fails here instead of reporting ok.
-- name: Check that the back office answers ready through Apache
+# Whether or not this run deployed, the back office has to serve this release: a run that ends with it
+# down, or with another version, fails here instead of reporting ok.
+- name: Check that the back office answers ready with this release through Apache
   ansible.builtin.uri:
     url: http://127.0.0.1/backoffice/health/ready
   register: bo_backoffice_ready_now
   until: bo_backoffice_ready_now.status == 200
   retries: 6
   delay: 5
+  failed_when: bo_backoffice_ready_now.status != 200 or bo_backoffice_ready_now.json.version != bo_version
+
+# Traefik has it back once Consul's own check has seen it ready, which can take ten seconds after the
+# drain ended.
+- name: Wait until the load balancer has the back office back
+  ansible.builtin.uri: *bo_backoffice_in_consul
+  register: bo_backoffice_back
+  until: bo_backoffice_back.status == 200
+  retries: 15
+  delay: 2
+  no_log: true

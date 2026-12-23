@@ -8,9 +8,11 @@ PLAYBOOK := cd infra/ansible && uv run --locked ansible-playbook
 # The crc of the version in versions.yml, which make okd-setup installs.
 CRC := $(HOME)/.local/share/bank-ops-lab/bin/crc
 BO_RELEASE := uv run --locked --no-dev --project tools/release bo-release
+# The version in the sources, which make build builds.
+APPS_VERSION = $(shell sed -n '0,/<version>/s/.*<version>\(.*\)<\/version>.*/\1/p' apps/pom.xml)
 
-.PHONY: help check lint-ansible build package fetch site lab middleware hosts apps logging monitoring \
-	telegram smoke up down okd-setup okd-up okd-smoke okd-down okd-image
+.PHONY: help check lint-ansible build package fetch deploy rollback repair-schema releases site lab middleware hosts \
+	apps logging monitoring telegram smoke up down okd-setup okd-up okd-smoke okd-down okd-image
 
 help: ## List the targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-13s %s\n", $$1, $$2}'
@@ -26,9 +28,9 @@ check: ## Everything the pipeline runs (Oracle and RabbitMQ tests skip unless TE
 lint-ansible: ## ansible-lint and a syntax check of every playbook
 	cd infra/ansible && uv run --locked ansible-lint
 	$(PLAYBOOK) --syntax-check playbooks/site.yml playbooks/up.yml playbooks/down.yml \
-		playbooks/okd.yml playbooks/okd-down.yml playbooks/okd-image.yml
+		playbooks/okd.yml playbooks/okd-down.yml playbooks/okd-image.yml playbooks/repair-schema.yml
 
-build: ## Build the two WARs that the apps playbook deploys
+build: ## Build the two WARs from the sources
 	cd apps && ./mvnw -B -ntp -DskipITs package
 
 package: build ## Build the Business Online package into dist/, unsigned; the pipeline names the TAG it is for
@@ -37,7 +39,25 @@ package: build ## Build the Business Online package into dist/, unsigned; the pi
 fetch: ## Download a published package and check it: make fetch RELEASE=0.1.0
 	$(BO_RELEASE) fetch "$${RELEASE:?says which version, for example make fetch RELEASE=0.1.0}"
 
-site: build ## The whole lab: desktop, middleware, hosts, applications and monitoring
+# These three have no default environment: naming it is part of the decision.
+named_env = $(if $(filter file,$(origin ENV)),$(error name the environment, for example make $@ ENV=test))
+
+deploy: ## Install a release: make deploy ENV=test RELEASE=0.2.0, and once it passed there, ENV=prod
+	$(named_env)
+	$(BO_RELEASE) deploy "$(ENV)" "$${RELEASE:?says which one, for example make deploy ENV=test RELEASE=0.2.0}"
+
+rollback: ## Put the release before back: make rollback ENV=prod
+	$(named_env)
+	$(BO_RELEASE) rollback "$(ENV)"
+
+repair-schema: ## Let migrations go on after a failed one, whose changes you have undone: ENV=test
+	$(named_env)
+	$(PLAYBOOK) playbooks/repair-schema.yml -e bo_only_env="$(ENV)"
+
+releases: ## What each environment runs, and the last deployments
+	$(BO_RELEASE) status
+
+site: ## The whole lab: desktop, middleware, hosts, applications and monitoring
 	$(PLAYBOOK) playbooks/site.yml
 
 lab: ## Stage 1: prerequisites, secrets, lab CA, downloads, the Oracle Linux hosts
@@ -49,7 +69,7 @@ middleware: ## Stage 2: Oracle, RabbitMQ, Consul and the core banking simulator 
 hosts: ## Stage 3: WildFly, Tomcat, Apache, Nginx, Traefik and Consul agents on the hosts
 	$(PLAYBOOK) playbooks/hosts.yml
 
-apps: build ## Stage 4: rules, B2 services, bo-web (rolling) and the back office
+apps: ## Stage 4: each environment's release: schema, rules, B2 services, bo-web (rolling), back office
 	$(PLAYBOOK) playbooks/apps.yml
 
 logging: ## Stage 5: Elasticsearch, Kibana and Logstash on log01, Filebeat on the hosts and the desktop
@@ -74,7 +94,7 @@ okd-setup: ## OKD, once per desktop: CRC and its settings, then crc setup (asks 
 	$(PLAYBOOK) playbooks/okd.yml --tags host
 	$(CRC) setup
 
-okd-up: build ## Start OKD (10 minutes or more), deploy test's bo-web there, and check both
+okd-up: ## Start OKD (10 minutes or more), deploy test's bo-web there, and check both
 	$(PLAYBOOK) playbooks/okd.yml
 
 okd-smoke: ## A payment end to end with bo-web on OKD, through OKD's router
@@ -84,4 +104,6 @@ okd-down: ## Stop OKD and give its memory back
 	$(PLAYBOOK) playbooks/okd-down.yml
 
 okd-image: build ## Build bo-web's image for OKD with podman and start it as OKD would, without a cluster
-	$(PLAYBOOK) playbooks/okd-image.yml $(if $(OJDBC),-e okd_bo_web_driver=$(OJDBC))
+	$(PLAYBOOK) playbooks/okd-image.yml -e bo_version=$(APPS_VERSION) \
+		-e bo_web_war=$(CURDIR)/apps/bo-web/target/bo-web-$(APPS_VERSION).war \
+		$(if $(OJDBC),-e okd_bo_web_driver=$(OJDBC))

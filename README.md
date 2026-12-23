@@ -36,7 +36,7 @@ model.
 
 ## Quick start
 
-On Ubuntu 26.04 with rootless Podman 5, uv and a JDK 21 or newer:
+On Ubuntu 26.04 with rootless Podman 5 and uv:
 
 ```bash
 make site              # first run 25 to 45 minutes, about 7 GB of downloads
@@ -49,7 +49,7 @@ next boot, and `make up` brings it back. For its databases to end cleanly at eve
 one small system service: [docs/setup.md](docs/setup.md), section 7.
 
 Step by step, with the URLs and where the generated credentials live: [docs/setup.md](docs/setup.md).
-The applications are published as signed release packages: [docs/releases.md](docs/releases.md).
+Installing a release, first in test, then in prod, and going back: [docs/releases.md](docs/releases.md).
 OKD is separate and runs on demand (`make okd-setup` once, then `make okd-up` and `make okd-down`):
 section 5 there. `make okd-up` also builds and deploys test's bo-web on it, and test's edge sends
 its clients there for as long as OKD runs.
@@ -65,7 +65,7 @@ infra/ansible/   Inventory, roles and playbooks for the whole lab
 infra/images/    The Oracle Linux 9 host image
 infra/systemd/   The system service that stops the lab before a shutdown, installed by hand
 tools/           smoke.py, the end-to-end check
-tools/release/   Builds the applications' release packages and checks published ones
+tools/release/   Builds the applications' release packages, installs them and takes them back
 tools/okd/       Python helpers for the desktop: OKD's ports kept on loopback, memory guarded, hosts stopped
 ```
 

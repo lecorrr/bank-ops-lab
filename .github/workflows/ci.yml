@@ -126,6 +126,24 @@ jobs:
           docker run --rm --network host -e FLYWAY_PASSWORD -v "$PWD/db/migrations:/flyway/sql:ro" "$FLYWAY_IMAGE" \
             -url=jdbc:oracle:thin:@//127.0.0.1:1521/BOTEST -user=bo_owner -validateMigrationNaming=true migrate
 
+      # The export that a release makes before its migrations, and the same tool reads it back.
+      - name: Back the schema up with Data Pump and read the dump back
+        run: |
+          docker exec oracle mkdir -p /opt/oracle/oradata/backup
+          {
+            echo "WHENEVER OSERROR EXIT FAILURE"
+            echo "WHENEVER SQLERROR EXIT FAILURE"
+            echo "CONNECT system/\"$ORACLE_SYS_PASSWORD\"@//localhost:1521/BOTEST"
+            echo "DEFINE dump_file = 'ci.dmp'"
+            cat db/admin/backup_schema.sql
+          } | docker exec -i oracle sqlplus -s -l /nolog
+          docker exec oracle tail -n 3 /opt/oracle/oradata/backup/ci.dmp.log | grep "successfully completed"
+          docker exec -e ORACLE_PDB_SID=BOTEST oracle impdp "'/ as sysdba'" \
+            directory=BO_BACKUP dumpfile=ci.dmp sqlfile=ci.sql nologfile=yes
+          tables=$(docker exec oracle grep -c '^CREATE TABLE "BO_OWNER"' /opt/oracle/oradata/backup/ci.sql)
+          echo "Tables in the dump: $tables"
+          [ "$tables" -ge 7 ]
+
       - name: Read the workflow backlog as the monitoring user, and no payment
         run: |
           stages=$({

@@ -1,0 +1,10 @@
+# Clears the entry of a failed migration from Flyway's history, after its changes were undone by hand.
+- name: Repair the history of the migrations
+  ansible.builtin.command:
+    argv: "{{ bo_schema_flyway + ['repair'] }}"
+  register: bo_schema_repair
+  changed_when: true
+
+- name: Say what Flyway did
+  ansible.builtin.debug:
+    msg: "{{ bo_schema_repair.stdout_lines }}"

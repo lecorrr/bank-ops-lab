@@ -1,0 +1,5 @@
+WHENEVER OSERROR EXIT FAILURE
+WHENEVER SQLERROR EXIT FAILURE
+CONNECT system/"{{ oracle_sys_password }}"@//localhost:1521/{{ bo_environments[bo_env].oracle_pdb }}
+DEFINE dump_file = '{{ bo_schema_backup_file }}'
+{{ lookup('ansible.builtin.file', lab_repo_root ~ '/db/admin/backup_schema.sql') }}

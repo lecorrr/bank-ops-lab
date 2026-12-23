@@ -1,7 +1,7 @@
-# The relay and worker of each environment.
+# The relay and worker of each environment that this run installs a release in.
 b2_services_units: >-
   {%- set units = [] -%}
-  {%- for env in bo_env_names -%}
+  {%- for env in bo_install_envs -%}
   {%-   for role in b2_roles -%}
   {%-     set _ = units.append({'env': env, 'role': role}) -%}
   {%-   endfor -%}

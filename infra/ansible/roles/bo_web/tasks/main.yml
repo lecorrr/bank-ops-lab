@@ -20,8 +20,9 @@
     mode: "0640"
   register: bo_web_release
 
-# The node having the file does not mean WildFly runs it: a rebuilt configuration (roles/wildfly)
-# starts with no deployments. So the decision asks the server.
+# The node having the file does not mean WildFly runs it: after a rollback an older release is there
+# already, and a rebuilt configuration (roles/wildfly) starts with no deployments. So the decision asks
+# the server.
 - name: Read what WildFly has deployed
   ansible.builtin.command:
     argv:
@@ -35,15 +36,36 @@
   changed_when: false
   check_mode: false
 
+# Consul keeps a node drained until somebody ends it, so a deployment that a power cut or Ctrl-C ended
+# leaves its node without requests. Deploying again ends with putting the node back.
+- name: Ask Consul whether this node is drained
+  ansible.builtin.uri: &bo_web_in_consul
+    url: http://127.0.0.1:8500/v1/agent/health/service/id/bo-web
+    headers:
+      X-Consul-Token: "{{ lookup('ansible.builtin.file', lab_secret_prefix ~ bo_env ~ '-consul-bo-web-secret') }}"
+    status_code: [200, 429, 503]
+  register: bo_web_in_consul
+  # Right after a reload the agent may not know the service yet.
+  until: bo_web_in_consul.status in [200, 429, 503]
+  retries: 5
+  delay: 2
+  check_mode: false
+  no_log: true
+
 # One node at a time (the play runs with serial: 1): drain it, deploy, wait for readiness, and
 # put it back, so the other node serves while this one changes.
 - name: Deploy the release on this node
   vars:
     bo_web_running: "{{ (bo_web_deployments.stdout | from_json).result['bo-web.war'] | default({}) }}"
+    # WildFly names the content it runs by its SHA-1, and writes the bytes as base64.
+    bo_web_running_sha1: >-
+      {{ (bo_web_running.content[0].hash.BYTES_VALUE | default('')
+          | b64decode(encoding='latin-1')).encode('latin-1').hex() }}
   when: >-
-    bo_web_release.changed
+    bo_web_running_sha1 != bo_web_release.checksum
     or bo_web_running.status | default('') != 'OK'
     or not bo_web_running.enabled | default(false)
+    or bo_web_in_consul.json.AggregatedStatus == 'maintenance'
   environment:
     CONSUL_HTTP_TOKEN: "{{ lookup('ansible.builtin.file', lab_secret_prefix ~ bo_env ~ '-consul-bo-web-secret') }}"
   block:
@@ -86,12 +108,23 @@
       ansible.builtin.command: consul maint -disable -service=bo-web
       changed_when: true
 
-# Whether or not this run deployed, the node has to serve: a run that ends with the API down
-# fails here instead of reporting ok.
-- name: Check that bo-web answers ready on this node
+# Whether or not this run deployed, the node has to serve this release: a run that ends with the API
+# down, or with another version, fails here instead of reporting ok.
+- name: Check that this node answers ready with this release
   ansible.builtin.uri:
     url: http://127.0.0.1:8080/bo-web/health/ready
   register: bo_web_ready_now
   until: bo_web_ready_now.status == 200
   retries: 6
   delay: 5
+  failed_when: bo_web_ready_now.status != 200 or bo_web_ready_now.json.version != bo_version
+
+# Traefik has this node back once Consul's own check has seen it ready, which can take ten seconds after
+# the drain ended. The next node must not leave before that.
+- name: Wait until the load balancer has this node back
+  ansible.builtin.uri: *bo_web_in_consul
+  register: bo_web_back
+  until: bo_web_back.status == 200
+  retries: 15
+  delay: 2
+  no_log: true

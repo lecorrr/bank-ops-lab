@@ -1,4 +1,7 @@
-- name: Publish the rules, then start the B2 services and the simulators
+# Installs in each environment the release that it has (docs/releases.md), and changes what differs.
+# make deploy and make rollback move one environment to another release and run this for it alone
+# (bo_only_env); a rollback leaves the schema as it is (bo_schema_migrate).
+- name: Bring the schema, the rules and the B2 services to the release
   hosts: controller
   gather_facts: false
   pre_tasks:
@@ -13,29 +16,72 @@
         fail_msg: "The lab stage has not run on this machine yet: make lab (or make site for everything)."
         quiet: true
 
-    - name: Find the application builds
+    - name: Find the release of each environment
+      vars:
+        bo_env: "{{ item }}"
       ansible.builtin.stat:
-        path: "{{ item }}"
-      loop: ["{{ bo_web_war }}", "{{ bo_backoffice_war }}"]
-      register: apps_wars
+        path: "{{ bo_release_dir }}/release.json"
+      loop: "{{ bo_install_envs }}"
+      register: apps_releases
 
-    - name: Require the builds of this version
+    - name: Require a release
       ansible.builtin.assert:
-        that: apps_wars.results | map(attribute='stat.exists') | min
-        fail_msg: "Build the applications first: make build (expected {{ bo_web_war }} and {{ bo_backoffice_war }})"
+        that: apps_releases.results | map(attribute='stat.exists') | min
+        fail_msg: >-
+          {{ apps_releases.results | rejectattr('stat.exists') | map(attribute='item') | join(' and ') }}
+          has no release of Business Online yet. make lab fetches the first one.
         quiet: true
   roles:
-    - b2_services
+    - role: bo_schema
+      when: bo_schema_migrate | default(true) | bool
+    - role: b2_services
 
 - name: Roll bo-web out one node at a time
-  hosts: wildfly
+  hosts: wildfly:&{{ bo_only_env | default('lab_hosts') }}
   become: true
   serial: 1
   roles:
     - bo_web
 
 - name: Deploy the back office
-  hosts: tomcat
+  hosts: tomcat:&{{ bo_only_env | default('lab_hosts') }}
   become: true
   roles:
     - bo_backoffice
+
+# While OKD runs, the edge of its environment sends bo-web's requests there. Otherwise make okd-up
+# deploys the environment's release the next time.
+- name: Bring bo-web on OKD to the release, while OKD runs
+  hosts: controller
+  gather_facts: false
+  vars:
+    bo_env: "{{ okd_bo_env }}"
+  tasks:
+    - name: Read whether OKD runs
+      ansible.builtin.systemd_service:
+        name: okd.service
+        scope: user
+      register: apps_okd
+
+    - name: Say whether bo-web runs there
+      ansible.builtin.set_fact:
+        apps_on_okd: "{{ okd_bo_env in bo_install_envs and apps_okd.status.ActiveState | default('') == 'active' }}"
+
+    - name: Update bo-web on OKD
+      ansible.builtin.include_role:
+        name: okd_bo_web
+      when: apps_on_okd
+
+- name: Tell Consul which release OKD runs
+  hosts: edge:&{{ bo_only_env | default('lab_hosts') }}
+  become: true
+  gather_facts: false
+  pre_tasks:
+    - name: Leave the edges alone that send nothing to OKD
+      ansible.builtin.meta: end_host
+      when: bo_env != okd_bo_env or not hostvars['localhost'].apps_on_okd
+  tasks:
+    - name: Register bo-web on OKD
+      ansible.builtin.include_role:
+        name: okd_bo_web
+        tasks_from: register

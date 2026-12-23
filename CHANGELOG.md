@@ -12,9 +12,19 @@
   with the WARs, the B2 image, the migrations and the release notes, sign it as the workflow it is,
   and publish it on the releases page. `make package` builds the same package without a signature,
   and `make fetch` downloads a published one and checks its signature, its commit and every file.
-  The lab still installs what `make build` built.
-- The core banking simulator stands for a system of the bank, so it is no part of Business Online and
-  comes up with the middleware.
+- The lab installs releases instead of building the applications itself. `make deploy` puts one into
+  test and then into prod, which takes only a published package that passed on test. A deployment
+  exports the schema before it changes it, replaces the applications node by node, and ends with a
+  payment through the environment; when a step fails, the release before comes back by itself.
+  `make rollback` goes back later, and `make releases` shows what runs where and every deployment.
+- A node leaves the load balancer for a deployment only after the one before is back in it. Consul
+  takes up to ten seconds to see a node ready again, and until now the next one did not wait for
+  that. The smoke test allows for the same delay.
+- `make site` and `make apps` no longer need a JDK: they install the release that each environment
+  has. An existing lab gets 0.1.0 as a package with its next `make lab`, and `make apps` installs it.
+- The core banking simulator stands for a system of the bank, so it is no part of a release and comes
+  up with the middleware.
+- The smoke test names the version of both applications.
 
 ## 0.3.0 - 2026-12-23
 

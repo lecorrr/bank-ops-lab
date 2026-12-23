@@ -14,3 +14,18 @@
   loop: "{{ lab_downloads }}"
   loop_control:
     label: "{{ item.file }}"
+
+# An environment that has a release keeps it: from then on make deploy decides (docs/releases.md).
+- name: Fetch the first release of Business Online for each environment without one
+  ansible.builtin.command:
+    argv:
+      - uv
+      - run
+      - --locked
+      - --no-dev
+      - --project={{ lab_repo_root }}/tools/release
+      - bo-release
+      - first
+      - "{{ bo_first_release }}"
+  register: lab_downloads_first_release
+  changed_when: "'starts with' in lab_downloads_first_release.stdout"

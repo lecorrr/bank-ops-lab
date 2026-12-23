@@ -2,6 +2,8 @@
 - name: Run OKD on the desktop, and bo-web on it
   hosts: controller
   gather_facts: false
+  vars:
+    bo_env: "{{ okd_bo_env }}"
   pre_tasks:
     - name: Read whether the lab is on
       ansible.builtin.systemd_service:

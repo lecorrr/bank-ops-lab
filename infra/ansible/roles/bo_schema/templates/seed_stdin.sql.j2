@@ -1,7 +1,7 @@
 WHENEVER OSERROR EXIT FAILURE
 WHENEVER SQLERROR EXIT FAILURE ROLLBACK
 SET FEEDBACK OFF VERIFY OFF
-CONNECT bo_owner/"{{ lookup('ansible.builtin.file', lab_secret_prefix ~ item ~ '-db-owner') }}"@//localhost:1521/{{ oracle_schema_env.oracle_pdb }}
+CONNECT bo_owner/"{{ lookup('ansible.builtin.file', lab_secret_prefix ~ item ~ '-db-owner') }}"@//localhost:1521/{{ bo_environments[item].oracle_pdb }}
 -- Lab clients, accounts and API tokens from config/lab-data.yml. Re-running updates names and
 -- tokens and leaves documents alone.
 {% for client in lab_data.clients %}

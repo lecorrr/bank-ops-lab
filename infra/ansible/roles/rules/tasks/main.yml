@@ -1,7 +1,9 @@
-# The rule sets live in config/rules and are published to each environment's Consul KV. The
-# B2 workers watch the key and switch to a new version without a restart; an invalid version is
-# refused there too, but it is caught here first.
-- name: Validate the rule sets with the B2 parser
+# The rule sets live in config/rules and are published to the Consul KV of each environment in
+# bo_install_envs. The B2 workers watch the key and switch to a new version without a restart; an
+# invalid version is refused there too, but it is caught here first.
+- name: Validate each rule set with the parser of the environment's release
+  vars:
+    bo_env: "{{ item }}"
   ansible.builtin.command:
     argv:
       - podman
@@ -10,10 +12,10 @@
       - --network=none
       - --read-only
       - --volume={{ lab_repo_root }}/config/rules:/rules:ro
-      - "{{ lab_image_registry }}/b2-side:{{ bo_version }}"
+      - "{{ b2_image }}"
       - check-rules
-      - /rules/prod.json
-      - /rules/test.json
+      - /rules/{{ item }}.json
+  loop: "{{ bo_install_envs }}"
   changed_when: false
 
 - name: Read the published rule set of each environment
@@ -22,7 +24,7 @@
     headers:
       X-Consul-Token: "{{ lookup('ansible.builtin.file', lab_secret_prefix ~ item ~ '-consul-rules-secret') }}"
     status_code: [200, 404]
-  loop: "{{ bo_env_names }}"
+  loop: "{{ bo_install_envs }}"
   register: rules_published
   no_log: true
 
@@ -54,7 +56,7 @@
     headers:
       X-Consul-Token: "{{ lookup('ansible.builtin.file', lab_secret_prefix ~ item ~ '-consul-b2-secret') }}"
     status_code: [200, 403, 404]
-  loop: "{{ bo_env_names }}"
+  loop: "{{ bo_install_envs }}"
   register: rules_worker_read
   no_log: true
 
@@ -68,4 +70,4 @@
       The B2 worker token of {{ item }} gets HTTP {{ rules_worker_status }} for {{ consul_rules_key }},
       so the worker would exit at startup. Its grant is the b2 policy in the consul_servers role.
     quiet: true
-  loop: "{{ bo_env_names }}"
+  loop: "{{ bo_install_envs }}"

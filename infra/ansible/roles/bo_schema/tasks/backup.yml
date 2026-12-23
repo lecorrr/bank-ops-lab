@@ -1,0 +1,41 @@
+# Exports the schema of bo_env before the release changes it. docs/releases.md says how to bring it back.
+
+- name: Create the directories for the export
+  ansible.builtin.command:
+    argv: "{{ item }}"
+  loop:
+    - [podman, exec, oracle, mkdir, -p, "{{ bo_schema_backup_volume_dir }}"]
+    - [install, --directory, --mode=0700, "{{ bo_schema_backup_dir }}"]
+  loop_control:
+    label: "{{ item | last }}"
+  changed_when: false
+
+- name: Export the schema of {{ bo_env }}
+  ansible.builtin.command:
+    cmd: podman exec -i oracle sqlplus -s -l /nolog
+    stdin: "{{ lookup('ansible.builtin.template', 'backup_stdin.sql.j2') }}"
+  register: bo_schema_export
+  changed_when: true
+  failed_when: false
+  no_log: true
+
+- name: Read how the export ended
+  ansible.builtin.command: podman exec oracle tail -n 3 {{ bo_schema_backup_volume_dir }}/{{ bo_schema_backup_file }}.log
+  register: bo_schema_export_log
+  changed_when: false
+  failed_when: false
+
+- name: Require a complete export
+  ansible.builtin.assert:
+    that:
+      - bo_schema_export.rc == 0
+      - bo_schema_export_log.stdout is search('successfully completed')
+    fail_msg: >-
+      The schema of {{ bo_env }} could not be exported, so it stays as it is:
+      {{ (bo_schema_export.stdout_lines | select('search', 'ORA-|SP2-') + bo_schema_export_log.stdout_lines) | join(' ') }}
+    quiet: true
+
+- name: Copy it out of the database's volume
+  ansible.builtin.command: >-
+    podman cp oracle:{{ bo_schema_backup_volume_dir }}/{{ bo_schema_backup_file }} {{ bo_schema_backup_dir }}/{{ bo_schema_backup_file }}
+  changed_when: true

@@ -446,13 +446,22 @@ workflow does not allow.
   on role-based access control: admin and the CLI on the host keep every right, the Zabbix user
   gets the read-only Monitor role. WildFly comes back from a changed script with no
   deployments, and the next `make apps` puts bo-web back.
+- **Which release runs is decided per environment, not by what is checked out.** A link in
+  `~/.local/share/bank-ops-lab/releases` names each environment's package. `make deploy` and
+  `make rollback` move it, after the checks and with the proof that [docs/releases.md](docs/releases.md)
+  describes; every other playbook only installs what it names. So no pull and no `make site` can
+  put a release into prod, or take one out.
+- **Going back never touches the database.** Migrations only add, so the release before works on the
+  newer schema and a rollback is the same quick step as a deployment. Undoing a migration would lose
+  what clients have sent since. The export before each migration is for the case that the schema
+  itself is damaged.
 - **Deploys drain first.** bo-web rolls one node at a time: Consul maintenance mode, deploy,
   readiness, back into the pool. The back office has one node, so its deploy is a short planned
   outage.
 - **Deploys follow what runs, not what was copied.** A node is deployed when its release changed
   or when the server is not running it: WildFly does not report bo-web enabled and OK, or the WAR
   Tomcat serves differs from the release. Every run ends by checking that each node answers
-  ready, so `make apps` cannot report ok while an application is down.
+  ready with the release's version, so `make apps` cannot report ok while an application is down.
 - **Agents only connect out.** Zabbix agent 2 runs with an empty `Server`, so no host opens a
   port for monitoring, and every agent connection is TLS with a pre-shared key. A new host needs
   no work in Zabbix: autoregistration places it by its metadata. The exception is mon01's agent,

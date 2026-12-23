@@ -44,7 +44,26 @@
     ]
   },
   "annotations": {
-    "list": []
+    "list": [
+      {
+        "datasource": {
+          "type": "grafana",
+          "uid": "-- Grafana --"
+        },
+        "enable": true,
+        "iconColor": "purple",
+        "name": "Deployments",
+        "target": {
+          "limit": 100,
+          "matchAny": false,
+          "tags": [
+            "deployment",
+            "$env"
+          ],
+          "type": "tags"
+        }
+      }
+    ]
   },
   "links": [],
   "panels": [

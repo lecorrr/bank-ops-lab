@@ -17,12 +17,21 @@ lab_memory_mib: 10240
 # The order in which the hosts stop: mon01 first, so that Zabbix does not alert about the rest.
 lab_stop_order: "{{ (groups['monitoring'] + groups['lab_hosts']) | unique }}"
 
-# Release of the applications deployed by apps.yml; the artifacts come from `make build`.
-bo_version: 0.1.0
-bo_web_war: "{{ lab_repo_root }}/apps/bo-web/target/bo-web-{{ bo_version }}.war"
-# Images of the B2 services and the simulator, built from services/ on the desktop.
+# The release of Business Online that the environment bo_env runs: a link to its package, which
+# make deploy moves (docs/releases.md). A host belongs to one environment; a task of the desktop
+# sets bo_env itself.
+bo_release_dir: "{{ lab_state_dir }}/releases/{{ bo_env }}"
+bo_release: "{{ lookup('ansible.builtin.file', bo_release_dir ~ '/release.json') | from_json }}"
+bo_version: "{{ bo_release.version }}"
+bo_web_war: "{{ bo_release_dir }}/apps/bo-web.war"
+bo_backoffice_war: "{{ bo_release_dir }}/apps/bo-backoffice.war"
+# The environments that a run installs releases in: both, or the one that make deploy names.
+bo_install_envs: "{{ [bo_only_env] if bo_only_env is defined else bo_env_names }}"
+
+# Names of the images the desktop runs: the B2 services' from the releases, the core banking
+# simulator's from services/cbs-sim.
 lab_image_registry: localhost/bankops
-bo_backoffice_war: "{{ lab_repo_root }}/apps/bo-backoffice/target/bo-backoffice-{{ bo_version }}.war"
+b2_image: "{{ lab_image_registry }}/b2-side:{{ bo_version }}-{{ bo_release.b2_image_id[:12] }}"
 
 # Everything that differs between the two environments, in one place. Hosts read their own
 # entry through bo_env; the controller loops over both.

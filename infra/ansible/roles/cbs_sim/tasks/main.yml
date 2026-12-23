@@ -1,6 +1,6 @@
-# The core banking simulator of each environment. It stands in for a system of the bank, so it is no
-# part of Business Online and comes up with the middleware. Its image is built from services/cbs-sim on
-# every run; layer caching keeps that quick, and the containers restart only when it really changed.
+# The core banking simulator of each environment. It stands in for a system of the bank, so it is built
+# from services/cbs-sim here and is no part of a Business Online release. Its image is built on every
+# run; layer caching keeps that quick, and the containers restart only when it really changed.
 - name: Build the simulator's image
   ansible.builtin.shell:
     cmd: |

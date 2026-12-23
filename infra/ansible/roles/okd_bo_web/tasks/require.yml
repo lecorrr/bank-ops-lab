@@ -13,6 +13,6 @@
   ansible.builtin.assert:
     that: okd_bo_web_missing | length == 0
     fail_msg: >-
-      bo-web's image for OKD needs {{ okd_bo_web_missing | join(' and ') }}. make build builds the
-      WAR, and make lab downloads the driver.
+      bo-web's image for OKD needs {{ okd_bo_web_missing | join(' and ') }}. make lab fetches the
+      release and the driver.
     quiet: true

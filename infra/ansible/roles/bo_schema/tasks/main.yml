@@ -1,0 +1,49 @@
+# Brings the schema of the environments in bo_install_envs to what their release needs, then merges the
+# lab's clients in. It runs before the applications: a migration only adds to the schema, so those
+# that still run keep working with it, and so do those of the release before, if they come back.
+- name: Store the schema owner password for Flyway
+  containers.podman.podman_secret:
+    name: "bankops-{{ item }}-db-owner"
+    data: "{{ lookup('ansible.builtin.file', lab_secret_prefix ~ item ~ '-db-owner') }}"
+    skip_existing: true
+  loop: "{{ bo_install_envs }}"
+  no_log: true
+
+- name: Ask Flyway what the release changes in the schema
+  vars:
+    bo_env: "{{ item }}"
+  ansible.builtin.command:
+    argv: "{{ bo_schema_flyway + ['-outputType=json', 'info'] }}"
+  loop: "{{ bo_install_envs }}"
+  register: bo_schema_info
+  changed_when: false
+
+- name: Back a schema up before it changes, unless it is still empty
+  vars:
+    bo_env: "{{ bo_schema_found.item }}"
+    bo_schema_state: "{{ bo_schema_found.stdout | from_json }}"
+  ansible.builtin.include_tasks: backup.yml
+  when:
+    - bo_schema_state.migrations | selectattr('state', 'equalto', 'Pending') | list | length > 0
+    - not bo_schema_state.allSchemasEmpty
+  loop: "{{ bo_schema_info.results }}"
+  loop_control:
+    loop_var: bo_schema_found
+    label: "{{ bo_schema_found.item }}"
+
+- name: Apply the release's migrations
+  vars:
+    bo_env: "{{ item }}"
+  ansible.builtin.command:
+    argv: "{{ bo_schema_flyway + ['migrate'] }}"
+  loop: "{{ bo_install_envs }}"
+  register: bo_schema_migrate_run
+  changed_when: "'Successfully applied' in bo_schema_migrate_run.stdout"
+
+- name: Load the lab clients, accounts and API tokens
+  ansible.builtin.command:
+    cmd: podman exec -i oracle sqlplus -s -l /nolog
+    stdin: "{{ lookup('ansible.builtin.template', 'seed_stdin.sql.j2') }}"
+  loop: "{{ bo_install_envs }}"
+  changed_when: false
+  no_log: true

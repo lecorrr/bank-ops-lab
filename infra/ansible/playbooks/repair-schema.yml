@@ -1,0 +1,11 @@
+# make repair-schema ENV=test, after a migration failed there (docs/releases.md).
+- name: Let an environment's migrations go on after a failed one
+  hosts: controller
+  gather_facts: false
+  vars:
+    bo_env: "{{ bo_only_env }}"
+  tasks:
+    - name: Repair the history
+      ansible.builtin.import_role:
+        name: bo_schema
+        tasks_from: repair

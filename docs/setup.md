@@ -9,9 +9,11 @@ rootless Podman; nothing needs root after the packages are installed.
 sudo apt install podman make
 podman --version                     # 5.x
 podman info --format '{{.Host.Security.Rootless}} {{.Host.CgroupVersion}}'   # true v2
-java -version                        # 21 or newer, for the Maven build
 uv --version                         # https://docs.astral.sh/uv/ if missing
 ```
+
+Building the applications yourself (`make build`, `make package`) also takes a JDK, 21 or newer. The
+lab does not need it: it installs published releases.
 
 ### Memory limits
 
@@ -58,10 +60,14 @@ cd ~/projects/bank-ops-lab
 make site
 ```
 
-`make site` builds the WARs and runs the six playbooks in order (`make lab`, `make middleware`,
-`make hosts`, `make apps`, `make logging`, `make monitoring` run one stage each). The first run
-downloads about 7 GB and takes 25 to 45 minutes, most of it Oracle creating its two pluggable
-databases and dnf on the hosts. Later runs change only what changed.
+`make site` runs the six playbooks in order (`make lab`, `make middleware`, `make hosts`, `make apps`,
+`make logging`, `make monitoring` run one stage each). The first run downloads about 7 GB and takes
+25 to 45 minutes, most of it Oracle creating its two pluggable databases and dnf on the hosts. Later
+runs change only what changed.
+
+Both environments start with the release of Business Online that `versions.yml` names, a signed
+package from this repository's releases page. [releases.md](releases.md) says how to install the next
+one, and how to go back.
 
 Then check both environments end to end:
 
@@ -402,9 +408,8 @@ systemctl --user status okd-router-test okd-router.socket   # test's way to OKD'
 Traefik's dashboard for test, http://127.0.0.1:8089/dashboard/, says who serves bo-web: while it
 lists the router `bo-web-test-okd`, the pods do.
 
-A new release reaches the pods with the next `make okd-up`, which can run while OKD runs. To go
-back to the one before: `oc rollout undo deployment/bo-web -n bankops-test`. The next
-`make okd-up` deploys what is checked out again.
+The pods run test's release. While OKD runs, `make deploy ENV=test` and `make rollback ENV=test`
+replace them too; otherwise the next `make okd-up` does.
 
 An interrupted `make okd-up` can be run again: systemd goes on starting OKD, and the second run
 waits for it. After a reboot or a power cut OKD does not come back, as it never starts at boot:
@@ -415,9 +420,13 @@ hold on its alerts early. test's edge goes back to test01's bo-web by itself. Un
 If the VM does not start after a power cut, delete it and let the next start create a new one:
 `~/.local/share/bank-ops-lab/bin/crc delete`, then `make okd-up`.
 
-After changing code, `make apps` rebuilds and redeploys: bo-web one node at a time, the B2
-images only if they changed. A change to WildFly's configuration script restarts WildFly from a
-clean configuration without bo-web, so run `make hosts apps` together.
+The applications change with their releases ([releases.md](releases.md)): `make deploy` installs one,
+`make rollback` goes back, and `make releases` says what each environment runs. `make apps` installs
+again what differs from that. After changing the applications' own code, `make package` builds a
+package that you can try in test.
+
+A change to WildFly's configuration script restarts WildFly from a clean configuration without
+bo-web, so run `make hosts apps` together.
 
 The hosts are created once and only started afterwards, so a new port in the inventory needs the
 host recreated: `podman rm -f app01`, then `make lab hosts apps`. `make lab` applies a new memory
@@ -425,7 +434,8 @@ limit in place.
 
 ## 8. Starting over
 
-Switch everything off with `make down`. Then remove OKD first, as the last step below removes `crc`
+Switch everything off with `make down`, and remove the shutdown service if you installed it (section
+7). Then remove OKD first, as the last step below removes `crc`
 with the rest. `crc cleanup` undoes what `crc setup` changed and asks for your password:
 
 ```bash
@@ -515,8 +525,8 @@ rm -rf ~/.local/share/bank-ops-lab
   older image need `podman rm -f` and a new run.
 - **A host's SSH key changed.** The host was recreated; the lab playbook pins the new key. If
   you recreated it by hand, run `make lab` again.
-- **`make apps` fails at "Check that bo-web answers ready".** bo-web answers 503 while it cannot
-  reach Oracle, so check `systemctl --user status oracle` first; WildFly's log has the rest:
+- **`make apps` or `make deploy` fails at "Check that this node answers ready with this release".**
+  bo-web answers 503 while it cannot reach Oracle, so check `systemctl --user status oracle` first; WildFly's log has the rest:
   `podman exec app01 tail -n 50 /opt/wildfly/standalone/log/server.log`. For the back office:
   `podman exec bo01 journalctl -u tomcat -n 50`.
 - **`make monitoring` fails at "Require a value from every probe".** The message names each host

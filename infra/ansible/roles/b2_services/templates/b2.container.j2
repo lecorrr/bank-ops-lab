@@ -10,7 +10,7 @@ After=oracle-ready.service {{ env.rabbit_nodes[0] }}.service {{ env.consul_serve
 [Container]
 ContainerName=b2-{{ item.role }}-{{ item.env }}
 HostName=b2-{{ item.role }}-{{ item.env }}
-Image={{ lab_image_registry }}/b2-side:{{ bo_version }}
+Image={{ b2_image }}
 Exec={{ item.role }}
 Network={{ env.network }}
 Environment=B2_ENVIRONMENT={{ item.env }}
