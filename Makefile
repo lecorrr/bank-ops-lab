@@ -8,11 +8,13 @@ PLAYBOOK := cd infra/ansible && uv run --locked ansible-playbook
 # The crc of the version in versions.yml, which make okd-setup installs.
 CRC := $(HOME)/.local/share/bank-ops-lab/bin/crc
 BO_RELEASE := uv run --locked --no-dev --project tools/release bo-release
+BO_DRILL := uv run --locked --no-dev --project tools/drill bo-drill
 # The version in the sources, which make build builds.
 APPS_VERSION = $(shell sed -n '0,/<version>/s/.*<version>\(.*\)<\/version>.*/\1/p' apps/pom.xml)
 
 .PHONY: help check lint-ansible build package fetch deploy rollback repair-schema releases site lab middleware hosts \
-	apps logging monitoring telegram smoke up down okd-setup okd-up okd-smoke okd-down okd-image
+	apps logging monitoring telegram smoke drill drill-check drill-end drills up down \
+	okd-setup okd-up okd-smoke okd-down okd-image
 
 help: ## List the targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-13s %s\n", $$1, $$2}'
@@ -23,6 +25,7 @@ check: ## Everything the pipeline runs (Oracle and RabbitMQ tests skip unless TE
 	$(MAKE) -C services/cbs-sim check
 	$(MAKE) -C tools/okd check
 	$(MAKE) -C tools/release check
+	$(MAKE) -C tools/drill check
 	$(MAKE) lint-ansible
 
 lint-ansible: ## ansible-lint and a syntax check of every playbook
@@ -83,6 +86,18 @@ telegram: ## Connect Zabbix alerts to a Telegram bot (asks for its token), then 
 
 smoke: ## A payment end to end through the edge: make smoke ENV=prod|test
 	uv run tools/smoke.py --env $(ENV)
+
+drill: ## Break something and print what a client reports; DRILL=uploads-hang picks the incident
+	$(BO_DRILL) start $(DRILL)
+
+drill-check: ## Is the client served again? Then the drill is over, and its postmortem has a draft
+	$(BO_DRILL) check
+
+drill-end: ## Stop the drill: put everything back and say what it was
+	$(BO_DRILL) end
+
+drills: ## The incidents by what they look like, and how the last drill of each went
+	$(BO_DRILL) list
 
 down: ## Switch the whole lab off, OKD included; it stays off after a reboot, until make up
 	$(PLAYBOOK) playbooks/down.yml

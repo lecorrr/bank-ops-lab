@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- `make drill` causes one of five incidents in the running lab, in the database, RabbitMQ, the edge or
+  a release, and prints what a client reports, with their payment file if it is about one.
+  `make drill-check` asks as that client whether it is over, and then drafts the postmortem with the
+  timeline and Zabbix's alerts. `make drill-end` puts everything back, also after a power cut in the
+  middle of a drill, and `make drills` lists the incidents by what they look like
+  ([docs/drills.md](docs/drills.md)).
+- The pipeline tries what a drill does against a real Oracle and a real RabbitMQ, and runs the queries
+  of the runbooks.
 - [Runbooks](docs/runbooks) for what a client reports and for the alerts that need a person. Those alerts
   carry the address of their runbook, in the mail and in Telegram.
 - Zabbix reports a session that waits for a lock in Oracle within minutes: one that has waited for a

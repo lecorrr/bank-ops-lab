@@ -51,7 +51,8 @@ one small system service: [docs/setup.md](docs/setup.md), section 7.
 Step by step, with the URLs and where the generated credentials live: [docs/setup.md](docs/setup.md).
 Installing a release, first in test, then in prod, and going back: [docs/releases.md](docs/releases.md).
 When something does not work: [runbooks](docs/runbooks) to begin with, and [postmortems](docs/postmortems)
-of what went wrong so far.
+of what went wrong so far. `make drill` breaks something on purpose and leaves you with a client's
+complaint: [docs/drills.md](docs/drills.md).
 OKD is separate and runs on demand (`make okd-setup` once, then `make okd-up` and `make okd-down`):
 section 5 there. `make okd-up` also builds and deploys test's bo-web on it, and test's edge sends
 its clients there for as long as OKD runs.
@@ -68,6 +69,7 @@ infra/images/    The Oracle Linux 9 host image
 infra/systemd/   The system service that stops the lab before a shutdown, installed by hand
 tools/           smoke.py, the end-to-end check
 tools/release/   Builds the applications' release packages, installs them and takes them back
+tools/drill/     Causes incidents to practise on, checks the repair and drafts the postmortem
 tools/okd/       Python helpers for the desktop: OKD's ports kept on loopback, memory guarded, hosts stopped
 ```
 

@@ -103,7 +103,7 @@ def build(checkout: Checkout, output: Path, tag: str | None = None) -> Path:
         image_id = _image(checkout, version, commit, package / B2_IMAGE)
         manifest.write(package, manifest.describe(package, version, commit, datetime.now(tz=UTC), image_id))
         archive = Path(scratch) / f"{package.name}.tar.gz"
-        _pack(package, archive, int(committed_at.timestamp()))
+        pack(package, archive, int(committed_at.timestamp()))
         return archive.replace(output / archive.name)
 
 
@@ -140,7 +140,7 @@ def _image(checkout: Checkout, version: str, commit: str, archive: Path) -> str:
     return image_id
 
 
-def _pack(package: Path, archive: Path, mtime: int) -> None:
+def pack(package: Path, archive: Path, mtime: int) -> None:
     """The directory as a tar.gz in which only the content varies: no user, no build time, one order."""
 
     def plain(member: tarfile.TarInfo) -> tarfile.TarInfo:

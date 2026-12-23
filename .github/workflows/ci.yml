@@ -36,13 +36,13 @@ jobs:
         run: ./mvnw -B -ntp verify
 
   b2-side:
-    name: b2-side (against RabbitMQ and Oracle)
+    name: b2-side and the drills (against RabbitMQ and Oracle)
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     services:
       rabbitmq:
-        image: docker.io/library/rabbitmq:4.4.1
-        ports: ["5672:5672"]
+        image: docker.io/library/rabbitmq:4.4.1-management
+        ports: ["5672:5672", "15672:15672"]
         options: >-
           --health-cmd "rabbitmq-diagnostics -q check_running"
           --health-interval 10s --health-timeout 10s --health-retries 12
@@ -171,6 +171,14 @@ jobs:
       - name: Validate the rule sets
         working-directory: services/b2-side
         run: uv run --locked b2side check-rules ../../config/rules/prod.json ../../config/rules/test.json
+
+      # On the same services: what a drill does to the database and to the broker, and the queries
+      # that the runbooks give.
+      - name: Lint, type-check and test the drills
+        env:
+          TEST_ORACLE_SYSTEM_PASSWORD: ${{ env.ORACLE_SYS_PASSWORD }}
+          TEST_RABBITMQ_API: http://127.0.0.1:15672
+        run: make -C tools/drill check
 
   cbs-sim:
     name: cbs-sim

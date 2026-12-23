@@ -468,6 +468,11 @@ workflow does not allow.
   or when the server is not running it: WildFly does not report bo-web enabled and OK, or the WAR
   Tomcat serves differs from the release. Every run ends by checking that each node answers
   ready with the release's version, so `make apps` cannot report ok while an application is down.
+- **A drill breaks the running lab and asks as a client.** Whatever a drill does is something that
+  people do to such systems: a report that locks a table, a certificate that nobody renewed, a
+  release with a typo. Whether it is over is decided by sending what the client sends, not by looking
+  for a certain repair, so every repair that works counts. What a drill is about to change is on the
+  disk first, because a power cut may come in the middle of one ([docs/drills.md](docs/drills.md)).
 - **Agents only connect out.** Zabbix agent 2 runs with an empty `Server`, so no host opens a
   port for monitoring, and every agent connection is TLS with a pre-shared key. A new host needs
   no work in Zabbix: autoregistration places it by its metadata. The exception is mon01's agent,
