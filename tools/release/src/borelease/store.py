@@ -40,6 +40,7 @@ def download(url: str, target: Path) -> None:
             shutil.copyfileobj(response, file, _CHUNK)
             expected = response.headers.get("Content-Length")
     except urllib.error.HTTPError as e:
+        e.close()  # it is the open response as well
         reason = "nothing is published there" if e.code == 404 else e.reason
         raise ReleaseError(f"{url} answers {e.code}: {reason}") from e
     except OSError as e:
