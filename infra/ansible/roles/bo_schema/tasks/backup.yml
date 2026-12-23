@@ -32,7 +32,8 @@
       - bo_schema_export_log.stdout is search('successfully completed')
     fail_msg: >-
       The schema of {{ bo_env }} could not be exported, so it stays as it is:
-      {{ (bo_schema_export.stdout_lines | select('search', 'ORA-|SP2-') + bo_schema_export_log.stdout_lines) | join(' ') }}
+      {{ (bo_schema_export.stdout_lines | select('search', 'ORA-|SP2-') + bo_schema_export.stderr_lines
+          + bo_schema_export_log.stdout_lines) | join(' ') }}
     quiet: true
 
 - name: Copy it out of the database's volume
