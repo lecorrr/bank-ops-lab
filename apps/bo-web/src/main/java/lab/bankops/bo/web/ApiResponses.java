@@ -50,6 +50,7 @@ final class ApiResponses {
                 .put("amount", new Amount(document.amountMinor()).toDecimalString())
                 .put("currency", document.currency())
                 .put("purpose", document.purpose())
+                .put("priority", document.priority().name())
                 .put("created_at", document.createdAt().toString())
                 .put("updated_at", document.updatedAt().toString());
     }

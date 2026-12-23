@@ -4,6 +4,18 @@ What each release of the applications brings, for the clients, the operators and
 The lab around them has its own changelog. The section of a version becomes the release notes in its
 package.
 
+## 0.2.0 (2026-12-23)
+
+Urgent payments.
+
+- A client marks a payment as urgent with the instruction priority `HIGH` in its pain.001: in
+  `PmtTpInf/InstrPrty` of a payment information block for all its transfers, or of one transfer. Any
+  other value than `HIGH` or `NORM` is refused.
+- The back office lists urgent payments first, then the oldest, and marks them. `GET /api/v1/documents`
+  gives every document's `priority`.
+- Database schema 5 adds the column `documents.priority`. Payments stored so far count as normal. The
+  applications of 0.1.0 keep working on this schema, so going back needs no change to the database.
+
 ## 0.1.0 (2026-12-11)
 
 The first release.

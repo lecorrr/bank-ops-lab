@@ -24,7 +24,8 @@
   has. An existing lab gets 0.1.0 as a package with its next `make lab`, and `make apps` installs it.
 - The core banking simulator stands for a system of the bank, so it is no part of a release and comes
   up with the middleware.
-- The smoke test names the version of both applications.
+- Business Online 0.2.0 brings urgent payments ([apps/CHANGELOG.md](apps/CHANGELOG.md)).
+- The smoke test names the version of both applications, and marks its routine payment as urgent.
 
 ## 0.3.0 - 2026-12-23
 

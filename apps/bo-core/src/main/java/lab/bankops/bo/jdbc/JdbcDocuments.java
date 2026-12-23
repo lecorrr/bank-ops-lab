@@ -11,6 +11,7 @@ import java.util.Objects;
 import java.util.Optional;
 import javax.sql.DataSource;
 import lab.bankops.bo.domain.DocumentStatus;
+import lab.bankops.bo.domain.Priority;
 import lab.bankops.bo.store.DocumentView;
 import lab.bankops.bo.store.Documents;
 import lab.bankops.bo.store.HistoryEntry;
@@ -20,16 +21,18 @@ public final class JdbcDocuments implements Documents {
 
     private static final String COLUMNS = """
             SELECT id, client_id, end_to_end_id, payer_iban, payee_iban, payee_name, payee_tax_id,
-                   amount_minor, currency, purpose, status, status_reason, decided_by, cbs_reference,
-                   created_at, updated_at
+                   amount_minor, currency, purpose, priority, status, status_reason, decided_by,
+                   cbs_reference, created_at, updated_at
               FROM documents
             """;
     private static final String FIND_FOR_CLIENT = COLUMNS + " WHERE id = ? AND client_id = ?";
     private static final String RECENT_FOR_CLIENT = COLUMNS
             + " WHERE client_id = ? ORDER BY created_at DESC, id DESC FETCH FIRST ? ROWS ONLY";
     private static final String FIND = COLUMNS + " WHERE id = ?";
-    private static final String AWAITING_REVIEW = COLUMNS
-            + " WHERE status = 'MANUAL' ORDER BY created_at, id FETCH FIRST ? ROWS ONLY";
+    private static final String AWAITING_REVIEW = COLUMNS + """
+             WHERE status = 'MANUAL'
+             ORDER BY CASE priority WHEN 'HIGH' THEN 0 ELSE 1 END, created_at, id
+             FETCH FIRST ? ROWS ONLY""";
     private static final String HISTORY = """
             SELECT from_status, to_status, actor, reason, changed_at
               FROM document_history
@@ -115,6 +118,7 @@ public final class JdbcDocuments implements Documents {
                 row.getLong("amount_minor"),
                 row.getString("currency"),
                 row.getString("purpose"),
+                Priority.valueOf(row.getString("priority")),
                 DocumentStatus.valueOf(row.getString("status")),
                 row.getString("status_reason"),
                 row.getString("decided_by"),

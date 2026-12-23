@@ -4,8 +4,8 @@
 # ///
 """End-to-end check of one lab environment through its public edge.
 
-Uploads a pain.001 with one routine payment and one to the blocked payee, then follows both
-documents. The blocked one must be rejected by the B2 rules. The routine one must reach the core
+Uploads a pain.001 with one routine payment, marked urgent, and one to the blocked payee, then
+follows both documents. The blocked one must be rejected by the B2 rules. The routine one must reach the core
 banking simulator (POSTED); where the rules send it to manual review instead (outside business
 hours in prod), the script approves it in the back office as operator1, the way a person would.
 
@@ -29,7 +29,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
-from typing import TypedDict
+from typing import NotRequired, TypedDict
 from xml.sax.saxutils import escape
 
 import httpx
@@ -51,13 +51,14 @@ CSRF_FIELD = re.compile(r'name="csrf" value="([^"]+)"')
 
 
 class Document(TypedDict):
-    """The fields of GET /bo-web/api/v1/documents/{id} this check reads."""
+    """The fields of GET /bo-web/api/v1/documents/{id} this check reads; priority since 0.2.0."""
 
     id: int
     status: str
     status_reason: str | None
     decided_by: str | None
     cbs_reference: str | None
+    priority: NotRequired[str]
 
 
 class SmokeError(Exception):
@@ -115,12 +116,13 @@ def read_secret(name: str) -> str:
         raise SmokeError(f"{path} is missing; run the lab playbook first") from e
 
 
-def transfer_xml(end_to_end_id: str, amount: str, payee: dict[str, str]) -> str:
+def transfer_xml(end_to_end_id: str, amount: str, payee: dict[str, str], priority: str) -> str:
     tax_id = payee["tax_id"]
     party = "OrgId" if len(tax_id) == 8 else "PrvtId"
     return f"""
       <CdtTrfTxInf>
         <PmtId><EndToEndId>{end_to_end_id}</EndToEndId></PmtId>
+        <PmtTpInf><InstrPrty>{priority}</InstrPrty></PmtTpInf>
         <Amt><InstdAmt Ccy="UAH">{amount}</InstdAmt></Amt>
         <Cdtr><Nm>{escape(payee["name"])}</Nm><Id><{party}><Othr><Id>{tax_id}</Id></Othr></{party}></Id></Cdtr>
         <CdtrAcct><Id><IBAN>{payee["iban"]}</IBAN></Id></CdtrAcct>
@@ -148,8 +150,8 @@ def pain001(env: Environment, msg_id: str) -> bytes:
       <Dbtr><Nm>Smoke test</Nm></Dbtr>
       <DbtrAcct><Id><IBAN>{env.payer_iban}</IBAN></Id></DbtrAcct>
       <DbtrAgt><FinInstnId><Othr><Id>399999</Id></Othr></FinInstnId></DbtrAgt>
-      {transfer_xml(f"{msg_id}-OK", ROUTINE_AMOUNT, env.payee)}
-      {transfer_xml(f"{msg_id}-BLK", BLOCKED_AMOUNT, env.blocked_payee)}
+      {transfer_xml(f"{msg_id}-OK", ROUTINE_AMOUNT, env.payee, "HIGH")}
+      {transfer_xml(f"{msg_id}-BLK", BLOCKED_AMOUNT, env.blocked_payee, "NORM")}
     </PmtInf>
   </CstmrCdtTrfInitn>
 </Document>
@@ -252,6 +254,9 @@ def run(env: Environment, timeout_s: float, release: str | None, payment: bool) 
         report.append(f"blocked payee: REJECTED by {blocked['decided_by']}")
 
         routine = wait_for_status(api, ids[f"{msg_id}-OK"], TERMINAL | {"MANUAL"}, deadline)
+        # 0.1.0 has no such field: it ignores the priority.
+        if routine.get("priority", "HIGH") != "HIGH":
+            raise SmokeError(f"the urgent payment is stored as {routine['priority']}")
         if routine["status"] == "MANUAL":
             approve(backoffice, routine["id"])
             report.append(

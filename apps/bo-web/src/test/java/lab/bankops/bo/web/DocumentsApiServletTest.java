@@ -189,6 +189,7 @@ class DocumentsApiServletTest {
         assertThat(response.status).isEqualTo(200);
         assertThat(response.text())
                 .contains("\"id\":21", "\"status\":\"POSTED\"", "\"amount\":\"1250.50\"", "\"status_reason\":null")
+                .contains("\"priority\":\"HIGH\"")
                 .contains("\"payee_name\":\"ТОВ «Постачальник»\"");
     }
 

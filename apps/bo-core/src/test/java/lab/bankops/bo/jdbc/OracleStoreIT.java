@@ -3,6 +3,7 @@ package lab.bankops.bo.jdbc;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.nio.file.Files;
@@ -26,6 +27,7 @@ import lab.bankops.bo.domain.DocumentStatus;
 import lab.bankops.bo.domain.Iban;
 import lab.bankops.bo.domain.PaymentBatch;
 import lab.bankops.bo.domain.PaymentOrder;
+import lab.bankops.bo.domain.Priority;
 import lab.bankops.bo.domain.TaxId;
 import lab.bankops.bo.store.AccountNotAllowedException;
 import lab.bankops.bo.store.DocumentView;
@@ -151,7 +153,7 @@ class OracleStoreIT {
 
     @Test
     void anotherClientsAccountCannotBeThePayer() {
-        PaymentBatch batch = batch("MSG-FOREIGN", OTHER_CLIENTS_ACCOUNT, "E2E-1", "1.00");
+        PaymentBatch batch = batch("MSG-FOREIGN", OTHER_CLIENTS_ACCOUNT, "E2E-1", "1.00", Priority.NORM);
 
         assertThatThrownBy(() -> new JdbcSubmissions(web).submit(clientId, batch, new byte[32]))
                 .isInstanceOf(AccountNotAllowedException.class)
@@ -206,6 +208,38 @@ class OracleStoreIT {
         assertThat(history).extracting(HistoryEntry::to)
                 .containsExactly(DocumentStatus.SUBMITTED, DocumentStatus.MANUAL, DocumentStatus.ACCEPTED);
         assertThat(history.get(2).actor()).isEqualTo("operator:operator1");
+    }
+
+    @Test
+    void urgentPaymentsAreReviewedFirstThenTheOldest() throws Exception {
+        long older = submit("MSG-QUEUE-1", "E2E-1", "500000.00").documents().get(0).id();
+        long urgent = submit("MSG-QUEUE-2", "E2E-1", "500000.00", Priority.HIGH).documents().get(0).id();
+        long newer = submit("MSG-QUEUE-3", "E2E-1", "500000.00").documents().get(0).id();
+        for (long id : List.of(newer, urgent, older)) {
+            decide(id, "MANUAL", "large-amount");
+        }
+
+        List<DocumentView> queue = new JdbcDocuments(backoffice).awaitingReview(100);
+
+        assertThat(queue).extracting(DocumentView::id).filteredOn(List.of(older, urgent, newer)::contains)
+                .containsExactly(urgent, older, newer);
+        assertThat(new JdbcDocuments(web).find(urgent).orElseThrow().priority()).isEqualTo(Priority.HIGH);
+        assertThat(new JdbcDocuments(web).find(older).orElseThrow().priority()).isEqualTo(Priority.NORM);
+    }
+
+    /** What makes a rollback possible: the applications of 0.1.0 insert without the new column. */
+    @Test
+    void theInsertOfTheReleaseBeforeStoresANormalPayment() throws Exception {
+        long submission = submit("MSG-BEFORE", "E2E-1", "1.00").submissionId();
+        execute(web, """
+                INSERT INTO documents (submission_id, client_id, end_to_end_id, payer_iban, payee_iban,
+                                       payee_name, payee_tax_id, amount_minor, currency, purpose)
+                VALUES (%d, %d, 'E2E-2', '%s', '%s', 'X', '12345678', 100, 'UAH', 'X')"""
+                .formatted(submission, clientId, OWN_ACCOUNT, PAYEE));
+
+        assertThat(new JdbcDocuments(web).recentForClient(clientId, 1))
+                .extracting(DocumentView::endToEndId, DocumentView::priority)
+                .containsExactly(tuple("E2E-2", Priority.NORM));
     }
 
     @Test
@@ -278,13 +312,18 @@ class OracleStoreIT {
     }
 
     private static SubmissionResult submit(String msgId, String endToEndId, String amount) throws Exception {
-        PaymentBatch batch = batch(msgId, OWN_ACCOUNT, endToEndId, amount);
+        return submit(msgId, endToEndId, amount, Priority.NORM);
+    }
+
+    private static SubmissionResult submit(String msgId, String endToEndId, String amount, Priority priority)
+            throws Exception {
+        PaymentBatch batch = batch(msgId, OWN_ACCOUNT, endToEndId, amount, priority);
         return new JdbcSubmissions(web).submit(clientId, batch, sha256(msgId + endToEndId + amount));
     }
 
-    private static PaymentBatch batch(String msgId, String payer, String endToEndId, String amount) {
+    private static PaymentBatch batch(String msgId, String payer, String endToEndId, String amount, Priority priority) {
         PaymentOrder order = new PaymentOrder(endToEndId, new Iban(payer), new Iban(PAYEE), "ТОВ «Постачальник»",
-                new TaxId("12345678"), Amount.parse(amount), "Оплата за зерно");
+                new TaxId("12345678"), Amount.parse(amount), "Оплата за зерно", priority);
         return new PaymentBatch(msgId, List.of(order));
     }
 

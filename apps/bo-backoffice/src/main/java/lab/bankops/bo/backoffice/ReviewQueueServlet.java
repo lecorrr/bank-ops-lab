@@ -8,7 +8,7 @@ import java.io.IOException;
 import lab.bankops.bo.store.Documents;
 import lab.bankops.bo.store.StoreException;
 
-/** The context root: documents the B2 rules sent to manual review, the oldest first. */
+/** The context root: documents the B2 rules sent to manual review, urgent payments first. */
 @WebServlet(urlPatterns = "")
 public final class ReviewQueueServlet extends HttpServlet {
 

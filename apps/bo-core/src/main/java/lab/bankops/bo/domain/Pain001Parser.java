@@ -25,8 +25,8 @@ import org.xml.sax.SAXParseException;
  * clients export from their accounting systems, into a validated {@link PaymentBatch}.
  *
  * <p>Only what a hryvnia transfer inside Ukraine needs is read: the payer account, the payee's
- * account, name and tax id, the amount and the purpose. DTDs are refused outright, which also
- * blocks external entities (XXE) and entity expansion bombs.
+ * account, name and tax id, the amount, the purpose and the priority. DTDs are refused outright,
+ * which also blocks external entities (XXE) and entity expansion bombs.
  */
 public final class Pain001Parser {
 
@@ -82,6 +82,7 @@ public final class Pain001Parser {
             throw new ValidationException(path + "/PmtMtd", "only credit transfers (TRF) are accepted");
         }
         Iban payer = iban(descendant(info, path, "DbtrAcct", "Id", "IBAN"), path + "/DbtrAcct/Id/IBAN");
+        Priority priority = priority(info, path, Priority.NORM);
 
         List<Element> transfers = children(info, "CdtTrfTxInf");
         if (transfers.isEmpty()) {
@@ -89,12 +90,12 @@ public final class Pain001Parser {
         }
         List<PaymentOrder> orders = new ArrayList<>(transfers.size());
         for (int j = 0; j < transfers.size(); j++) {
-            orders.add(transfer(transfers.get(j), payer, path + "/CdtTrfTxInf[" + (j + 1) + "]"));
+            orders.add(transfer(transfers.get(j), payer, priority, path + "/CdtTrfTxInf[" + (j + 1) + "]"));
         }
         return orders;
     }
 
-    private static PaymentOrder transfer(Element transfer, Iban payer, String path) {
+    private static PaymentOrder transfer(Element transfer, Iban payer, Priority blockPriority, String path) {
         String endToEndId = max35(text(descendant(transfer, path, "PmtId", "EndToEndId")), path + "/PmtId/EndToEndId");
 
         Element instructed = descendant(transfer, path, "Amt", "InstdAmt");
@@ -111,7 +112,22 @@ public final class Pain001Parser {
         String purpose = withLocation(path + "/RmtInf/Ustrd",
                 () -> Texts.required(text(descendant(transfer, path, "RmtInf", "Ustrd")), "Ustrd", MAX_PURPOSE_LENGTH));
 
-        return new PaymentOrder(endToEndId, payer, payee, payeeName, payeeTaxId, amount, purpose);
+        return new PaymentOrder(endToEndId, payer, payee, payeeName, payeeTaxId, amount, purpose,
+                priority(transfer, path, blockPriority));
+    }
+
+    /** A block sets the priority of its transfers, and a transfer may set its own. */
+    private static Priority priority(Element parent, String path, Priority inherited) {
+        Element paymentType = optionalChild(parent, "PmtTpInf");
+        Element priority = paymentType == null ? null : optionalChild(paymentType, "InstrPrty");
+        if (priority == null) {
+            return inherited;
+        }
+        return switch (text(priority)) {
+            case "HIGH" -> Priority.HIGH;
+            case "NORM" -> Priority.NORM;
+            default -> throw new ValidationException(path + "/PmtTpInf/InstrPrty", "must be HIGH or NORM");
+        };
     }
 
     /** A company carries its code in OrgId, a sole proprietor in PrvtId. */

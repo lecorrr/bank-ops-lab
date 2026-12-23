@@ -6,6 +6,7 @@ import java.lang.reflect.Proxy;
 import java.sql.Connection;
 import java.sql.SQLException;
 import javax.sql.DataSource;
+import lab.bankops.bo.Version;
 import lab.bankops.bo.jdbc.DatabaseHealth;
 import org.junit.jupiter.api.Test;
 
@@ -51,6 +52,7 @@ class HealthServletTest {
         FakeHttp.Response live = call("/health/live", false);
 
         assertThat(live.status).isEqualTo(200);
-        assertThat(live.text()).contains("\"service\":\"bo-web\"", "\"version\":\"0.1.0\"", "\"status\":\"UP\"");
+        assertThat(live.text())
+                .contains("\"service\":\"bo-web\"", "\"version\":\"" + Version.current() + "\"", "\"status\":\"UP\"");
     }
 }

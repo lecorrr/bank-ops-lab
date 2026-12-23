@@ -4,6 +4,7 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 
 import java.time.OffsetDateTime;
 import lab.bankops.bo.domain.DocumentStatus;
+import lab.bankops.bo.domain.Priority;
 import lab.bankops.bo.store.Client;
 import lab.bankops.bo.store.DocumentView;
 
@@ -41,7 +42,7 @@ final class Fixtures {
     static DocumentView document(long id, DocumentStatus status) {
         OffsetDateTime at = OffsetDateTime.parse("2026-12-11T10:15:30+02:00");
         return new DocumentView(id, CLIENT.id(), "E2E-1", PAYER, PAYEE, "ТОВ «Постачальник»", "12345678", 125050,
-                "UAH", "Оплата за зерно", status, null, status == DocumentStatus.SUBMITTED ? null : "rule:routine-payments",
+                "UAH", "Оплата за зерно", Priority.HIGH, status, null, status == DocumentStatus.SUBMITTED ? null : "rule:routine-payments",
                 null, at, at);
     }
 }

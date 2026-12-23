@@ -32,12 +32,38 @@ class Pain001ParserTest {
         assertThat(order.payeeTaxId().value()).isEqualTo("12345678");
         assertThat(order.amount().minorUnits()).isEqualTo(125050);
         assertThat(order.purpose()).isEqualTo("Оплата за зерно згідно рахунку 17");
+        assertThat(order.priority()).isEqualTo(Priority.NORM);
+    }
+
+    @Test
+    void aBlockSetsThePriorityOfItsTransfersAndATransferMaySetItsOwn() {
+        PaymentInfo urgent = PaymentInfo.of(Transfer.of("E2E-1", "10.00"), Transfer.of("E2E-2", "20.00").withPriority("NORM"))
+                .withPriority("HIGH");
+        PaymentInfo normal = PaymentInfo.of(Transfer.of("E2E-3", "30.00"), Transfer.of("E2E-4", "40.00").withPriority("HIGH"));
+
+        PaymentBatch batch = parse(Pain001Xml.document("MSG-4", "4", "100.00", urgent, normal));
+
+        assertThat(batch.orders()).extracting(PaymentOrder::priority)
+                .containsExactly(Priority.HIGH, Priority.NORM, Priority.NORM, Priority.HIGH);
+    }
+
+    @Test
+    void refusesAPriorityThatIso20022DoesNotKnowWhereItStands() {
+        PaymentInfo block = PaymentInfo.of(Transfer.of("E2E-1", "1.00")).withPriority("URGENT");
+        PaymentInfo transfer = PaymentInfo.of(Transfer.of("E2E-1", "1.00").withPriority("high"));
+
+        assertThatThrownBy(() -> parse(Pain001Xml.document("MSG-5", "1", null, block)))
+                .isInstanceOf(ValidationException.class)
+                .hasMessage("PmtInf[1]/PmtTpInf/InstrPrty: must be HIGH or NORM");
+        assertThatThrownBy(() -> parse(Pain001Xml.document("MSG-5", "1", null, transfer)))
+                .isInstanceOf(ValidationException.class)
+                .hasMessage("PmtInf[1]/CdtTrfTxInf[1]/PmtTpInf/InstrPrty: must be HIGH or NORM");
     }
 
     @Test
     void readsSeveralPaymentInformationBlocksWithTheirOwnPayers() {
         PaymentInfo first = PaymentInfo.of(Transfer.of("E2E-1", "10.00"), Transfer.of("E2E-2", "20.00"));
-        PaymentInfo second = new PaymentInfo("TRF", Pain001Xml.OTHER_PAYER, List.of(Transfer.of("E2E-3", "30.00")));
+        PaymentInfo second = PaymentInfo.of(Transfer.of("E2E-3", "30.00")).withPayer(Pain001Xml.OTHER_PAYER);
 
         PaymentBatch batch = parse(Pain001Xml.document("MSG-2", "3", "60.00", first, second));
 
@@ -113,7 +139,7 @@ class Pain001ParserTest {
 
     @Test
     void refusesOtherPaymentMethods() {
-        PaymentInfo cheque = new PaymentInfo("CHK", Pain001Xml.PAYER, List.of(Transfer.of("E2E-1", "1.00")));
+        PaymentInfo cheque = PaymentInfo.of(Transfer.of("E2E-1", "1.00")).withMethod("CHK");
 
         assertThatThrownBy(() -> parse(Pain001Xml.document("MSG-6", "1", null, cheque)))
                 .isInstanceOf(ValidationException.class)
@@ -164,7 +190,7 @@ class Pain001ParserTest {
         for (int i = 1; i <= Pain001Parser.MAX_ORDERS + 1; i++) {
             transfers.add(Transfer.of("E2E-" + i, "1.00"));
         }
-        PaymentInfo info = new PaymentInfo("TRF", Pain001Xml.PAYER, transfers);
+        PaymentInfo info = PaymentInfo.of(transfers.toArray(Transfer[]::new));
 
         assertThatThrownBy(() -> parse(Pain001Xml.document("MSG-9", "100", null, info)))
                 .isInstanceOf(ValidationException.class)

@@ -2,6 +2,7 @@ package lab.bankops.bo.store;
 
 import java.time.OffsetDateTime;
 import lab.bankops.bo.domain.DocumentStatus;
+import lab.bankops.bo.domain.Priority;
 
 /**
  * A stored payment document as the client and the back office see it.
@@ -21,6 +22,7 @@ public record DocumentView(
         long amountMinor,
         String currency,
         String purpose,
+        Priority priority,
         DocumentStatus status,
         String statusReason,
         String decidedBy,

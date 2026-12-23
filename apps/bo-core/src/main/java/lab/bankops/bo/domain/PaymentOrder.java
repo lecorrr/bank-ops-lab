@@ -10,7 +10,8 @@ public record PaymentOrder(
         String payeeName,
         TaxId payeeTaxId,
         Amount amount,
-        String purpose) {
+        String purpose,
+        Priority priority) {
 
     public PaymentOrder {
         Objects.requireNonNull(endToEndId, "endToEndId");
@@ -20,5 +21,6 @@ public record PaymentOrder(
         Objects.requireNonNull(payeeTaxId, "payeeTaxId");
         Objects.requireNonNull(amount, "amount");
         Objects.requireNonNull(purpose, "purpose");
+        Objects.requireNonNull(priority, "priority");
     }
 }

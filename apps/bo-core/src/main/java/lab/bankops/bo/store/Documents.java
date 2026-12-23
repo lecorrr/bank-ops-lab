@@ -14,7 +14,7 @@ public interface Documents {
     /** Back office: finds any document. */
     Optional<DocumentView> find(long documentId);
 
-    /** Back office: documents in MANUAL, the oldest first. */
+    /** Back office: documents in MANUAL, urgent payments first and among equals the oldest first. */
     List<DocumentView> awaitingReview(int limit);
 
     /** Every status change of the document, the oldest first. */

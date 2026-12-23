@@ -8,6 +8,7 @@ import java.time.temporal.TemporalAccessor;
 import java.util.List;
 import lab.bankops.bo.domain.Amount;
 import lab.bankops.bo.domain.DocumentStatus;
+import lab.bankops.bo.domain.Priority;
 import lab.bankops.bo.store.DocumentView;
 import lab.bankops.bo.store.HistoryEntry;
 
@@ -16,6 +17,7 @@ final class Pages {
 
     private static final DateTimeFormatter TIME =
             DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss").withZone(ZoneId.of("Europe/Kyiv"));
+    private static final String URGENT = " <strong class=\"urgent\">Urgent</strong>";
 
     private Pages() {}
 
@@ -46,7 +48,7 @@ final class Pages {
         StringBuilder rows = new StringBuilder();
         for (DocumentView d : documents) {
             rows.append("<tr><td><a href=\"").append(escape(contextPath)).append("/documents/").append(d.id()).append("\">")
-                    .append(d.id()).append("</a></td>")
+                    .append(d.id()).append("</a>").append(d.priority() == Priority.HIGH ? URGENT : "").append("</td>")
                     .append(cell(d.payerIban()))
                     .append(cell(d.payeeName() + " (" + d.payeeTaxId() + ")"))
                     .append("<td class=\"amount\">").append(amount(d)).append("</td>")
@@ -75,6 +77,7 @@ final class Pages {
                 .append(row("Payee account", d.payeeIban()))
                 .append(row("Amount", amount(d)))
                 .append(row("Purpose", d.purpose()))
+                .append(row("Priority", d.priority() == Priority.HIGH ? "Urgent" : "Normal"))
                 .append(row("Core banking reference", d.cbsReference()))
                 .append("</table>");
         if (d.status() == DocumentStatus.MANUAL) {

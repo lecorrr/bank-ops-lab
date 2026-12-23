@@ -31,8 +31,8 @@ public final class JdbcSubmissions implements Submissions {
             "INSERT INTO submissions (client_id, msg_id, request_sha256) VALUES (?, ?, ?)";
     private static final String INSERT_DOCUMENT = """
             INSERT INTO documents (submission_id, client_id, end_to_end_id, payer_iban, payee_iban,
-                                   payee_name, payee_tax_id, amount_minor, currency, purpose)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'UAH', ?)""";
+                                   payee_name, payee_tax_id, amount_minor, currency, purpose, priority)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'UAH', ?, ?)""";
     private static final String INSERT_HISTORY =
             "INSERT INTO document_history (document_id, from_status, to_status, actor) VALUES (?, NULL, 'SUBMITTED', ?)";
     private static final String INSERT_EVENT =
@@ -126,6 +126,7 @@ public final class JdbcSubmissions implements Submissions {
                 statement.setString(7, order.payeeTaxId().value());
                 statement.setLong(8, order.amount().minorUnits());
                 statement.setString(9, order.purpose());
+                statement.setString(10, order.priority().name());
                 statement.executeUpdate();
                 documents.add(new SubmittedDocument(generatedId(statement), order.endToEndId(), DocumentStatus.SUBMITTED));
             }

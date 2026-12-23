@@ -6,6 +6,7 @@ table { border-collapse: collapse; width: 100%; background: #fff; margin-bottom:
 th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid #e3e3e8; vertical-align: top; }
 th { background: #ececf2; font-weight: 600; }
 td.amount { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.urgent { padding: 1px 6px; border-radius: 4px; background: #b3261e; color: #fff; font-size: 0.8em; }
 .note { padding: 10px 14px; margin-bottom: 16px; border-radius: 6px; background: #e4f3e8; }
 .note.error { background: #fbe4e4; }
 .actions { display: flex; gap: 24px; align-items: flex-end; }
