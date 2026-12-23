@@ -43,7 +43,7 @@ site: build ## The whole lab: desktop, middleware, hosts, applications and monit
 lab: ## Stage 1: prerequisites, secrets, lab CA, downloads, the Oracle Linux hosts
 	$(PLAYBOOK) playbooks/lab.yml
 
-middleware: ## Stage 2: Oracle, RabbitMQ and Consul as Quadlet units
+middleware: ## Stage 2: Oracle, RabbitMQ, Consul and the core banking simulator as Quadlet units
 	$(PLAYBOOK) playbooks/middleware.yml
 
 hosts: ## Stage 3: WildFly, Tomcat, Apache, Nginx, Traefik and Consul agents on the hosts

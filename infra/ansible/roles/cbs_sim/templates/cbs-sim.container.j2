@@ -6,7 +6,7 @@ PartOf={{ lab_target }}
 [Container]
 ContainerName=cbs-sim-{{ item }}
 HostName=cbs-sim-{{ item }}
-Image={{ lab_image_registry }}/cbs-sim:{{ bo_version }}
+Image={{ lab_image_registry }}/cbs-sim:{{ cbs_sim_version }}
 Network={{ bo_environments[item].network }}
 # Loopback only: the admin API injects faults for the incident drills.
 PublishPort=127.0.0.1:{{ bo_environments[item].cbs_admin_port }}:8080

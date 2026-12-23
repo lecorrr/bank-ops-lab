@@ -1,5 +1,3 @@
-b2_services_images: [b2-side, cbs-sim]
-
 # The relay and worker of each environment.
 b2_services_units: >-
   {%- set units = [] -%}

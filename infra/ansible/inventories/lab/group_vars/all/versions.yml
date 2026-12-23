@@ -5,6 +5,9 @@ lab_host_image_name: localhost/bankops/ol9-host
 # Bump when infra/images/ol9-host changes, so the image is built again.
 lab_host_image_tag: "2"
 
+# The core banking simulator, built from services/cbs-sim on the desktop.
+cbs_sim_version: 0.1.0
+
 oracle_image: docker.io/gvenzl/oracle-free:23.26.4-slim
 flyway_image: docker.io/flyway/flyway:13.14.0
 rabbitmq_image: docker.io/library/rabbitmq:4.4.1-management

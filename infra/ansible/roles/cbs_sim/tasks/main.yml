@@ -1,0 +1,61 @@
+# The core banking simulator of each environment. It stands in for a system of the bank, so it is no
+# part of Business Online and comes up with the middleware. Its image is built from services/cbs-sim on
+# every run; layer caching keeps that quick, and the containers restart only when it really changed.
+- name: Build the simulator's image
+  ansible.builtin.shell:
+    cmd: |
+      set -euo pipefail
+      before=$(podman image inspect --format '{{ '{{.Id}}' }}' "$IMAGE" 2>/dev/null || true)
+      podman build --quiet --pull=missing --tag "$IMAGE" "$CONTEXT" > /dev/null
+      after=$(podman image inspect --format '{{ '{{.Id}}' }}' "$IMAGE")
+      if [ "$before" != "$after" ]; then echo rebuilt; fi
+    executable: /bin/bash
+  environment:
+    IMAGE: "{{ lab_image_registry }}/cbs-sim:{{ cbs_sim_version }}"
+    CONTEXT: "{{ lab_repo_root }}/services/cbs-sim"
+  register: cbs_sim_build
+  changed_when: "'rebuilt' in cbs_sim_build.stdout"
+
+- name: Create the simulator data directory
+  ansible.builtin.file:
+    path: "{{ lab_state_dir }}/cbs"
+    state: directory
+    mode: "0755"
+
+- name: Write the simulator's lab accounts
+  ansible.builtin.template:
+    src: accounts.json.j2
+    dest: "{{ lab_state_dir }}/cbs/{{ item }}-accounts.json"
+    mode: "0644"
+  loop: "{{ bo_env_names }}"
+
+- name: Store the simulator admin token
+  containers.podman.podman_secret:
+    name: bankops-{{ item }}-cbs-admin
+    data: "{{ lookup('ansible.builtin.file', lab_secret_prefix ~ item ~ '-cbs-admin') }}"
+    skip_existing: true
+  loop: "{{ bo_env_names }}"
+  no_log: true
+
+- name: Install the simulator units
+  ansible.builtin.template:
+    src: cbs-sim.container.j2
+    dest: "{{ lab_quadlet_dir }}/cbs-sim-{{ item }}.container"
+    mode: "0600"
+  loop: "{{ bo_env_names }}"
+  register: cbs_sim_units
+
+# Quadlet turns the .container files into services on every daemon-reload.
+- name: Let systemd generate the units
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+    scope: user
+
+- name: Start the simulators
+  ansible.builtin.systemd_service:
+    name: cbs-sim-{{ item.item }}.service
+    state: "{{ 'restarted' if item.changed or cbs_sim_build.changed else 'started' }}"
+    scope: user
+  loop: "{{ cbs_sim_units.results }}"
+  loop_control:
+    label: cbs-sim-{{ item.item }}

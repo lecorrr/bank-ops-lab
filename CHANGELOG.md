@@ -13,6 +13,8 @@
   and publish it on the releases page. `make package` builds the same package without a signature,
   and `make fetch` downloads a published one and checks its signature, its commit and every file.
   The lab still installs what `make build` built.
+- The core banking simulator stands for a system of the bank, so it is no part of Business Online and
+  comes up with the middleware.
 
 ## 0.3.0 - 2026-12-23
 
