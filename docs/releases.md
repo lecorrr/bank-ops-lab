@@ -37,8 +37,8 @@ the core banking simulator, which stands in for the bank's own system.
 The [release workflow](../.github/workflows/release.yml) runs every check again, builds the package,
 signs it and publishes it on the repository's
 [releases page](https://github.com/lecorrr/bank-ops-lab/releases). It refuses a tag that does not match
-the version in the sources, and a version without release notes. `make package` builds the same package
-in `dist/`, without a signature.
+the version in the sources, a version without release notes, and one that is published already: a change
+needs the next version. `make package` builds the same package in `dist/`, without a signature.
 
 ## Installing one
 

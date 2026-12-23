@@ -19,8 +19,25 @@ env:
   UV_VERSION: "0.11.32"
 
 jobs:
+  unpublished:
+    name: Look for this version among the published ones
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Stop when it is published already
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" > /dev/null; then
+            echo "::error::$GITHUB_REF_NAME is published, and a version is published once. A change needs the next version."
+            exit 1
+          fi
+
   test:
     name: Checks
+    needs: unpublished
     permissions:
       contents: read
     uses: ./.github/workflows/ci.yml
