@@ -195,7 +195,8 @@ make okd-down
 `make okd-down` starts it again. Filebeat keeps its place in every log until then and sends the
 rest afterwards. Zabbix holds its alerts about the logs, for eight hours from `make okd-up` and
 for 15 minutes from `make okd-down`. `make lab`, `site`, `hosts`, `logging` and `monitoring` need
-log01, so run them after `make okd-down`. What stops is set by `okd_stopped_hosts` in
+log01, so run them after `make okd-down`; `make lab` and `make site` refuse to start beside OKD.
+What stops is set by `okd_stopped_hosts` in
 `infra/ansible/inventories/lab/group_vars/all/okd.yml`.
 
 OKD starts only when it fits: with log01 stopped, the VM's memory and 2 GiB more have to be
@@ -284,6 +285,30 @@ curl --cacert $S/pki/ca.crt -H "Authorization: Bearer $(cat $S/secrets/prod-clie
 
 ## 7. Day to day
 
+When you need the memory for something else:
+
+```bash
+make down    # everything off, OKD too, and it stays off after a reboot
+make up      # everything on again, once it answers
+```
+
+`make down` stops mon01 first, so that Zabbix does not alert about the rest, then the other hosts
+one at a time, then the services. While a host shuts down, what it has in swap comes back into
+memory; where that does not fit, `make down` kills the host instead, and the next start recovers it
+as after a power cut. `make up` starts nothing unless the lab fits, and neither does `make lab`:
+the 10 GiB it uses and 2 GiB more have to be available, and 4 GiB of memory and swap together have
+to remain beside it. `make up` ends once bo-web and the back office answer in both environments. OKD
+stays off until `make okd-up`. `make lab` and `make site` switch the lab on as well.
+
+Both switch one systemd target, on which everything the lab runs on the desktop hangs:
+
+```bash
+systemctl --user status bank-ops-lab.target              # is the lab on, and does it start at boot
+systemctl --user list-dependencies bank-ops-lab.target   # its parts and their state
+```
+
+And while it runs:
+
 ```bash
 systemctl --user list-units 'oracle*' 'rabbit*' 'consul*' 'cbs-sim-*' 'b2-*' mailpit
 journalctl --user -u b2-worker-prod -f           # JSON log lines
@@ -306,13 +331,19 @@ host's own systemd:
 podman exec log01 systemd-run --pipe --wait --quiet /usr/share/logstash/bin/logstash-plugin list
 ```
 
-After a reboot or a power cut everything comes back by itself: lingering keeps your user
-services running without a login, and `bank-ops-lab.target` starts with them and brings the Quadlet
-units and `lab-hosts.service`, which starts the hosts. The hosts are up long before Oracle has
-opened its databases, so for a minute or two bo-web and the back office report not ready and
-Traefik keeps them out. The B2 services wait for `oracle-ready.service`, which turns active once
-Oracle answers its health check; `systemctl --user status oracle-ready` shows when that was.
-`make smoke` then tells you whether it all works again.
+After a reboot or a power cut everything comes back by itself, unless you switched it off:
+lingering keeps your user services running without a login, and `bank-ops-lab.target` starts with
+them and brings the Quadlet units and `lab-hosts.service`, which starts the hosts. The hosts are up
+long before Oracle has opened its databases, so for a minute or two bo-web and the back office
+report not ready and Traefik keeps them out. The B2 services wait for `oracle-ready.service`, which
+turns active once Oracle answers its health check; `systemctl --user status oracle-ready` shows
+when that was. `make up` waits until all of it answers, and `make smoke` then tells you whether a
+payment goes through.
+
+An ordinary shutdown ends the lab the way a power cut does: Ubuntu gives your user session 5
+seconds (`/usr/lib/systemd/system/user@.service.d/timeout.conf`) and then kills what is left, the
+databases among it. They recover on the next start. For a clean end, run `make down` before you
+shut down and `make up` afterwards.
 
 A power cut in the middle of a run can also leave the files written in its last half minute
 empty. Check the repository first, as a pull just before the cut is the likeliest victim:
@@ -371,11 +402,10 @@ limit in place.
 
 ## 8. Starting over
 
-OKD first, as the last step below removes `crc` with the rest. `crc cleanup` undoes what
-`crc setup` changed and asks for your password:
+Switch everything off with `make down`. Then remove OKD first, as the last step below removes `crc`
+with the rest. `crc cleanup` undoes what `crc setup` changed and asks for your password:
 
 ```bash
-make okd-down
 ~/.local/share/bank-ops-lab/bin/crc delete
 ~/.local/share/bank-ops-lab/bin/crc cleanup
 rm ~/.config/systemd/user/{okd,okd-ports}.service ~/.config/systemd/user/crc-daemon.service.wants/okd-ports.service
@@ -384,9 +414,9 @@ rm ~/.config/systemd/user/{okd,okd-ports}.service ~/.config/systemd/user/crc-dae
 Then the lab:
 
 ```bash
-systemctl --user stop 'b2-*' 'cbs-sim-*' 'rabbit*' 'consul*' oracle mailpit
 podman rm -f edge01 app01 app02 bo01 test01 mon01 log01
-rm ~/.config/containers/systemd/{oracle,mailpit,rabbit*,consul*,cbs-sim-*,b2-*}.container
+rm -f ~/.config/containers/systemd/{oracle,mailpit,filebeat-desktop,rabbit*,consul*,cbs-sim-*,b2-*,okd-router-*}.container
+rm -rf ~/.config/systemd/user/{bank-ops-lab.target,bank-ops-lab.target.wants,lab-hosts.service,oracle-ready.service,okd-router.socket,okd-router.service}
 systemctl --user daemon-reload
 podman volume ls -q | grep '^bankops-' | xargs -r podman volume rm
 podman secret ls --format '{{.Name}}' | grep '^bankops-' | xargs -r podman secret rm

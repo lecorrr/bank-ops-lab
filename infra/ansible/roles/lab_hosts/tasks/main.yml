@@ -48,6 +48,11 @@
     subnet: "{{ bo_environments[item].subnet }}"
   loop: "{{ bo_env_names }}"
 
+- name: Require room for what this stage starts
+  ansible.builtin.include_role:
+    name: lab_switch
+    tasks_from: guard
+
 # A host is created once and then only started: podman_container would recreate a container
 # whose settings differ, and that would wipe everything Ansible installed on it. To apply new
 # settings to a host, remove it (podman rm -f <host>) and run the playbooks again.

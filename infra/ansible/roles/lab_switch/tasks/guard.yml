@@ -1,0 +1,40 @@
+# Stops the run when what the lab still has to start does not fit, and names what should run
+# (lab_switch_containers, lab_switch_hosts). Used by make up, and by make lab before it starts hosts.
+
+- name: Find the units of the lab
+  ansible.builtin.include_tasks: units.yml
+  when: lab_switch_units is not defined
+
+- name: Read which containers run
+  ansible.builtin.command: podman ps --format {{ '{{.Names}}' }}
+  register: lab_switch_running
+  changed_when: false
+
+- name: Read whether OKD runs
+  ansible.builtin.systemd_service:
+    name: okd.service
+    scope: user
+  register: lab_switch_okd
+
+- name: Name what should run, without the hosts that stay off beside OKD
+  ansible.builtin.set_fact:
+    lab_switch_containers: "{{ lab_switch_units | difference(['lab-hosts.service']) | map('regex_replace', '\\.service$', '') | list }}"
+    lab_switch_hosts: >-
+      {{ groups['lab_hosts'] | difference(okd_stopped_hosts if lab_switch_okd.status.ActiveState | default('') in ['active', 'activating'] else []) }}
+
+- name: Check that there is memory for what does not run yet, with room to spare
+  vars:
+    lab_switch_wanted: "{{ lab_switch_containers + lab_switch_hosts }}"
+  ansible.builtin.command:
+    argv: >-
+      {{ okd_memory_guard + ['--for=the lab', '--need-mib=' ~ lab_memory_mib]
+         + lab_switch_wanted | intersect(lab_switch_running.stdout_lines) | map('regex_replace', '^', '--running=') | list }}
+  register: lab_switch_room
+  changed_when: false
+  failed_when: false
+  when: lab_switch_wanted | difference(lab_switch_running.stdout_lines) | length > 0
+
+- name: Report what uses the memory the lab needs
+  ansible.builtin.fail:
+    msg: "{{ lab_switch_room.stdout_lines or lab_switch_room.stderr_lines }}"
+  when: lab_switch_room.rc | default(0) != 0

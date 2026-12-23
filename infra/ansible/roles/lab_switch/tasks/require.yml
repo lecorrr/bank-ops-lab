@@ -1,0 +1,31 @@
+# Both directions need every unit of the lab on its target: one that starts with your session by
+# itself would come back at the next boot, whatever the switch says.
+
+- name: Find the units of the lab
+  ansible.builtin.include_tasks: units.yml
+
+- name: Read what starts with your session by itself
+  ansible.builtin.systemd_service:
+    name: default.target
+    scope: user
+  register: lab_switch_session
+
+- name: Read what those units are  # noqa: command-instead-of-module (the module reads one unit at a time)
+  ansible.builtin.command:
+    argv: >-
+      {{ ['systemctl', '--user', 'show', '--property=Id', '--property=Description']
+         + lab_switch_session.status.Wants | split }}
+  register: lab_switch_others
+  changed_when: false
+
+- name: Require every unit of the lab to hang on its target
+  vars:
+    lab_switch_strays: "{{ lab_switch_others.stdout | regex_findall('Id=(\\S+)\\nDescription=bank-ops-lab .') | sort }}"
+  ansible.builtin.assert:
+    that:
+      - "'lab-hosts.service' in lab_switch_units"
+      - lab_switch_strays | length == 0
+    fail_msg: >-
+      Run make site first: it hangs the lab's units on {{ lab_target }}, which make up and make down
+      switch.{{ ' Not on it yet: ' ~ lab_switch_strays | join(', ') ~ '.' if lab_switch_strays else '' }}
+    quiet: true

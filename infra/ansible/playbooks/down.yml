@@ -1,0 +1,21 @@
+- name: Switch the lab off for the next boot
+  hosts: controller
+  gather_facts: false
+  tasks:
+    - name: Keep the lab from starting again
+      ansible.builtin.import_role:
+        name: lab_switch
+        tasks_from: "off"
+
+- name: Stop OKD if it runs
+  ansible.builtin.import_playbook: okd-down.yml
+  when: hostvars[groups['controller'][0]].lab_switch_okd.status.ActiveState | default('') in ['active', 'activating', 'deactivating']
+
+- name: Stop the rest of the lab
+  hosts: controller
+  gather_facts: false
+  tasks:
+    - name: Stop the hosts and the services
+      ansible.builtin.import_role:
+        name: lab_switch
+        tasks_from: down

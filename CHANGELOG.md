@@ -45,6 +45,12 @@
   decides whether it starts at boot. The hosts have a unit of their own there: podman's
   podman-restart.service started them at every boot, stopped or not. An existing lab needs
   `make site` once, which moves its units.
+- `make down` switches the whole lab off, OKD included, and gives its 10 GiB of memory back; it
+  stays off after a reboot. `make up` starts it again and waits until bo-web and the back office
+  answer. Like `make lab`, it starts nothing that does not fit into the desktop's memory.
+- `make down` stops the hosts one at a time, and kills one when what it has in swap would not fit
+  back into memory: five hosts that stopped together on a full desktop froze it. Oracle gets a
+  minute for a clean shutdown instead of podman's 10 seconds.
 - Ansible asks rpm whether a package is installed and runs dnf only for a missing one. dnf loads the
   package lists of every repository first, hundreds of megabytes on every host at once, and a host
   at its memory limit kills it. Its refresh of those lists in the background is off, and the hosts

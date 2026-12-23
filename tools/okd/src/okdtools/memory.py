@@ -1,11 +1,14 @@
 #!/usr/bin/python3
-"""Where the desktop's memory goes, and whether there is room for OKD or another part of the lab.
+"""Where the desktop's memory goes, and whether there is room to start or stop a part of the lab.
 
     okd-memory report     memory per lab container, Docker project and desktop app, and swap
     okd-memory guard --need-mib 10752 --headroom-mib 2048 [--for log01] [--stopping log01]
                           exit 1 with the report when what is about to start does not fit: its
                           memory and the headroom have to be available, and 4 GiB of memory and
                           swap together have to remain beside it
+    okd-memory stoppable log01
+                          exit 1 when there is no room for a clean stop of the container: what it
+                          has in swap comes back into memory while it shuts down
 
 Read-only, and only the standard library, as the desktop's own Python runs it. Your own
 processes count their proportional share of shared memory; other users' processes (root's, for
@@ -29,6 +32,8 @@ MIB = 2**20
 # Memory and free swap together that must remain once something has started. With less, whatever
 # grows next leaves the kernel nothing to move out of the way, and the desktop stops answering.
 RESERVE = 4 * GIB
+# What must stay available while a container shuts down.
+STOP_HEADROOM = GIB
 UNITS = {
     "b": 1,
     "kb": 1e3,
@@ -268,6 +273,32 @@ def guard(desktop: Desktop, start: Starting) -> tuple[int, list[str]]:
     return 1, [f"{why}, so free {free:.1f} GiB first. What uses memory now:", *report(desktop)]
 
 
+def in_swap(desktop: Desktop, container: str) -> int | None:
+    """What the container has in swap, or None when it does not run or the kernel does not say."""
+    code, out = desktop.runner(
+        ["podman", "container", "inspect", "--format", "{{.State.CgroupPath}}", container]
+    )
+    cgroup = out.strip().lstrip("/")
+    if code != 0 or not cgroup:
+        return None
+    try:
+        return int((desktop.root / "sys/fs/cgroup" / cgroup / "memory.swap.current").read_text())
+    except (OSError, ValueError):
+        return None
+
+
+def stoppable(desktop: Desktop, container: str) -> tuple[int, list[str]]:
+    """Whether the container can shut down without taking the last of the memory."""
+    swapped = in_swap(desktop, container)
+    available = desktop.meminfo().get("MemAvailable", 0)
+    has = "an unknown amount" if swapped is None else f"{swapped / GIB:.1f} GiB"
+    fits = available - (swapped or 0) >= STOP_HEADROOM
+    return 0 if fits else 1, [
+        f"{container} has {has} in swap, and {available / GIB:.1f} GiB of memory is available:"
+        f" {'room' if fits else 'too little'} for a clean stop"
+    ]
+
+
 def parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(prog="okd-memory", description=__doc__.splitlines()[0])
     commands = parser.add_subparsers(dest="command", required=True)
@@ -290,6 +321,8 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
         metavar="CONTAINER",
         help="a container of its own that may run already, in part of --need-mib; may repeat",
     )
+    stoppable_parser = commands.add_parser("stoppable", help="exit 1 when a clean stop has no room")
+    stoppable_parser.add_argument("container", help="the container that is about to stop")
     args = parser.parse_args(argv)
     if args.command == "guard" and (args.need_mib <= 0 or args.headroom_mib < 0 or not args.name):
         parser.error("--need-mib must be positive, --headroom-mib not negative and --for not empty")
@@ -302,6 +335,10 @@ def main(argv: list[str] | None = None, desktop: Desktop | None = None) -> int:
     if args.command == "report":
         print("\n".join(report(desktop)))
         return 0
+    if args.command == "stoppable":
+        code, lines = stoppable(desktop, args.container)
+        print("\n".join(lines))
+        return code
     start = Starting(args.name, args.need_mib * MIB, args.headroom_mib * MIB, args.stopping, args.running)
     code, lines = guard(desktop, start)
     print("\n".join(lines))

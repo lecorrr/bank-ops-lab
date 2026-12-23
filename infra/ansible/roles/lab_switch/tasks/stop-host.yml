@@ -1,0 +1,20 @@
+# While a host shuts down, what it has in swap comes back into memory. Where that does not fit it is
+# killed instead, as in a power cut, which every part of the lab recovers from.
+
+- name: Check that there is room for a clean stop, {{ lab_switch_host }}
+  ansible.builtin.command:
+    argv: [/usr/bin/python3, -I, "{{ lab_repo_root }}/tools/okd/src/okdtools/memory.py", stoppable, "{{ lab_switch_host }}"]
+  register: lab_switch_room
+  changed_when: false
+  failed_when: lab_switch_room.rc not in [0, 1]
+
+- name: Stop {{ lab_switch_host }}
+  ansible.builtin.command: podman stop --time {{ 60 if lab_switch_room.rc == 0 else 0 }} {{ lab_switch_host }}
+  register: lab_switch_host_stop
+  changed_when: true
+  failed_when: false
+
+- name: Keep the error, in case it still runs at the end
+  ansible.builtin.set_fact:
+    lab_switch_errors: "{{ lab_switch_errors | default([]) + [lab_switch_host_stop.stderr] }}"
+  when: lab_switch_host_stop.rc != 0

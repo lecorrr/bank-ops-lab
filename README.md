@@ -44,6 +44,9 @@ make smoke ENV=prod    # one payment end to end through the edge
 make smoke ENV=test
 ```
 
+The lab uses about 10 GiB of memory and starts at boot. `make down` switches it off, also for the
+next boot, and `make up` brings it back.
+
 Step by step, with the URLs and where the generated credentials live: [docs/setup.md](docs/setup.md).
 OKD is separate and runs on demand (`make okd-setup` once, then `make okd-up` and `make okd-down`):
 section 5 there. `make okd-up` also builds and deploys test's bo-web on it, and test's edge sends

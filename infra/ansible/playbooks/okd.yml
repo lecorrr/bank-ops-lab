@@ -3,6 +3,20 @@
   hosts: controller
   gather_facts: false
   pre_tasks:
+    - name: Read whether the lab is on
+      ansible.builtin.systemd_service:
+        name: "{{ lab_target }}"
+        scope: user
+      register: lab_target_unit
+      tags: [app]
+
+    - name: Require the lab to be on
+      ansible.builtin.assert:
+        that: lab_target_unit.status.ActiveState | default('') == 'active'
+        fail_msg: "The lab is off, and bo-web on OKD needs its Oracle, its Consul and its edge. Run make up first."
+        quiet: true
+      tags: [app]
+
     - name: Require what bo-web's image is made of
       ansible.builtin.import_role:
         name: okd_bo_web

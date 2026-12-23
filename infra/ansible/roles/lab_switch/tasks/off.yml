@@ -1,0 +1,22 @@
+# The first step of make down: from here on nothing of the lab starts at boot, so a power cut in the
+# middle leaves it off, and the stop of OKD does not start log01 again.
+
+- name: Require the lab's units
+  ansible.builtin.include_tasks: require.yml
+
+- name: Switch the lab off for the next boot
+  ansible.builtin.systemd_service:
+    name: "{{ lab_target }}"
+    enabled: false
+    scope: user
+
+- name: Read whether OKD runs
+  ansible.builtin.systemd_service:
+    name: okd.service
+    scope: user
+  register: lab_switch_okd
+
+- name: Read how much memory is available, in GiB
+  ansible.builtin.command: awk '/^MemAvailable/ { printf "%.1f", $2 / 1048576 }' /proc/meminfo
+  register: lab_switch_memory_before
+  changed_when: false

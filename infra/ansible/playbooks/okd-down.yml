@@ -26,10 +26,18 @@
         state: stopped
         scope: user
 
+    - name: Read whether the lab is switched on
+      ansible.builtin.systemd_service:
+        name: "{{ lab_target }}"
+        scope: user
+      register: lab_target_unit
+
+    # Not in make down, nor when the lab is off already.
     - name: Start the lab hosts again that stopped for OKD
       ansible.builtin.include_role:
         name: okd_cluster
         tasks_from: resume
+      when: lab_target_unit.status.UnitFileState | default('') != 'disabled'
 
     - name: Require that nothing CRC forwarded is left listening beyond loopback
       ansible.builtin.command:

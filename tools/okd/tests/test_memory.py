@@ -248,7 +248,54 @@ def test_a_part_of_the_lab_that_uses_more_than_expected_needs_nothing_more(tmp_p
     )
 
 
-def test_main_prints_the_report_and_the_guard(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def with_swapped(desktop: Desktop, swapped: str | None) -> Desktop:
+    """The desktop with log01 in a cgroup that has this much in swap."""
+    scope = f"{USER}/user.slice/libpod-0a1b.scope"
+    cgroup = desktop.root / "sys/fs/cgroup" / scope.lstrip("/")
+    cgroup.mkdir(parents=True)
+    if swapped is not None:
+        (cgroup / "memory.swap.current").write_text(swapped)
+
+    def runner(argv: list[str]) -> tuple[int, str]:
+        assert argv[:3] == ["podman", "container", "inspect"]
+        return (0, f"{scope}\n") if argv[-1] == "log01" else (125, "no such container")
+
+    return Desktop(desktop.root, runner)
+
+
+@pytest.mark.parametrize(
+    ("available_gib", "swapped_gib", "code"),
+    [(5.0, 0.0, 0), (5.0, 3.9, 0), (5.0, 4.1, 1), (0.9, 0.0, 1), (1.0, 0.0, 0)],
+)
+def test_a_container_stops_cleanly_only_with_room_for_what_it_has_in_swap(
+    tmp_path: Path, available_gib: float, swapped_gib: float, code: int
+) -> None:
+    desktop = fake_desktop(tmp_path, available_kb=int(available_gib * 2**20))
+    desktop = with_swapped(desktop, f"{int(swapped_gib * GIB)}\n")
+
+    got, lines = memory.stoppable(desktop, "log01")
+
+    room = "too little" if code else "room"
+    assert got == code
+    assert lines == [
+        f"log01 has {swapped_gib:.1f} GiB in swap, and {available_gib:.1f} GiB of memory is available:"
+        f" {room} for a clean stop"
+    ]
+
+
+@pytest.mark.parametrize(("container", "swapped"), [("log01", None), ("log01", "max\n"), ("gone", "0\n")])
+def test_swap_that_cannot_be_read_is_named_as_unknown(
+    tmp_path: Path, container: str, swapped: str | None
+) -> None:
+    desktop = with_swapped(fake_desktop(tmp_path), swapped)
+
+    code, lines = memory.stoppable(desktop, container)
+
+    assert code == 0
+    assert lines[0].startswith(f"{container} has an unknown amount in swap, and 10.6 GiB of memory")
+
+
+def test_main_prints_what_each_command_finds(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     desktop = fake_desktop(tmp_path)
     assert memory.main(["report"], desktop) == 0
     assert capsys.readouterr().out.startswith("memory   30.0 GiB in all")
@@ -261,6 +308,8 @@ def test_main_prints_the_report_and_the_guard(tmp_path: Path, capsys: pytest.Cap
     assert capsys.readouterr().out == "10.6 GiB available: log01 takes 4.0 GiB and 6.6 GiB stays free\n"
     assert memory.main(["guard", *sizes, "--running", "log01", "--running", "oracle"], desktop) == 0
     assert "the OKD VM takes 5.4 GiB more" in capsys.readouterr().out
+    assert memory.main(["stoppable", "log01"], with_swapped(desktop, "0\n")) == 0
+    assert capsys.readouterr().out.endswith("room for a clean stop\n")
 
 
 @pytest.mark.parametrize(

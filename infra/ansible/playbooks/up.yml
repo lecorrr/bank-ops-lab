@@ -1,0 +1,8 @@
+- name: Switch the lab on and wait until it answers
+  hosts: controller
+  gather_facts: false
+  tasks:
+    - name: Start the lab
+      ansible.builtin.import_role:
+        name: lab_switch
+        tasks_from: up

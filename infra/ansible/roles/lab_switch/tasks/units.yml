@@ -1,0 +1,9 @@
+- name: Read what hangs on the lab's target
+  ansible.builtin.systemd_service:
+    name: "{{ lab_target }}"
+    scope: user
+  register: lab_switch_target
+
+- name: Keep the units of the lab
+  ansible.builtin.set_fact:
+    lab_switch_units: "{{ lab_switch_target.status.Wants | default('') | split | sort }}"

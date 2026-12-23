@@ -9,7 +9,7 @@ PLAYBOOK := cd infra/ansible && uv run --locked ansible-playbook
 CRC := $(HOME)/.local/share/bank-ops-lab/bin/crc
 
 .PHONY: help check lint-ansible build site lab middleware hosts apps logging monitoring telegram smoke \
-	okd-setup okd-up okd-smoke okd-down okd-image
+	up down okd-setup okd-up okd-smoke okd-down okd-image
 
 help: ## List the targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-13s %s\n", $$1, $$2}'
@@ -23,7 +23,8 @@ check: ## Everything the pipeline runs (Oracle and RabbitMQ tests skip unless TE
 
 lint-ansible: ## ansible-lint and a syntax check of every playbook
 	cd infra/ansible && uv run --locked ansible-lint
-	$(PLAYBOOK) --syntax-check playbooks/site.yml playbooks/okd.yml playbooks/okd-down.yml playbooks/okd-image.yml
+	$(PLAYBOOK) --syntax-check playbooks/site.yml playbooks/up.yml playbooks/down.yml \
+		playbooks/okd.yml playbooks/okd-down.yml playbooks/okd-image.yml
 
 build: ## Build the two WARs that the apps playbook deploys
 	cd apps && ./mvnw -B -ntp -DskipITs package
@@ -54,6 +55,12 @@ telegram: ## Connect Zabbix alerts to a Telegram bot (asks for its token), then 
 
 smoke: ## A payment end to end through the edge: make smoke ENV=prod|test
 	uv run tools/smoke.py --env $(ENV)
+
+down: ## Switch the whole lab off, OKD included; it stays off after a reboot, until make up
+	$(PLAYBOOK) playbooks/down.yml
+
+up: ## Switch the lab on again and wait until it answers; from then on it starts at boot
+	$(PLAYBOOK) playbooks/up.yml
 
 okd-setup: ## OKD, once per desktop: CRC and its settings, then crc setup (asks for your password)
 	$(PLAYBOOK) playbooks/okd.yml --tags host

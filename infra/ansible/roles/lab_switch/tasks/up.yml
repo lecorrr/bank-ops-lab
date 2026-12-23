@@ -1,0 +1,68 @@
+# Switches the lab on and starts it the way a boot does, everything at once, and then waits until it
+# answers. The parts find each other by themselves: that is what brings them back after a power cut.
+
+- name: Require the lab's units
+  ansible.builtin.include_tasks: require.yml
+
+- name: Require room for it
+  ansible.builtin.include_tasks: guard.yml
+
+- name: Switch the lab on
+  ansible.builtin.systemd_service:
+    name: "{{ lab_target }}"
+    enabled: true
+    scope: user
+
+# By name as well, for a unit that was stopped alone while the target runs. systemctl returns once
+# all of them have started or given up; the B2 services wait for Oracle.
+- name: Start the services and the hosts (a few minutes)  # noqa: command-instead-of-module (one job for all of them)
+  ansible.builtin.command:
+    argv: "{{ ['systemctl', '--user', 'start', lab_target] + lab_switch_units }}"
+  changed_when: lab_switch_room is not skipped
+  failed_when: false
+
+- name: Start the hosts that were stopped alone
+  ansible.builtin.command:
+    argv: "{{ ['podman', 'start'] + lab_switch_hosts }}"
+  changed_when: false
+
+# systemd starts a service that failed on its first try again a few seconds later.
+- name: Read which units run, until all of them do
+  ansible.builtin.command:
+    argv: "{{ ['systemctl', '--user', 'is-active'] + lab_switch_units }}"
+  register: lab_switch_active
+  changed_when: false
+  failed_when: false
+  retries: 12
+  delay: 10
+  until: lab_switch_active.stdout_lines | unique == ['active']
+
+- name: Require every service to run
+  vars:
+    lab_switch_failed: >-
+      {{ lab_switch_units | zip(lab_switch_active.stdout_lines) | rejectattr('1', 'equalto', 'active')
+         | map('first') | map('regex_replace', '\.service$', '') | list }}
+  ansible.builtin.assert:
+    that: lab_switch_failed | length == 0
+    fail_msg: >-
+      {{ lab_switch_failed | join(', ') }} did not start. The reason is in the journal:
+      journalctl --user {{ lab_switch_failed | map('regex_replace', '^', '-u ') | join(' ') }} --since -15min
+    quiet: true
+
+- name: Wait until bo-web and the back office are ready through both edges
+  ansible.builtin.uri:
+    url: "https://{{ bo_environments[item.0][item.1.host] }}:{{ bo_environments[item.0].edge_port }}/{{ item.1.app }}/health/ready"
+    ca_path: "{{ lab_state_dir }}/pki/ca.crt"
+  loop: "{{ bo_env_names | product([{'app': 'bo-web', 'host': 'web_host'}, {'app': 'backoffice', 'host': 'backoffice_host'}]) }}"
+  loop_control:
+    label: "{{ item.1.app }}, {{ item.0 }}"
+  register: lab_switch_ready
+  retries: 60
+  delay: 5
+  until: lab_switch_ready.status == 200
+
+- name: Say what is on
+  ansible.builtin.debug:
+    msg:
+      - The lab is on, and starts at boot again. bo-web and the back office answer in {{ bo_env_names | join(' and ') }}.
+      - make smoke sends a payment through it. make down switches it off.

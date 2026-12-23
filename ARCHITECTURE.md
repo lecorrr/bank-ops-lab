@@ -417,6 +417,11 @@ workflow does not allow.
   creating the databases, so one boot lost 20 minutes and ended with a healthy database stopped.
   Its readiness is `oracle-ready.service`, a oneshot that runs the health check: the B2 services
   start after it, Ansible waits for it, and its timeout leaves Oracle running.
+- **One systemd target switches the lab.** Everything it runs on the desktop hangs on
+  `bank-ops-lab.target`, so whether the lab starts at boot is one setting, which `make down` and
+  `make up` change. The hosts have a unit for that, `lab-hosts.service`, and the restart policy
+  `unless-stopped`: podman's own podman-restart.service starts every container with the policy
+  `always` at each boot, also one that was stopped on purpose.
 - **Ops owns the messaging topology.** Exchanges, quorum queues, bindings and the
   delivery-limit policy are declared by Ansible through the management API. The services only
   check that they exist, and their RabbitMQ user cannot declare anything.

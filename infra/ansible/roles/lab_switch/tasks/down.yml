@@ -1,0 +1,58 @@
+# Stops the lab once it is switched off (off.yml) and OKD is gone. mon01 goes first, so that Zabbix
+# does not alert about the rest. The hosts stop one at a time: five at once, with most of their
+# memory in swap, have frozen the desktop.
+
+- name: Read which containers run
+  ansible.builtin.command: podman ps --format {{ '{{.Names}}' }}
+  register: lab_switch_running
+  changed_when: false
+
+- name: Stop the hosts that run, mon01 first
+  ansible.builtin.include_tasks: stop-host.yml
+  loop: "{{ (groups['monitoring'] + groups['lab_hosts']) | unique | select('in', lab_switch_running.stdout_lines) }}"
+  loop_control:
+    loop_var: lab_switch_host
+
+# Each unit by name as well: a unit that was started alone runs while the target does not.
+- name: Stop the services, and Oracle after the B2 services  # noqa: command-instead-of-module (one job for all of them, in their order)
+  ansible.builtin.command:
+    argv: "{{ ['systemctl', '--user', 'stop', lab_target] + lab_switch_units }}"
+  register: lab_switch_stop
+  changed_when: true
+  failed_when: false
+
+- name: Read what still runs
+  ansible.builtin.command: podman ps --format {{ '{{.Names}}' }}
+  register: lab_switch_left
+  changed_when: false
+
+- name: Require the lab to be off
+  vars:
+    lab_switch_names: "{{ groups['lab_hosts'] + lab_switch_units | map('regex_replace', '\\.service$', '') | list }}"
+    lab_switch_still: "{{ lab_switch_left.stdout_lines | intersect(lab_switch_names) }}"
+  ansible.builtin.assert:
+    that: lab_switch_still | length == 0
+    fail_msg: >-
+      {{ lab_switch_still | join(', ') }} did not stop: {{ ([lab_switch_stop.stderr] + lab_switch_errors | default([]))
+      | select | join(' / ') or 'nothing says why' }}. Run make down again.
+    quiet: true
+
+# AppArmor keeps podman from ending pasta, the process behind its rootless network, so the last
+# container to stop reports an error although it has stopped, and its unit counts as failed.
+# pasta ends by itself.
+- name: Forget the failure of the unit that stopped last
+  ansible.builtin.command:
+    argv: "{{ ['systemctl', '--user', 'reset-failed'] + lab_switch_units }}"
+  changed_when: false
+  failed_when: false
+
+- name: Read how much memory is available now, in GiB
+  ansible.builtin.command: awk '/^MemAvailable/ { printf "%.1f", $2 / 1048576 }' /proc/meminfo
+  register: lab_switch_memory_after
+  changed_when: false
+
+- name: Report what that gave back
+  ansible.builtin.debug:
+    msg:
+      - The lab is off, and stays off after a reboot. make up brings it back.
+      - "Memory available: {{ lab_switch_memory_after.stdout }} GiB, before {{ lab_switch_memory_before.stdout }}."
