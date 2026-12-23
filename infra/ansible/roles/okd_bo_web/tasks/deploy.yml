@@ -89,29 +89,61 @@
 - name: Report why bo-web did not start
   when: okd_bo_web_rollout.rc != 0
   block:
-    - name: Read the pods, their events and their last log lines
+    - name: Read the state of its pods
       ansible.builtin.command:
-        argv: "{{ [okd_oc] + item + ['--namespace=' ~ okd_bo_web_namespace] }}"
+        argv:
+          - "{{ okd_oc }}"
+          - get
+          - pods
+          - --namespace={{ okd_bo_web_namespace }}
+          - --selector=app.kubernetes.io/name=bo-web
+          - --output=wide
       environment: "{{ okd_bo_web_oc_env }}"
-      loop:
-        - [get, pods, --selector=app.kubernetes.io/name=bo-web, --output=wide]
-        - - get
-          - events
-          - --field-selector=type=Warning
-          - --sort-by=.lastTimestamp
-          - '--output=jsonpath={range .items[*]}{.involvedObject.name}: {.reason}: {.message}{"\n"}{end}'
-        - [logs, --selector=app.kubernetes.io/name=bo-web, --tail=12, --prefix]
-      loop_control:
-        label: "{{ item[:2] | join(' ') }}"
-      register: okd_bo_web_why
+      register: okd_bo_web_pods
       changed_when: false
       failed_when: false
 
+    - name: Read the warnings of the namespace
+      ansible.builtin.command:
+        argv:
+          - "{{ okd_oc }}"
+          - get
+          - events
+          - --namespace={{ okd_bo_web_namespace }}
+          - --field-selector=type=Warning
+          - --sort-by=.metadata.creationTimestamp
+          - '--output=jsonpath={range .items[*]}{.involvedObject.kind}/{.involvedObject.name}: {.reason}: {.message}{"\n"}{end}'
+      environment: "{{ okd_bo_web_oc_env }}"
+      register: okd_bo_web_events
+      changed_when: false
+      failed_when: false
+
+    - name: Read the last log lines of the pods that are not ready
+      ansible.builtin.command:
+        argv: ["{{ okd_oc }}", logs, "{{ item }}", "--namespace={{ okd_bo_web_namespace }}", --tail=300, --prefix]
+      environment: "{{ okd_bo_web_oc_env }}"
+      loop: "{{ okd_bo_web_pods.stdout_lines | select('search', ' 0/1 ') | map('split') | map('first') | list }}"
+      register: okd_bo_web_logs
+      changed_when: false
+      failed_when: false
+
+    # The warnings of pods that are gone belong to an earlier rollout. Of the log, the probes'
+    # requests are left out, and of a stack trace everything but the last cause.
     - name: Stop with what they say
+      vars:
+        okd_bo_web_pod_names: "{{ okd_bo_web_pods.stdout_lines[1:] | map('split') | map('first') | join('|') }}"
+        okd_bo_web_warnings: >-
+          {{ okd_bo_web_events.stdout_lines
+             | select('match', '(?!Pod/)|Pod/(' ~ okd_bo_web_pod_names ~ '): ') | list }}
+        okd_bo_web_last_lines: >-
+          {{ okd_bo_web_logs.results | map(attribute='stdout_lines', default=[]) | flatten
+             | reject('search', 'io.undertow.accesslog')
+             | map('regex_replace', '"threadName".*Caused by: ([^\\]+).*', '"cause":"\1"}')
+             | map('regex_replace', '"sequence".*?(?="level")|,"threadName".*', '') | list }}
       ansible.builtin.fail:
         msg: >-
-          {{ [okd_bo_web_rollout.stderr or okd_bo_web_rollout.stdout] + okd_bo_web_why.results[0].stdout_lines
-             + okd_bo_web_why.results[1].stdout_lines[-10:] + okd_bo_web_why.results[2].stdout_lines[-24:] }}
+          {{ [okd_bo_web_rollout.stderr or okd_bo_web_rollout.stdout] + okd_bo_web_pods.stdout_lines
+             + okd_bo_web_warnings[-10:] + okd_bo_web_last_lines[-12:] }}
 
 # The API checks that the router may read the certificate's Secret, a right that is as new as the
 # namespace on the first run.

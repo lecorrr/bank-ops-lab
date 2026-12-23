@@ -426,13 +426,15 @@ rm -rf ~/.local/share/bank-ops-lab
   A pull that failed is the VM's way out to quay.io: run it again. A failed `jboss-cli.sh` step
   names the line of `roles/wildfly/templates/bo-server.cli.j2` or `bo-image.cli.j2` it refused.
 - **`make okd-up` fails at "Stop with what they say".** bo-web's pods did not become ready in five
-  minutes; the message has their state, their warnings and their last log lines. "database health
-  check failed" means they do not reach Oracle, so check that first
-  (`systemctl --user status oracle oracle-ready`), then the way there:
-  `oc get adminnetworkpolicy bankops-oracle -o yaml`, and the node's rule with the command above.
-  "Insufficient memory" means that other pods have reserved the VM's memory, whether they use it or
-  not. `oc describe node crc` lists what each one reserved, and `okd_bo_web_memory_request` is
-  bo-web's share.
+  minutes; the message has their state, their warnings, and the last log lines of those that are not
+  ready. Pods of an earlier release keep serving meanwhile; if there are none, the next run starts
+  over.
+  - "database health check failed" means they do not reach Oracle, and the line before it has the
+    reason. Check Oracle first (`systemctl --user status oracle oracle-ready`), then the way there:
+    `oc get adminnetworkpolicy bankops-oracle -o yaml`, and the node's rule with the command above.
+  - "Insufficient memory" means that other pods have reserved the VM's memory, whether they use it
+    or not. `oc describe node crc` lists what each one reserved, and `okd_bo_web_memory_request` is
+    bo-web's share.
 - **`make okd-up` fails at "Require Consul's check to pass".** The pods answer through OKD's router,
   as an earlier step has just checked, but not on the way from test01, whose own bo-web goes on
   serving. The message has what Consul's check got. "no such host" or "connection refused" means
