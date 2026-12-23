@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 - 2026-12-23
+
+OKD: a single-node OKD 4.22 runs beside the lab on demand, with test's bo-web on it behind the
+same edge, and the whole lab switches off and on with one command.
 
 - OKD 4.22 on a single node through CRC 2.64.0, started on demand: `make okd-setup` once, then
   `make okd-up` and `make okd-down`. CRC is checked against a SHA-256 pinned in the repository,

@@ -75,6 +75,5 @@ restrictions: a UID the image does not know, no capabilities, a read-only root f
 
 ## Roadmap
 
-- 0.3: OKD 4 on a single node, with bo-web deployed there as well
 - 0.4: vendor-style releases rolled from test to prod with a database migration, a smoke test and rollback
 - 0.5: incident drills with runbooks and postmortems
