@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- [Postmortems](docs/postmortems) of two incidents of the lab: the desktop that froze when log01 started
+  again, and the shutdowns that ended every database like a power cut.
 - The examples with `curl` in the setup guide keep tokens and passwords off the command line.
 
 ## 0.4.0 - 2026-12-24
