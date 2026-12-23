@@ -33,12 +33,15 @@ class StepError(ReleaseError):
 
 
 def execute(argv: list[str], directory: Path, log: Path) -> int:
+    # uv sets it for what it starts, this program included, and the uv of the next command warns about it.
+    environment = {name: value for name, value in os.environ.items() if name != "VIRTUAL_ENV"}
     with log.open("a", encoding="utf-8") as file:
         file.write(f"$ {' '.join(argv)}\n")
         file.flush()
         with subprocess.Popen(
             argv,
             cwd=directory,
+            env=environment,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,

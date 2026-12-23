@@ -384,6 +384,16 @@ def test_a_record_that_is_none_is_an_error(environments: Environments, root: Pat
         environments.deployments()
 
 
+def test_a_command_does_not_hear_of_the_environment_that_uv_runs_this_in(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("VIRTUAL_ENV", "/repo/tools/release/.venv")
+    monkeypatch.setenv("BANKOPS_LAB_STATE", "/state")
+    deploying.execute(["sh", "-c", "echo ${VIRTUAL_ENV-none} $BANKOPS_LAB_STATE"], tmp_path, tmp_path / "log")
+
+    assert capsys.readouterr().out == "none /state\n"
+
+
 def test_what_a_command_prints_goes_to_the_terminal_and_the_log(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
