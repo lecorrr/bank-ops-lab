@@ -161,7 +161,7 @@ host.name : desktop and systemd.user_unit : b2-worker-prod.service
 The node's API is published too, over HTTPS with the lab CA's certificate:
 
 ```bash
-curl --cacert $S/pki/ca.crt -u "elastic:$(cat $S/secrets/elasticsearch-elastic)" \
+curl --cacert $S/pki/ca.crt -K <(echo "user = elastic:$(cat $S/secrets/elasticsearch-elastic)") \
      'https://127.0.0.1:19200/_cluster/health?pretty'
 ```
 
@@ -284,7 +284,7 @@ Upload a document by hand, as client 40000001:
 
 ```bash
 S=~/.local/share/bank-ops-lab
-curl --cacert $S/pki/ca.crt -H "Authorization: Bearer $(cat $S/secrets/prod-client-40000001)" \
+curl --cacert $S/pki/ca.crt -H @<(echo "Authorization: Bearer $(cat $S/secrets/prod-client-40000001)") \
      -H 'Content-Type: application/xml' --data-binary @payment.xml \
      https://bo.localhost:8443/bo-web/api/v1/documents
 ```

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The examples with `curl` in the setup guide keep tokens and passwords off the command line.
+
 ## 0.4.0 - 2026-12-24
 
 Releases: Business Online comes as signed packages. One command installs one in test and then in prod,
