@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.5.0 - 2026-12-24
+
+Incidents: the lab can be broken on purpose. A drill leaves a client's complaint, a runbook leads from
+there to the cause and the repair, and a postmortem says what has to change.
 
 - `make drill` causes one of five incidents in the running lab, in the database, RabbitMQ, the edge or
   a release, and prints what a client reports, with their payment file if it is about one.

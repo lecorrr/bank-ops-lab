@@ -83,4 +83,4 @@ image does not know, no capabilities, a read-only root file system.
 
 ## Roadmap
 
-- 0.5: incident drills with runbooks and postmortems
+- 0.6: what the [postmortems](docs/postmortems) ask for
