@@ -33,6 +33,7 @@ lab_secrets_per_env:
   - {name: db-web, kind: password}
   - {name: db-backoffice, kind: password}
   - {name: db-b2, kind: password}
+  - {name: db-support, kind: password}
   - {name: rabbitmq-admin, kind: password}
   - {name: rabbitmq-b2, kind: password}
   - {name: rabbitmq-zabbix, kind: password}

@@ -61,7 +61,7 @@ jobs:
 
       - name: Generate throwaway database passwords
         run: |
-          for name in SYS OWNER WEB BACKOFFICE B2 ZABBIX; do
+          for name in SYS OWNER WEB BACKOFFICE B2 SUPPORT ZABBIX; do
             value="P$(openssl rand -hex 12)"
             echo "::add-mask::$value"
             echo "ORACLE_${name}_PASSWORD=$value" >> "$GITHUB_ENV"
@@ -138,6 +138,7 @@ jobs:
             echo "DEFINE web_password = '$ORACLE_WEB_PASSWORD'"
             echo "DEFINE backoffice_password = '$ORACLE_BACKOFFICE_PASSWORD'"
             echo "DEFINE b2_password = '$ORACLE_B2_PASSWORD'"
+            echo "DEFINE support_password = '$ORACLE_SUPPORT_PASSWORD'"
             cat db/admin/app_users.sql
           } | docker exec -i oracle sqlplus -s -l /nolog
           docker run --rm --network host -e FLYWAY_PASSWORD -v "$PWD/db/migrations:/flyway/sql:ro" "$FLYWAY_IMAGE" \

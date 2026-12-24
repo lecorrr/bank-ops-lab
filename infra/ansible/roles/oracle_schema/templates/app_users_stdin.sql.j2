@@ -5,4 +5,5 @@ DEFINE owner_password = '{{ lookup('ansible.builtin.file', lab_secret_prefix ~ i
 DEFINE web_password = '{{ lookup('ansible.builtin.file', lab_secret_prefix ~ item ~ '-db-web') }}'
 DEFINE backoffice_password = '{{ lookup('ansible.builtin.file', lab_secret_prefix ~ item ~ '-db-backoffice') }}'
 DEFINE b2_password = '{{ lookup('ansible.builtin.file', lab_secret_prefix ~ item ~ '-db-b2') }}'
+DEFINE support_password = '{{ lookup('ansible.builtin.file', lab_secret_prefix ~ item ~ '-db-support') }}'
 {{ lookup('ansible.builtin.file', lab_repo_root ~ '/db/admin/app_users.sql') }}
