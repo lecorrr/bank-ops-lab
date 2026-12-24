@@ -12,6 +12,7 @@ from pathlib import Path
 import oracledb
 import pytest
 
+from bodrill.desktop import run
 from bodrill.lab import REPO
 from bodrill.oracle import COPY, JOB, Database
 
@@ -23,6 +24,8 @@ RUNBOOKS = [path for path in sorted((REPO / "docs/runbooks").glob("*.md")) if "`
 NO_LOCK = {"OLDEST_SECONDS": 0, "WAITING": 0, "LOCKS": "none"}
 RESOURCE_BUSY = 54
 NO_ROOM_FOR_TABLE, NO_ROOM_FOR_INDEX = 1653, 1654
+#: The container, which the lab and the pipeline call the same.
+ORACLE = "oracle"
 
 
 class Dba:
@@ -245,3 +248,27 @@ def test_what_a_runbook_asks_the_database_is_sql(dba: Dba, runbook: Path) -> Non
 
     assert harmless
     assert {text: dba.refusal(text) for text in harmless} == dict.fromkeys(harmless, 0)
+
+
+def _start_oracle(within_s: float = 300) -> None:
+    run(["docker", "start", ORACLE])
+    deadline = time.monotonic() + within_s
+    while run(["docker", "inspect", "--format", "{{.State.Health.Status}}", ORACLE]).strip() != "healthy":
+        assert time.monotonic() < deadline, "Oracle has not come back"
+        time.sleep(1)
+
+
+def test_zabbix_tells_a_power_cut_from_a_shutdown(dba: Dba, zabbix: Zabbix) -> None:
+    dba.submit(100)
+    run(["docker", "kill", ORACLE])
+    _start_oracle()
+    after_a_kill = zabbix.ask("recovery")
+
+    run(["docker", "stop", "--time", "120", ORACLE])
+    _start_oracle()
+    after_a_shutdown = zabbix.ask("recovery")
+
+    said = "grep -i -B1 recover $(find /opt/oracle/diag -name 'alert_*.log') | tail -n 60"
+    assert (after_a_kill["RECOVERIES"], after_a_shutdown["RECOVERIES"]) == (1, 0), run(
+        ["docker", "exec", ORACLE, "sh", "-c", said]
+    )
