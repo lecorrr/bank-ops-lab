@@ -1,11 +1,14 @@
 # Changelog
 
-## Unreleased
+## 0.6.0 - 2026-12-24
 
-What the postmortems ask for.
+What the postmortems ask for: a small cause stops less, an alert names the cause, and certificates and lost
+messages take care of themselves.
 
 - Business Online 0.3.0 keeps outages small ([apps/CHANGELOG.md](apps/CHANGELOG.md)): a lock in the
-  database stops the uploads and nothing else, and a message that gets lost is sent again.
+  database stops the uploads and nothing else, and a message that gets lost is sent again. The same lock
+  [before](docs/postmortems/2026-12-24-uploads-hang.md) and
+  [after](docs/postmortems/2026-12-24-uploads-hang-2.md).
 - A client gets 503 while no node of bo-web or of the back office is ready, and no longer 404, which
   says that there is no such payment.
 - The lab's certificates renew themselves: a timer runs the new `make certificates` every day, which
