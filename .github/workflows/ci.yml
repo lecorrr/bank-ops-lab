@@ -180,6 +180,7 @@ jobs:
         env:
           TEST_ORACLE_OWNER_PASSWORD: ${{ env.ORACLE_OWNER_PASSWORD }}
           TEST_ORACLE_B2_PASSWORD: ${{ env.ORACLE_B2_PASSWORD }}
+          TEST_RABBITMQ_CONTAINER: ${{ job.services.rabbitmq.id }}
         run: make -C services/b2-side check
 
       - name: Validate the rule sets

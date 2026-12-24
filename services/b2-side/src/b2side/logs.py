@@ -32,6 +32,10 @@ class JsonFormatter(logging.Formatter):
         return json.dumps(entry, ensure_ascii=False, default=str)
 
 
+def _says_that_rabbitmq_blocks(record: logging.LogRecord) -> bool:
+    return record.levelno >= logging.ERROR or "blocked" in record.getMessage()
+
+
 def configure(service: str, environment: str, version: str, level: int = logging.INFO) -> None:
     handler = logging.StreamHandler(sys.stdout)
     handler.setFormatter(JsonFormatter(service, environment, version))
@@ -41,3 +45,7 @@ def configure(service: str, environment: str, version: str, level: int = logging
     # aiormq logs every reconnect attempt at WARNING with a traceback; our adapter logs one line.
     logging.getLogger("aiormq").setLevel(logging.ERROR)
     logging.getLogger("aio_pika").setLevel(logging.ERROR)
+    # Nobody but aiormq hears why RabbitMQ stops reading from a connection, such as a full disk.
+    connection = logging.getLogger("aiormq.connection")
+    connection.setLevel(logging.WARNING)
+    connection.addFilter(_says_that_rabbitmq_blocks)

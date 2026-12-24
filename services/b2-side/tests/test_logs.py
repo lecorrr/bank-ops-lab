@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import logging
+from collections.abc import Callable
 
 import pytest
 
@@ -44,16 +45,19 @@ def test_an_exception_is_kept_in_the_same_line() -> None:
     assert "ValueError: boom" in json.loads(line)["exception"]
 
 
-def test_configure_installs_one_json_handler(capsys: pytest.CaptureFixture[str]) -> None:
-    root = logging.getLogger()
-    saved = root.handlers[:], root.level
-    try:
-        logs.configure("b2-worker", "test", "0.1.0")
-        logging.getLogger("b2side.test").info("hello")
-        assert json.loads(capsys.readouterr().out.strip())["message"] == "hello"
-    finally:
-        root.handlers[:], level = saved
-        root.setLevel(level)
+def test_the_services_log_has_one_line_per_event(service_log: Callable[[], list[str]]) -> None:
+    logging.getLogger("b2side.test").info("hello")
+
+    assert service_log() == ["hello"]
+
+
+def test_of_the_library_only_a_blocked_connection_is_news(service_log: Callable[[], list[str]]) -> None:
+    library = logging.getLogger("aiormq.connection")
+    library.warning("Connection attempt to %r failed", "rabbit1")
+    library.warning("Connection %r was blocked by: %r", "rabbit1", "low on disk")
+    library.error("Unexpected frame %r", "x")
+
+    assert service_log() == ["Connection 'rabbit1' was blocked by: 'low on disk'", "Unexpected frame 'x'"]
 
 
 async def test_a_readiness_check_wraps_a_predicate() -> None:

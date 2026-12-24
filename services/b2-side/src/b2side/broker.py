@@ -94,6 +94,7 @@ class RabbitBroker:
             delivery_mode=aio_pika.DeliveryMode.PERSISTENT,
             message_id=message_id,
         )
+        await self._until_rabbitmq_reads()
         try:
             await self._exchange.publish(
                 message, routing_key=routing_key, mandatory=True, timeout=_PUBLISH_TIMEOUT_S
@@ -101,6 +102,19 @@ class RabbitBroker:
         except (TimeoutError, aio_pika.exceptions.AMQPError, aio_pika.exceptions.DeliveryError) as e:
             raise BrokerUnavailableError(
                 f"publish of {message_id} to {routing_key} not confirmed: {e!r}"
+            ) from e
+
+    async def _until_rabbitmq_reads(self) -> None:
+        """Low on disk or on memory, RabbitMQ blocks a connection once it has published. What is sent
+        then arrives after the alarm, and every attempt would add a copy."""
+        transport = self._connection.transport
+        if transport is None or not self.is_connected():
+            return  # publishing waits for the reconnect itself
+        try:
+            await asyncio.wait_for(transport.connection.ready(), _PUBLISH_TIMEOUT_S)
+        except TimeoutError as e:
+            raise BrokerUnavailableError(
+                f"{self.node} has blocked the connection and takes no messages; rabbitmqctl status says why"
             ) from e
 
     async def consume(

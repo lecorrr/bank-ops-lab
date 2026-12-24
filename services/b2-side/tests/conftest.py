@@ -1,10 +1,15 @@
 from __future__ import annotations
 
+import io
+import json
+import logging
+from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
 
+from b2side import logs
 from b2side.contracts import Document, DocumentStatus
 from b2side.metrics import Metrics
 
@@ -39,3 +44,17 @@ def make_document(
 @pytest.fixture
 def metrics() -> Metrics:
     return Metrics.create()
+
+
+@pytest.fixture
+def service_log() -> Iterator[Callable[[], list[str]]]:
+    """Logs the way the services do, and returns the messages so far."""
+    root = logging.getLogger()
+    handlers, level = root.handlers[:], root.level
+    logs.configure("b2-relay", "test", "0.1.0")
+    (stdout,) = root.handlers
+    assert isinstance(stdout, logging.StreamHandler)
+    stdout.setStream(written := io.StringIO())
+    yield lambda: [json.loads(line)["message"] for line in written.getvalue().splitlines()]
+    root.handlers[:] = handlers
+    root.setLevel(level)
