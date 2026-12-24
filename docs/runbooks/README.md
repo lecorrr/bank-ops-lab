@@ -12,6 +12,8 @@ runbook goes from there to the cause, and repairs what it has found.
 | A client has no statement of a day that is over; Statements have been missing for over 30m | [missing-statement.md](missing-statement.md) |
 | "Certificate has expired"; The edge certificate ends in less than 21 days, and nothing has renewed it | [edge-certificate.md](edge-certificate.md) |
 | Oracle: It had not been shut down and had to recover | [unclean-end.md](unclean-end.md) |
+| Something that was in the database is gone: payments, their history, a whole table | [lost-data.md](lost-data.md) |
+| Oracle: No backup, no trial restore, The backup cannot be restored, The backup area is nearly full, It cannot archive its logs | [backups.md](backups.md) |
 | Something fails since a deployment; Clients get errors | [bad-release.md](bad-release.md) |
 
 "A payment waits for an operator's review for over 1h" needs an operator, not a runbook: it is in the
@@ -32,6 +34,7 @@ back office's queue.
 ```bash
 make sql ENV=prod                                 # SQL*Plus in the environment's database, to look
 make dba ENV=prod                                 # the same as its DBA, for a repair
+make copy AT='2026-12-24 14:02'                   # the database as it was then, beside the lab
 podman exec -it app01 journalctl -u wildfly -f    # a service on a host
 journalctl --user -u b2-worker-prod -f            # a service on the desktop
 ```
