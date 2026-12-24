@@ -215,6 +215,36 @@ jobs:
       - name: Lint, type-check and test
         run: make -C services/cbs-sim check
 
+  backups:
+    name: Backups of Oracle (${{ matrix.what }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {part: copy, what: "a trial restore, and lost rows"}
+          - {part: whole, what: "after its files are gone"}
+          - {part: exported, only: one-image, what: "in a new lab"}
+          - {part: exported, only: two-images, what: "in a new lab, from an older image"}
+          - {part: room, what: "when the room runs out"}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+      - name: Lint, type-check and test
+        run: make -C tools/backup check
+      - name: Break a real Oracle, and restore it
+        working-directory: tools/backup
+        env:
+          PART: ${{ matrix.part }}
+          ONLY: ${{ matrix.only }}
+          TEST_ORACLE_BACKUPS: "1"
+        run: uv run --locked pytest -s --durations=0 "tests/integration/test_$PART.py" -k "$ONLY"
+
   release-tools:
     name: Release packages (built from a small repository, a real signature checked)
     runs-on: ubuntu-24.04

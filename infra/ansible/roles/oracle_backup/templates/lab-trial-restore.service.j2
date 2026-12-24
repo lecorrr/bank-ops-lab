@@ -1,0 +1,16 @@
+# Managed by Ansible (bank-ops-lab). Restores the backup into a container of its own and compares it with the
+# running database, unless that has gone well within a week. Without 4 GiB of free memory it waits for another
+# hour. lab-trial-restore.timer starts it.
+[Unit]
+Description=bank-ops-lab trial restore
+Requisite=oracle.service
+PartOf={{ lab_target }}
+After=oracle-ready.service lab-backup.service
+
+[Service]
+Type=oneshot
+ExecStart={{ oracle_backup_uv.stdout }} run --locked --no-dev --project {{ lab_repo_root }}/tools/backup bo-backup try --older-than 160
+TimeoutStartSec=45min
+TimeoutStopSec=60
+Nice=10
+SyslogIdentifier=lab-trial-restore

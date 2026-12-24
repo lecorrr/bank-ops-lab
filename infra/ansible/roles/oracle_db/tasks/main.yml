@@ -5,6 +5,11 @@
     skip_existing: true
   no_log: true
 
+# Another image is here before the unit asks for it, so the database serves until then.
+- name: Pull Oracle's image
+  containers.podman.podman_image:
+    name: "{{ oracle_image }}"
+
 - name: Create the Quadlet directory
   ansible.builtin.file:
     path: "{{ lab_quadlet_dir }}"
@@ -57,3 +62,32 @@
     stdin: "{{ lookup('ansible.builtin.file', lab_repo_root ~ '/db/admin/redo_logs.sql') }}"
   register: oracle_db_redo_logs
   changed_when: oracle_db_redo_logs.stdout | trim | length > 0
+
+- name: Give the database a place for its backups
+  ansible.builtin.command:
+    cmd: podman exec -i oracle sqlplus -s -l / as sysdba
+    stdin: "{{ lookup('ansible.builtin.file', lab_repo_root ~ '/db/admin/backup_area.sql') }}"
+  register: oracle_db_backup_area
+  changed_when: oracle_db_backup_area.stdout | trim | length > 0
+
+- name: Read whether Oracle archives its logs
+  ansible.builtin.command:
+    cmd: podman exec -i oracle sqlplus -s -l / as sysdba
+    stdin: |
+      WHENEVER SQLERROR EXIT FAILURE
+      SET HEADING OFF FEEDBACK OFF PAGESIZE 0
+      SELECT log_mode FROM v$database;
+  register: oracle_db_log_mode
+  changed_when: false
+
+- name: Have it archive them (the database is away for a minute)
+  ansible.builtin.command:
+    cmd: podman exec -i oracle sqlplus -s -l / as sysdba
+    stdin: "{{ lookup('ansible.builtin.file', lab_repo_root ~ '/db/admin/archived_logs.sql') }}"
+  when: oracle_db_log_mode.stdout | trim == 'NOARCHIVELOG'
+  changed_when: true
+
+- name: Wait until Oracle answers again  # noqa: command-instead-of-module (the module does not wait for a running job)
+  ansible.builtin.command: systemctl --user restart oracle-ready.service
+  when: oracle_db_log_mode.stdout | trim == 'NOARCHIVELOG'
+  changed_when: false

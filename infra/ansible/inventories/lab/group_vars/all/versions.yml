@@ -10,7 +10,8 @@ bo_first_release: 0.1.0
 # The core banking simulator, built from services/cbs-sim on the desktop.
 cbs_sim_version: 0.1.0
 
-oracle_image: docker.io/gvenzl/oracle-free:23.26.4-slim
+# Not the slim one, which has neither RMAN nor Data Pump's tools.
+oracle_image: docker.io/gvenzl/oracle-free:23.26.4
 flyway_image: docker.io/flyway/flyway:13.14.0
 rabbitmq_image: docker.io/library/rabbitmq:4.4.1-management
 consul_image: docker.io/hashicorp/consul:2.1.1

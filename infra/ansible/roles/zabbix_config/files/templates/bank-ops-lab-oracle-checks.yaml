@@ -7,10 +7,99 @@ zabbix_export:
     - uuid: c81e728ec824468ead43e7a9cb47dc71
       template: 'bank-ops-lab Oracle checks'
       name: 'bank-ops-lab Oracle checks'
-      description: 'What Zabbix''s own Oracle template leaves open: who keeps a lock on the application''s tables, whether the data files behind them may grow, and whether the database had to recover when it started. Three queries that mon01''s agent runs; see roles/oracle_checks.'
+      description: 'What Zabbix''s own Oracle template leaves open: who keeps a lock on the application''s tables, whether the data files behind them may grow, whether the database had to recover when it started, and what its backups are worth. Four queries that mon01''s agent runs (roles/oracle_checks), and what bo-backup sends after a trial restore.'
       groups:
         - name: Templates/bank-ops-lab
       items:
+        - uuid: 9f94498ca33843d9acecec58654484e7
+          name: 'Oracle: archiver'
+          type: DEPENDENT
+          key: bankops.oracle.archiver
+          delay: '0'
+          value_type: CHAR
+          trends: '0'
+          description: 'STARTED while Oracle can archive its logs, FAILED while it cannot.'
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - '$[0].ARCHIVER'
+          master_item:
+            key: 'oracle.custom.query["{$ORACLE.CONNSTRING}","","","",backups]'
+          tags:
+            - tag: component
+              value: backup
+          triggers:
+            - uuid: 5f2d92aeb6f14d7d9af07258de724e26
+              expression: 'last(/bank-ops-lab Oracle checks/bankops.oracle.archiver)="FAILED"'
+              name: 'Oracle: It cannot archive its logs'
+              url_name: Runbook
+              url: '{$BANKOPS.RUNBOOKS}/backups.md'
+              priority: HIGH
+              description: 'Payments go on until every redo log is full, and then everything in the database stands still. Mostly the backup area is full.'
+              tags:
+                - tag: scope
+                  value: availability
+        - uuid: 8f997dcbed1d4dee8a7130cd7e0c4c9c
+          name: 'Oracle: age of the last complete backup'
+          type: DEPENDENT
+          key: bankops.oracle.backup.age
+          delay: '0'
+          units: s
+          description: 'Of the newest full backup that RMAN has completed. Without one it counts from the day on which Business Online came.'
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - '$[0].AGE'
+          master_item:
+            key: 'oracle.custom.query["{$ORACLE.CONNSTRING}","","","",backups]'
+          tags:
+            - tag: component
+              value: backup
+        - uuid: 9449a7dc1ffa4665b23eb9ca1677db71
+          name: 'Oracle: backup area in use'
+          type: DEPENDENT
+          key: bankops.oracle.backup.area
+          delay: '0'
+          units: '%'
+          description: 'What the archived logs and backups take of the room that Oracle may use for them, without what it may delete by itself.'
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - '$[0].USED_PERCENT'
+          master_item:
+            key: 'oracle.custom.query["{$ORACLE.CONNSTRING}","","","",backups]'
+          tags:
+            - tag: component
+              value: backup
+          triggers:
+            - uuid: 3ac4cbb29ce546268793c567ef191e54
+              expression: 'last(/bank-ops-lab Oracle checks/bankops.oracle.backup.area)>{$BANKOPS.BACKUP.AREA.MAX}'
+              name: 'Oracle: The backup area is nearly full'
+              event_name: 'Oracle: The backup area is nearly full ({ITEM.LASTVALUE1})'
+              url_name: Runbook
+              url: '{$BANKOPS.RUNBOOKS}/backups.md'
+              priority: WARNING
+              description: 'Oracle archives its logs there. When there is no room it stops until there is.'
+              tags:
+                - tag: scope
+                  value: capacity
+        - uuid: 9071ca9a3b3a4932958ed75bae328e59
+          name: 'Oracle: how the newest backup ended'
+          type: DEPENDENT
+          key: bankops.oracle.backup.newest
+          delay: '0'
+          value_type: CHAR
+          trends: '0'
+          description: 'COMPLETED, FAILED, RUNNING, or NONE before the first.'
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - '$[0].NEWEST'
+          master_item:
+            key: 'oracle.custom.query["{$ORACLE.CONNSTRING}","","","",backups]'
+          tags:
+            - tag: component
+              value: backup
         - uuid: 06d4df59ac6f468f8c077cf60df341ef
           name: 'Oracle: data files of Business Online that may not grow'
           type: DEPENDENT
@@ -159,6 +248,69 @@ zabbix_export:
           tags:
             - tag: component
               value: recovery
+        - uuid: c8c8700f9f7a4a8db96694b686742a31
+          name: 'Oracle: up since'
+          type: DEPENDENT
+          key: bankops.oracle.up
+          delay: '0'
+          units: uptime
+          description: 'How long the instance has been up.'
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - '$[0].UP'
+          master_item:
+            key: 'oracle.custom.query["{$ORACLE.CONNSTRING}","","","",backups]'
+          tags:
+            - tag: component
+              value: backup
+        - uuid: 9bc18e42e96742319902292c883d29b5
+          name: 'Oracle: what is wrong with the newest trial restore'
+          type: TRAP
+          key: bankops.restore.problem
+          delay: '0'
+          value_type: TEXT
+          trends: '0'
+          allowed_hosts: 127.0.0.1
+          description: 'none, or the error. bo-backup sends it after every trial restore, and again every hour.'
+          tags:
+            - tag: component
+              value: backup
+          triggers:
+            - uuid: 9de4a0fb679840bb9a180a9853b4437e
+              expression: 'last(/bank-ops-lab Oracle checks/bankops.restore.problem)<>"none"'
+              name: 'Oracle: The backup cannot be restored'
+              event_name: 'Oracle: The backup cannot be restored: {ITEM.LASTVALUE1}'
+              url_name: Runbook
+              url: '{$BANKOPS.RUNBOOKS}/backups.md'
+              priority: HIGH
+              description: 'A trial restore has failed, or the restored database was not what it should be. Nobody can count on the backups until one succeeds.'
+              tags:
+                - tag: scope
+                  value: notice
+        - uuid: 9a87fb8cf1f14e2f93eb6e6275b550c1
+          name: 'Oracle: last good trial restore'
+          type: TRAP
+          key: bankops.restore.proven
+          delay: '0'
+          allowed_hosts: 127.0.0.1
+          units: unixtime
+          description: 'When a restored backup last held everything that the running database had.'
+          tags:
+            - tag: component
+              value: backup
+        - uuid: 89cf20dc0ff54f1b8beb4b9275bfa936
+          name: 'Oracle: backups'
+          key: 'oracle.custom.query["{$ORACLE.CONNSTRING}","","","",backups]'
+          delay: 10m
+          history: '0'
+          value_type: TEXT
+          trends: '0'
+          description: 'One row with AGE, NEWEST, USED_PERCENT, ARCHIVER and UP. Read by mon01''s agent in the root container (roles/oracle_checks).'
+          timeout: 30s
+          tags:
+            - tag: component
+              value: backup
         - uuid: ee530ea5ac1e4cf09cf1b8f4d957a624
           name: 'Oracle: data files that may not grow'
           key: 'oracle.custom.query["{$ORACLE.CONNSTRING}","","","",fixed_data_files]'
@@ -196,6 +348,36 @@ zabbix_export:
             - tag: component
               value: recovery
       macros:
+        - macro: '{$BANKOPS.BACKUP.AGE.MAX}'
+          value: 30h
+          description: 'There is a backup every day. When the last one is older than this, one is missing.'
+        - macro: '{$BANKOPS.BACKUP.AREA.MAX}'
+          value: '80'
+          description: 'Percent of the backup area. Oracle stops at 100.'
         - macro: '{$BANKOPS.LOCK.MAX}'
           value: 30s
           description: 'A lock on the tables of Business Online that is older than this is an incident.'
+        - macro: '{$BANKOPS.RESTORE.AGE.MAX}'
+          value: 9d
+          description: 'A backup is restored for a trial every week, when there is room for it.'
+  triggers:
+    - uuid: 723087a6e18c4cb68727b13bc7e65e86
+      expression: 'last(/bank-ops-lab Oracle checks/bankops.oracle.backup.age)>{$BANKOPS.BACKUP.AGE.MAX} and last(/bank-ops-lab Oracle checks/bankops.oracle.up)>2h'
+      name: 'Oracle: No backup for over {$BANKOPS.BACKUP.AGE.MAX}'
+      url_name: Runbook
+      url: '{$BANKOPS.RUNBOOKS}/backups.md'
+      priority: AVERAGE
+      description: 'lab-backup.timer makes one a day, 20 minutes after the lab starts or later. So this waits until Oracle has been up for two hours.'
+      tags:
+        - tag: scope
+          value: notice
+    - uuid: e4db279d44d04ad8b9856e773e5c005f
+      expression: 'now()-last(/bank-ops-lab Oracle checks/bankops.restore.proven)>{$BANKOPS.RESTORE.AGE.MAX} and last(/bank-ops-lab Oracle checks/bankops.oracle.up)>4h'
+      name: 'Oracle: No backup has been restored for a trial for over {$BANKOPS.RESTORE.AGE.MAX}'
+      url_name: Runbook
+      url: '{$BANKOPS.RUNBOOKS}/backups.md'
+      priority: WARNING
+      description: 'lab-trial-restore.timer tries one every week, once 4 GiB of memory are free.'
+      tags:
+        - tag: scope
+          value: notice

@@ -1,0 +1,11 @@
+# Managed by Ansible (bank-ops-lab). The first look comes after the first backup that a new lab makes.
+[Unit]
+Description=bank-ops-lab trial restore, once a week
+PartOf={{ lab_target }}
+
+[Timer]
+OnActiveSec=50min
+OnUnitActiveSec=1h
+
+[Install]
+WantedBy={{ lab_target }}

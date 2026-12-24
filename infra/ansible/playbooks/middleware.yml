@@ -18,3 +18,4 @@
     - rabbitmq_cluster
     - consul_servers
     - cbs_sim
+    - oracle_backup

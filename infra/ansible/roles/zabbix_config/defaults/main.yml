@@ -80,6 +80,11 @@ zabbix_config_runbooks:
       - !unsafe "Oracle: '{#CON_NAME}' TBS '{#TABLESPACE}': Tablespace utilization from MAX is too high"
       - !unsafe "Oracle: '{#CON_NAME}' TBS '{#TABLESPACE}': Tablespace utilization is too high"
     runbook: tablespace-full.md
+  - template: bank-ops-lab Oracle
+    api: triggerprototype
+    names:
+      - !unsafe "Oracle: Archivelog '{#DEST_NAME}': Log Archive is not valid"
+    runbook: backups.md
   - template: bank-ops-lab RabbitMQ node
     api: trigger
     names: ["RabbitMQ node: Free disk space alarm", "RabbitMQ node: Memory alarm"]

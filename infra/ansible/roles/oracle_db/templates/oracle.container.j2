@@ -15,6 +15,8 @@ Network={{ env.network }}
 {% endfor %}
 PublishPort=127.0.0.1:1521:1521
 Volume=bankops-oracle-data:/opt/oracle/oradata
+# Archived logs and backups. U gives the volume to Oracle's user, as the image has no such directory.
+Volume=bankops-oracle-backup:/opt/oracle/backup:U
 Environment=ORACLE_DATABASE={{ oracle_db_pdbs | join(',') }}
 Environment=ORACLE_PASSWORD_FILE=/run/secrets/oracle-sys
 Secret=bankops-oracle-sys,target=oracle-sys

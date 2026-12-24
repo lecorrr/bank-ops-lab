@@ -1,0 +1,12 @@
+# Managed by Ansible (bank-ops-lab). The desktop is not on at any fixed hour. So the first look comes a while
+# after the start of the lab, when that is over, and then there is one every hour.
+[Unit]
+Description=bank-ops-lab backup, once a day
+PartOf={{ lab_target }}
+
+[Timer]
+OnActiveSec=20min
+OnUnitActiveSec=1h
+
+[Install]
+WantedBy={{ lab_target }}

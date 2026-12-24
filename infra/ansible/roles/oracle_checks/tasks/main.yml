@@ -12,6 +12,13 @@
   vars:
     packages_names: [oracle-instantclient-basic]
 
+# bo-backup on the desktop tells Zabbix with it how a trial restore went.
+- name: Install Zabbix's sender
+  ansible.builtin.import_role:
+    name: packages
+  vars:
+    packages_names: ["zabbix-sender-{{ zabbix_version }}"]
+
 - name: Create the directory of the agent's Oracle queries
   ansible.builtin.file:
     path: "{{ oracle_checks_queries_dir }}"
@@ -28,7 +35,7 @@
     owner: root
     group: root
     mode: "0644"
-  loop: [workflow_backlog, held_locks, fixed_data_files, recovery]
+  loop: [workflow_backlog, held_locks, fixed_data_files, recovery, backups]
   notify: Restart zabbix-agent2
 
 - name: Give the agent its sessions for the database

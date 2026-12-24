@@ -9,11 +9,13 @@ PLAYBOOK := cd infra/ansible && uv run --locked ansible-playbook
 CRC := $(HOME)/.local/share/bank-ops-lab/bin/crc
 BO_RELEASE := uv run --locked --no-dev --project tools/release bo-release
 BO_DRILL := uv run --locked --no-dev --project tools/drill bo-drill
+BO_BACKUP := uv run --locked --no-dev --project tools/backup bo-backup
 # The version in the sources, which make build builds.
 APPS_VERSION = $(shell sed -n '0,/<version>/s/.*<version>\(.*\)<\/version>.*/\1/p' apps/pom.xml)
 
 .PHONY: help check scan lint-ansible build package fetch deploy rollback repair-schema releases site lab \
-	certificates middleware hosts apps logging monitoring telegram smoke sql dba drill drill-check drill-end drills \
+	certificates middleware hosts apps logging monitoring telegram smoke sql dba backup backups trial-restore \
+	copy copy-sql copy-rows copy-end restore export drill drill-check drill-end drills \
 	up down okd-setup okd-up okd-smoke okd-down okd-image
 
 help: ## List the targets
@@ -26,6 +28,7 @@ check: ## What the pipeline tests (Oracle and RabbitMQ tests skip unless TEST_* 
 	$(MAKE) -C tools/okd check
 	$(MAKE) -C tools/release check
 	$(MAKE) -C tools/drill check
+	$(MAKE) -C tools/backup check
 	$(MAKE) lint-ansible
 
 scan: ## Secrets in the history and known vulnerabilities, as the pipeline looks for them; downloads its data
@@ -101,6 +104,35 @@ sql: ## SQL*Plus in an environment's database, to look and not to change: make s
 dba: ## SQL*Plus as the DBA, for a repair that a runbook gives: make dba ENV=test
 	$(named_env)
 	tools/console.sh "$(ENV)" --dba
+
+backup: ## Back Oracle and the core banking ledgers up now; a timer does it once a day
+	$(BO_BACKUP) run
+
+backups: ## How far back the backups go, and how the trial restores went
+	$(BO_BACKUP) list
+
+trial-restore: ## Restore the backup into a container and compare; a timer does it once a week
+	$(BO_BACKUP) try
+
+copy: ## The database as it was, in a container beside the lab: make copy AT='2026-12-24 14:02'
+	$(BO_BACKUP) copy "$${AT:?says when, for example make copy AT='2026-12-24 14:02'}"
+
+copy-sql: ## SQL*Plus in that copy: make copy-sql ENV=prod
+	$(named_env)
+	tools/console.sh "$(ENV)" --copy
+
+copy-rows: ## Bring lost rows back from it: make copy-rows ENV=prod TABLE=document_history
+	$(named_env)
+	$(BO_BACKUP) rows "$(ENV)" "$${TABLE:?says which table, for example make copy-rows ENV=prod TABLE=document_history}"
+
+copy-end: ## Remove the copy
+	$(BO_BACKUP) end
+
+restore: ## Replace the whole database with its backup, or with an exported file: FROM=file
+	$(BO_BACKUP) restore $${FROM:+--from "$$FROM"}
+
+export: ## An encrypted backup for another disk: make export TO=/media/you/disk
+	$(BO_BACKUP) export "$${TO:?says where, for example make export TO=/media/you/disk}"
 
 drill: ## Break something and print what a client reports; DRILL=uploads-hang picks the incident
 	$(BO_DRILL) start $(DRILL)

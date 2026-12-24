@@ -1,0 +1,14 @@
+# Managed by Ansible (bank-ops-lab). Backs Oracle and the core banking ledgers up, unless the last backup is
+# younger than 20 hours. lab-backup.timer starts it.
+[Unit]
+Description=bank-ops-lab backup
+Requisite=oracle.service
+PartOf={{ lab_target }}
+After=oracle-ready.service
+
+[Service]
+Type=oneshot
+ExecStart={{ oracle_backup_uv.stdout }} run --locked --no-dev --project {{ lab_repo_root }}/tools/backup bo-backup run --older-than 20
+TimeoutStartSec=30min
+Nice=10
+SyslogIdentifier=lab-backup

@@ -22,7 +22,8 @@ oracle_checks_tests: >-
                   'oracle.ts.discovery["' ~ zabbix_oracle_session ~ '","","",""]',
                   'oracle.custom.query["' ~ zabbix_oracle_session ~ '","","","",held_locks]',
                   'oracle.custom.query["' ~ zabbix_oracle_session ~ '","","","",fixed_data_files]',
-                  'oracle.custom.query["' ~ zabbix_oracle_session ~ '","","","",recovery]'] -%}
+                  'oracle.custom.query["' ~ zabbix_oracle_session ~ '","","","",recovery]',
+                  'oracle.custom.query["' ~ zabbix_oracle_session ~ '","","","",backups]'] -%}
   {%- for session in zabbix_oracle_pdb_sessions.values() -%}
   {%-   set _ = keys.append('oracle.custom.query["' ~ session ~ '","","","",workflow_backlog]') -%}
   {%- endfor -%}

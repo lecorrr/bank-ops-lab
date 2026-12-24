@@ -1,0 +1,23 @@
+# Two timers: one makes the backup of each day, the other restores one every week to prove that it can be done.
+# Both look every hour whether it is time, because nobody knows when the desktop is on.
+- name: Find uv, which runs the backup tool
+  ansible.builtin.command: which uv
+  register: oracle_backup_uv
+  changed_when: false
+
+- name: Install the backup, the trial restore and their timers
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "{{ lab_systemd_user_dir }}/{{ item }}"
+    mode: "0644"
+  loop: [lab-backup.service, lab-backup.timer, lab-trial-restore.service, lab-trial-restore.timer]
+  register: oracle_backup_units
+
+- name: Start the timers with the lab
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    daemon_reload: true
+    enabled: true
+    state: "{{ 'restarted' if oracle_backup_units.changed else 'started' }}"
+    scope: user
+  loop: [lab-backup.timer, lab-trial-restore.timer]
