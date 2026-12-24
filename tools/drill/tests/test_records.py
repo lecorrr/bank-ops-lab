@@ -21,7 +21,7 @@ def test_one_drill_at_a_time_is_open(records: Records) -> None:
     assert records.current() is None
     first = records.start("uploads-hang", "prod", "0.2.0")
     records.end(first, "resolved")
-    second = records.start("payment-stuck", "test", "0.2.0")
+    second = records.start("payments-wait", "test", "0.2.0")
     records.report(second)
 
     assert [drill.ticket for drill in records.all()] == ["INC-0001", "INC-0002"]
@@ -39,7 +39,7 @@ def test_a_start_that_broke_off_with_the_desktop_is_not_over(records: Records) -
 
 
 def test_each_fact_is_on_the_disk_at_once(records: Records) -> None:
-    drill = records.start("payment-stuck", "test", "0.2.0")
+    drill = records.start("payments-wait", "test", "0.2.0")
     facts = SavedFacts(records, drill)
     facts["relay"] = "stopped"
     facts["document_id"] = "85"
@@ -63,7 +63,7 @@ def test_a_record_reaches_the_disk_with_its_content_and_its_name(
         synced.append((path.name, content))
 
     monkeypatch.setattr(os, "fsync", fsync)
-    records.start("payment-stuck", "test", "0.2.0")
+    records.start("payments-wait", "test", "0.2.0")
 
     record = (records.directory / "0001.json").read_text(encoding="utf-8")
     assert synced == [("0001.new", record), ("drills", ["0001.json"])]
@@ -71,7 +71,7 @@ def test_a_record_reaches_the_disk_with_its_content_and_its_name(
 
 @pytest.mark.parametrize("content", ["", '{"number": 1}', '{"weather": "fine"}'])
 def test_a_file_that_is_no_record_is_named(records: Records, content: str) -> None:
-    records.start("payment-stuck", "test", "0.2.0")
+    records.start("payments-wait", "test", "0.2.0")
     (records.directory / "0001.json").write_text(content, encoding="utf-8")
 
     with pytest.raises(DrillError, match=r"0001\.json is not a drill's record"):
@@ -79,7 +79,7 @@ def test_a_file_that_is_no_record_is_named(records: Records, content: str) -> No
 
 
 def test_a_record_with_a_field_from_nowhere_is_refused(records: Records) -> None:
-    records.start("payment-stuck", "test", "0.2.0")
+    records.start("payments-wait", "test", "0.2.0")
     path = records.directory / "0001.json"
     path.write_text(path.read_text(encoding="utf-8").replace("{", '{"weather": "fine",', 1), encoding="utf-8")
 
@@ -89,7 +89,7 @@ def test_a_record_with_a_field_from_nowhere_is_refused(records: Records) -> None
 
 def test_times_are_whole_seconds_of_the_clock(tmp_path: Path) -> None:
     before = datetime.now(tz=UTC)
-    began = Records(tmp_path).start("payment-stuck", "test", "0.2.0").began_at
+    began = Records(tmp_path).start("payments-wait", "test", "0.2.0").began_at
 
     assert before - timedelta(seconds=1) < began <= datetime.now(tz=UTC)
     assert began.microsecond == 0

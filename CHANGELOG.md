@@ -4,6 +4,10 @@
 
 What the postmortems ask for.
 
+- Business Online 0.3.0 keeps outages small ([apps/CHANGELOG.md](apps/CHANGELOG.md)): a lock in the
+  database stops the uploads and nothing else, and a message that gets lost is sent again.
+- A client gets 503 while no node of bo-web or of the back office is ready, and no longer 404, which
+  says that there is no such payment.
 - The lab's certificates renew themselves: a timer runs the new `make certificates` every day, which
   issues what is in its last 30 days, installs it, and requires both edges to serve theirs. Zabbix warns
   21 days before the end, when the renewal has failed for more than a week.
