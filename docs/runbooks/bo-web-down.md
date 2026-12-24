@@ -40,8 +40,8 @@ podman exec app02 curl -s http://127.0.0.1:8080/bo-web/health/ready
   ```
 
   If it is not, `journalctl --user -u oracle` says why. If it is, every connection of the node's pool is in use.
-  That should not last, because a statement gives up after five seconds, and uploads get 12 of the 20 connections.
-  Both nodes at once points to the database, not to WildFly, and restarting WildFly will not help: look at what
+  It is not the uploads, which get 12 of the 20 and give up after five seconds. Both nodes at once points to the
+  database, not to WildFly, and restarting WildFly will not help: look at what
   [the sessions wait for](database-locks.md).
 - **No answer**: `podman exec app01 systemctl status wildfly`, then its journal.
 - **`"status":"UP"`**, and Traefik still has no node: a deployment that was interrupted has left the node

@@ -88,8 +88,8 @@ class LockedTable(Incident):
     start = f"The job {JOB} starts and locks the documents table"
     cause = (
         f"A database job, {JOB}, held the table documents in exclusive mode while it ran. Every upload waited"
-        " for the table until its five seconds were over. Oracle then cancelled it (ORA-01013), and bo-web"
-        " answered with 503. What only reads needs no lock, so the rest of bo-web went on."
+        " for the table until its five seconds were over (ORA-00054), and bo-web answered with 503. What only"
+        " reads needs no lock, so the rest of bo-web went on."
     )
     runbook = "database-locks.md"
 

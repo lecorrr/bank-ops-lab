@@ -1,9 +1,9 @@
 /* Managed by Ansible (bank-ops-lab): the locks on the tables of Business Online that are older than a
    second, who holds them, and how many sessions wait behind them. The applications keep a lock for
-   milliseconds and give up waiting for one within seconds, so its age tells what a look at those who
-   wait can miss. A session that waits itself has locks too, but is not the cause. One row on every
-   run, so that Zabbix has a value while there is no such lock. Read in the root container, which sees
-   the sessions of every database. The tables are looked up only for a lock that old. */
+   milliseconds, and an upload gives up waiting for one within seconds, so the lock's age tells what a
+   look at those who wait can miss. A session that waits itself has locks too, but is not the cause. One
+   row on every run, so that Zabbix has a value while there is no such lock. Read in the root container,
+   which sees the sessions of every database. The tables are looked up only for a lock that old. */
 WITH holders AS (
     SELECT sid, MAX(ctime) AS seconds
       FROM v$lock

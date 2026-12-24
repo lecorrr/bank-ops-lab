@@ -9,12 +9,11 @@ package.
 Smaller outages. The incidents of 24 December had one thing in common: a small cause stopped far more than it
 had to.
 
-- An upload that waits for the database gives up after five seconds. The client gets 503 and can send the same
-  file again. Until now it waited for as long as somebody else kept a lock.
+- An upload that needs a table which somebody else has locked gives up after five seconds. The client gets 503
+  and can send the same file again. Until now it waited for as long as the lock was there.
 - No more than 12 uploads of a node are at the database at a time, and one that has not had its turn after two
   seconds gets 503 as well. The node keeps the rest of its 20 connections for everything else, so payments can
   still be looked up, and it stays in service.
-- The other statements of bo-web and of the back office give up after five seconds too.
 - b2-relay publishes an event again when its payment has not moved for three minutes, and then after twice as
   long each time. A message that got lost behind RabbitMQ no longer leaves its payment where it was.
 - b2-worker passes over fields that it does not know, and names them in its log.

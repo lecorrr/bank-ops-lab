@@ -5,6 +5,7 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
@@ -27,6 +28,15 @@ public final class JdbcSubmissions implements Submissions {
 
     private static final System.Logger LOG = System.getLogger(JdbcSubmissions.class.getName());
 
+    /**
+     * The locks that the inserts take anyway, on what they write to and refer to. An insert waits for a
+     * locked table for as long as it is locked, with its connection in hand; this gives up. JDBC's query
+     * timeout would not do: it sends a break, and an Oracle that is set up like the lab's
+     * (DISABLE_OOB and BREAK_POLL_SKIP in sqlnet.ora) does not notice one while it waits for a lock.
+     */
+    private static final String LOCK_TABLES = """
+            LOCK TABLE clients, accounts, submissions, documents, document_history, document_events
+              IN ROW EXCLUSIVE MODE WAIT 5""";
     private static final String INSERT_SUBMISSION =
             "INSERT INTO submissions (client_id, msg_id, request_sha256) VALUES (?, ?, ?)";
     private static final String INSERT_DOCUMENT = """
@@ -54,6 +64,7 @@ public final class JdbcSubmissions implements Submissions {
         try (Connection connection = dataSource.getConnection()) {
             connection.setAutoCommit(false);
             try {
+                lockTables(connection);
                 requireActiveAccountsOf(connection, clientId, batch.payers());
                 long submissionId = insertSubmission(connection, clientId, batch.msgId(), requestSha256);
                 List<SubmittedDocument> documents = insertDocuments(connection, submissionId, clientId, batch);
@@ -76,6 +87,12 @@ public final class JdbcSubmissions implements Submissions {
         }
     }
 
+    private static void lockTables(Connection connection) throws SQLException {
+        try (Statement statement = connection.createStatement()) {
+            statement.execute(LOCK_TABLES);
+        }
+    }
+
     private static void requireActiveAccountsOf(Connection connection, long clientId, List<Iban> payers)
             throws SQLException {
         // Only the number of placeholders is built here; every value is bound.
@@ -83,7 +100,7 @@ public final class JdbcSubmissions implements Submissions {
         String sql = "SELECT iban FROM accounts WHERE client_id = ? AND status = 'ACTIVE' AND iban IN ("
                 + placeholders + ")";
         Set<String> found = new HashSet<>();
-        try (PreparedStatement statement = Statements.prepare(connection, sql)) {
+        try (PreparedStatement statement = connection.prepareStatement(sql)) {
             statement.setLong(1, clientId);
             for (int i = 0; i < payers.size(); i++) {
                 statement.setString(i + 2, payers.get(i).value());
@@ -103,7 +120,7 @@ public final class JdbcSubmissions implements Submissions {
 
     private static long insertSubmission(Connection connection, long clientId, String msgId, byte[] requestSha256)
             throws SQLException {
-        try (PreparedStatement statement = Statements.prepareReturning(connection, INSERT_SUBMISSION, GENERATED_ID)) {
+        try (PreparedStatement statement = connection.prepareStatement(INSERT_SUBMISSION, GENERATED_ID)) {
             statement.setLong(1, clientId);
             statement.setString(2, msgId);
             statement.setBytes(3, requestSha256);
@@ -115,7 +132,7 @@ public final class JdbcSubmissions implements Submissions {
     private static List<SubmittedDocument> insertDocuments(
             Connection connection, long submissionId, long clientId, PaymentBatch batch) throws SQLException {
         List<SubmittedDocument> documents = new ArrayList<>(batch.orders().size());
-        try (PreparedStatement statement = Statements.prepareReturning(connection, INSERT_DOCUMENT, GENERATED_ID)) {
+        try (PreparedStatement statement = connection.prepareStatement(INSERT_DOCUMENT, GENERATED_ID)) {
             for (PaymentOrder order : batch.orders()) {
                 statement.setLong(1, submissionId);
                 statement.setLong(2, clientId);
@@ -131,8 +148,8 @@ public final class JdbcSubmissions implements Submissions {
                 documents.add(new SubmittedDocument(generatedId(statement), order.endToEndId(), DocumentStatus.SUBMITTED));
             }
         }
-        try (PreparedStatement history = Statements.prepare(connection, INSERT_HISTORY);
-                PreparedStatement events = Statements.prepare(connection, INSERT_EVENT)) {
+        try (PreparedStatement history = connection.prepareStatement(INSERT_HISTORY);
+                PreparedStatement events = connection.prepareStatement(INSERT_EVENT)) {
             String actor = "client:" + clientId;
             for (SubmittedDocument document : documents) {
                 history.setLong(1, document.id());
@@ -150,7 +167,7 @@ public final class JdbcSubmissions implements Submissions {
     private static SubmissionResult replay(Connection connection, long clientId, String msgId, byte[] requestSha256)
             throws SQLException {
         long submissionId;
-        try (PreparedStatement statement = Statements.prepare(connection, FIND_SUBMISSION)) {
+        try (PreparedStatement statement = connection.prepareStatement(FIND_SUBMISSION)) {
             statement.setLong(1, clientId);
             statement.setString(2, msgId);
             try (ResultSet row = statement.executeQuery()) {
@@ -164,7 +181,7 @@ public final class JdbcSubmissions implements Submissions {
             }
         }
         List<SubmittedDocument> documents = new ArrayList<>();
-        try (PreparedStatement statement = Statements.prepare(connection, DOCUMENTS_OF_SUBMISSION)) {
+        try (PreparedStatement statement = connection.prepareStatement(DOCUMENTS_OF_SUBMISSION)) {
             statement.setLong(1, submissionId);
             try (ResultSet rows = statement.executeQuery()) {
                 while (rows.next()) {

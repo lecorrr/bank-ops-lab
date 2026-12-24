@@ -29,7 +29,7 @@ public final class JdbcClients implements Clients {
     @Override
     public Optional<Client> findByToken(byte[] tokenSha256) {
         try (Connection connection = dataSource.getConnection();
-                PreparedStatement statement = Statements.prepare(connection, FIND_BY_TOKEN)) {
+                PreparedStatement statement = connection.prepareStatement(FIND_BY_TOKEN)) {
             statement.setBytes(1, tokenSha256);
             try (ResultSet row = statement.executeQuery()) {
                 return row.next()

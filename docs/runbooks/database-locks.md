@@ -1,9 +1,9 @@
 # A lock on the payments
 
 Uploads take some seconds and then end with 503, while everything else on bo-web works. An upload that needs a
-table or a row that another session has locked waits for five seconds, and then Oracle cancels it: bo-web's log
-([how to read it](README.md#ways-in)) has ORA-01013. What only reads does not wait for locks. B2 waits as long
-as it takes, so payments stay as they are until the lock is gone.
+table that another session has locked waits for five seconds and gives up: bo-web's log
+([how to read it](README.md#ways-in)) has ORA-00054. What only reads does not wait for locks. B2 and the decisions
+in the back office wait as long as it takes, so payments stay as they are until the lock is gone.
 
 Zabbix: "Oracle: Tables of Business Online are locked", within a minute, whether or not somebody waits. The alert
 says what is locked and by whom, for example "DOCUMENTS exclusively by the job BO_DAILY_STATEMENT (session
