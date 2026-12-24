@@ -269,22 +269,22 @@ class ExpiredCertificate(Incident):
 
 
 class FaultyRelease(Incident):
-    key = "resend-fails"
+    key = "list-fails"
     environment = "test"
-    symptom = "Sending a file a second time ends with an error"
-    title = "A release broke sending a file again"
+    symptom = "The list of payments does not open"
+    title = "A release broke the list of payments"
     start = "The release with the fault is installed, and passes"
     cause = (
-        "The new release had a typo in the query that finds a file which was sent before (ORA-00904), and"
-        " bo-web answers every error of the database with 503. The payment at the end of a deployment is a"
-        " new file, so the release passed. Zabbix does not look at the answers that clients get."
+        "The new release had a typo in the query behind the list of a client's payments (ORA-00904), and"
+        " bo-web answers every error of the database with 503. The smoke test at the end of a deployment"
+        " sends payments and asks for each of them, but never for the list, so the release passed."
     )
     runbook = "bad-release.md"
 
     def complaint(self, facts: Facts) -> str:
         return (
-            "Our program got no answer to a payment file today and sent the same file again, which always"
-            " worked before. The bank asks us each time to try later. New files are taken."
+            "Our program shows a list of our latest payments, and since today it does not open. The bank asks"
+            " us each time to try later. New payments go through, and we can ask for each one by its number."
         )
 
     def begin(self, lab: Access, facts: Facts) -> None:
@@ -296,15 +296,12 @@ class FaultyRelease(Incident):
             lab.releases.install(archive, lab.log)
         finally:
             archive.unlink()
-        file = lab.client.file(blocked=True)
-        lab.client.upload(file)
-        facts["file"] = lab.attach(self, file)
 
     def remains(self, lab: Access, facts: Facts) -> list[str]:
         try:
-            lab.client.upload(Path(facts["file"]).read_bytes())
+            lab.client.newest()
         except NotServedError as e:
-            return [f"the file that they send again: {e}"]
+            return [f"the list of their payments: {e}"]
         return []
 
     def clean_up(self, lab: Access, facts: Facts) -> list[str]:

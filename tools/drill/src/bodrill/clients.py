@@ -97,6 +97,11 @@ class Client:
     def status(self, document_id: int) -> str:
         return str(self._ask("GET", f"{DOCUMENTS}/{document_id}", PATIENCE_S).json()["status"])
 
+    def newest(self) -> list[int]:
+        """The numbers of the client's newest payments, which their program shows as a list."""
+        answer = self._ask("GET", DOCUMENTS, PATIENCE_S)
+        return [int(document["id"]) for document in answer.json()["documents"]]
+
     def wait_for_decision(self, document_id: int, within_s: float) -> None:
         deadline = time.monotonic() + within_s
         while self.status(document_id) == "SUBMITTED":

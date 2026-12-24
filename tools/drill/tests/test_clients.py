@@ -31,6 +31,9 @@ class Bank:
             first = 1 + sum(len(ids) for ids in self.files.values())
             ids = self.files.setdefault(request.content, list(range(first, first + count)))
             return httpx.Response(200 if again else 201, json={"documents": [{"id": i} for i in ids]})
+        if request.url.path == DOCUMENTS:
+            newest = sorted((i for ids in self.files.values() for i in ids), reverse=True)
+            return httpx.Response(200, json={"documents": [{"id": i} for i in newest]})
         document = int(request.url.path.rsplit("/", 1)[1])
         self.asked[document] = self.asked.get(document, 0) + 1
         decided = self.asked[document] >= self.decides_after
@@ -101,6 +104,15 @@ def test_sending_a_file_again_returns_the_same_payments(environment: Environment
     file = accounting.file(count=2)
 
     assert accounting.upload(file) == accounting.upload(file) == [1, 2]
+
+
+def test_the_list_has_the_newest_payments_first(environment: Environment) -> None:
+    bank = Bank()
+    company = client(environment, bank)
+    company.upload(company.file(count=2))
+    company.upload(company.file())
+
+    assert company.newest() == [3, 2, 1]
 
 
 @pytest.mark.parametrize(

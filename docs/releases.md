@@ -56,7 +56,8 @@ A deployment takes a few minutes and does this:
 5. It installs the B2 relay and worker, bo-web one node at a time, and the back office. Each node leaves
    the load balancer first and comes back once it is ready, so prod's API stays up. The back office has
    one node and is away for a moment. While OKD runs, test's bo-web there is updated too.
-6. It requires that both applications answer with the new version, and sends a payment through them.
+6. It requires that both applications answer with the new version, sends a payment through them, and sends the
+   same file again, which has to bring the same payment back.
 
 When a step after the third fails, the release before comes back the same way, with a payment through
 it, and the command ends with an error. Nothing takes back a deployment that a power cut or Ctrl-C

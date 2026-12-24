@@ -120,7 +120,7 @@ def test_the_clients_file_comes_with_the_ticket(desk: Desk, bank: Bank) -> None:
 
 
 def test_the_check_waits_for_the_load_balancer(desk: Desk, monkeypatch: pytest.MonkeyPatch) -> None:
-    desk.drills.start("resend-fails")
+    desk.drills.start("list-fails")
     desk.access.releases.roll_back(desk.access.log)
     looks = iter([["not yet"], ["not yet"], []])
     monkeypatch.setattr(FaultyRelease, "remains", lambda *_: next(looks))
@@ -236,17 +236,17 @@ def test_when_not_even_that_works_the_drill_stays_open(
 
 
 def test_ending_a_drill_repairs_it_and_tells(desk: Desk, bank: Bank) -> None:
-    desk.drills.start("resend-fails")
+    desk.drills.start("list-fails")
     desk.read()
     desk.drills.end()
 
     told = desk.read()
-    assert not bank.resends_fail
+    assert not bank.list_fails
     assert "INC-0001 is given up, 2 minutes after it began." in told
     assert "a typo in the query" in told
     assert told.endswith(
         "docs/runbooks/bad-release.md leads to this cause and repairs it. To do that yourself:\n\n"
-        "    make drill DRILL=resend-fails"
+        "    make drill DRILL=list-fails"
     )
     assert not desk.drills.postmortems.exists()
 
@@ -262,7 +262,7 @@ def test_a_client_that_is_still_not_served_keeps_the_drill_open(desk: Desk, bank
 
 def test_a_postmortem_without_zabbix_says_what_is_missing(desk: Desk) -> None:
     desk.zabbix_answers = False
-    desk.drills.start("resend-fails")
+    desk.drills.start("list-fails")
     desk.access.releases.roll_back(desk.access.log)
     desk.drills.check()
 
@@ -322,14 +322,14 @@ def test_an_incident_that_was_given_up_comes_again(desk: Desk) -> None:
 
 
 def test_the_list_tells_symptoms_and_results_only(desk: Desk) -> None:
-    desk.drills.start("resend-fails")
+    desk.drills.start("list-fails")
     desk.drills.end()
     desk.drills.start("payment-stuck")
     desk.read()
     desk.drills.show()
 
     text = desk.read()
-    assert "resend-fails     test  Sending a file a second time ends with an error" in text
+    assert "list-fails       test  The list of payments does not open" in text
     assert "INC-0001, 2026-12-24: given up" in text
     assert "INC-0002, 2026-12-24: open" in text
 

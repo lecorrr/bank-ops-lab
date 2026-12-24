@@ -1,7 +1,7 @@
 """A release that goes wrong: what a vendor sends when a typo in one statement got past their tests.
 
-It is the release that test runs, with the next version number and one letter changed in the statement that
-finds a file which a client sends again. Every other request works, the payment after a deployment included.
+It is the release that test runs, with the next version number and one letter changed in the statement behind
+the list of a client's payments. Every other request works, and so the smoke test after a deployment passes.
 """
 
 from __future__ import annotations
@@ -24,10 +24,10 @@ from bodrill.desktop import log_to
 from bodrill.errors import DrillError
 
 _VERSION = "lab/bankops/bo/version.properties"
-_SUBMISSIONS = "lab/bankops/bo/jdbc/JdbcSubmissions.class"
+_DOCUMENTS = "lab/bankops/bo/jdbc/JdbcDocuments.class"
 # Of the same length, as a text in a class file has its length written before it.
-_RIGHT = b"FROM documents WHERE submission_id = ? ORDER BY id"
-_WRONG = b"FROM documents WHERE submission_id = ? ORDER BY ix"
+_RIGHT = b" WHERE client_id = ? ORDER BY created_at DESC, id DESC FETCH FIRST ? ROWS ONLY"
+_WRONG = b" WHERE client_id = ? ORDER BY created_at DESC, ix DESC FETCH FIRST ? ROWS ONLY"
 
 
 def next_version(version: str) -> str:
@@ -46,7 +46,7 @@ def faulty_release(package: Package, output: Path) -> Path:
             _change_core(directory / war, old, new)
         (directory / NOTES).write_text(
             f"# Business Online {new} ({now:%Y-%m-%d})\n\n"
-            "- A file that a client sends again is answered faster.\n"
+            "- The list of a client's payments is answered faster.\n"
             "- No change to the schema.\n",
             encoding="utf-8",
         )
@@ -63,7 +63,7 @@ def _change_core(war: Path, old: str, new: str) -> None:
     with zipfile.ZipFile(war) as before:
         core = _rewrite(
             before.read(library.format(old)),
-            {_VERSION: lambda _: f"version={new}\n".encode(), _SUBMISSIONS: _misspell},
+            {_VERSION: lambda _: f"version={new}\n".encode(), _DOCUMENTS: _misspell},
         )
         changed = io.BytesIO()
         with zipfile.ZipFile(changed, "w", zipfile.ZIP_DEFLATED) as after:

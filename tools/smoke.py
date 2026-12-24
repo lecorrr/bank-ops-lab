@@ -8,6 +8,8 @@ Uploads a pain.001 with one routine payment, marked urgent, and one to the block
 follows both documents. The blocked one must be rejected by the B2 rules. The routine one must reach the core
 banking simulator (POSTED); where the rules send it to manual review instead (outside business
 hours in prod), the script approves it in the back office as operator1, the way a person would.
+At the end it sends the same file again, as a client does that got no answer, and must get the same
+two payments back.
 
     uv run tools/smoke.py --env prod
 
@@ -181,6 +183,15 @@ def wait_for_status(
         time.sleep(1)
 
 
+def upload(api: httpx.Client, file: bytes, status: int, step: str) -> dict[str, int]:
+    """Sends a payment file and returns the bank's number of each payment, by its end-to-end id."""
+    response = api.post(
+        "/bo-web/api/v1/documents", content=file, headers={"Content-Type": "application/xml"}
+    )
+    documents = expect(response, status, step).json()["documents"]
+    return {document["end_to_end_id"]: document["id"] for document in documents}
+
+
 def approve(backoffice: httpx.Client, document_id: int) -> None:
     page = expect(
         backoffice.get(f"/backoffice/documents/{document_id}"), 200, "open document in back office"
@@ -237,13 +248,8 @@ def run(env: Environment, timeout_s: float, release: str | None, payment: bool) 
             return report
 
         msg_id = f"SMOKE-{datetime.now(tz=UTC):%Y%m%d%H%M%S}"
-        upload = api.post(
-            "/bo-web/api/v1/documents",
-            content=pain001(env, msg_id),
-            headers={"Content-Type": "application/xml"},
-        )
-        documents = expect(upload, 201, "upload pain.001").json()["documents"]
-        ids = {d["end_to_end_id"]: d["id"] for d in documents}
+        file = pain001(env, msg_id)
+        ids = upload(api, file, 201, "upload pain.001")
         report.append(f"uploaded {msg_id}: documents {sorted(ids.values())}")
 
         blocked = wait_for_status(api, ids[f"{msg_id}-BLK"], TERMINAL, deadline)
@@ -270,6 +276,11 @@ def run(env: Environment, timeout_s: float, release: str | None, payment: bool) 
         report.append(
             f"routine payment: POSTED in the core banking simulator as {routine['cbs_reference']}"
         )
+
+        again = upload(api, file, 200, "the same file again")
+        if again != ids:
+            raise SmokeError(f"the same file again became {again}, and was {ids}")
+        report.append("the same file again: the same two payments, and no new ones")
     return report
 
 

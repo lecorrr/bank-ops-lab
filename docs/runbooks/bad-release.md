@@ -1,7 +1,7 @@
 # Something fails since a deployment
 
-A release passes when both applications answer and a payment goes through. Everything else in it can still be
-broken, and then a client finds out first.
+A release passes when both applications answer, a payment goes through, and its file, sent a second time, brings
+the same payment back. Everything else in it can still be broken, and then a client finds out first.
 
 ## Is it the release
 

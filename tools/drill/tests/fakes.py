@@ -26,7 +26,9 @@ from bodrill.lab import Environment
 from bodrill.oracle import COPY, JOB, Database
 
 CONNECTIONS = 40
-STATEMENT = b"SELECT id FROM documents WHERE submission_id = ? ORDER BY id"
+STATEMENT = (
+    b"SELECT id FROM documents WHERE client_id = ? ORDER BY created_at DESC, id DESC FETCH FIRST ? ROWS ONLY"
+)
 
 
 class Bank:
@@ -38,7 +40,7 @@ class Bank:
         self.grows = True
         self.room = 250
         self.expired = False
-        self.resends_fail = False
+        self.list_fails = False
         self.relay_runs = True
         self.sent_unread: set[int] = set()
         self.dead_letters = 0
@@ -52,17 +54,21 @@ class Bank:
             if self.waiting >= CONNECTIONS:
                 return httpx.Response(503, json={"error": "unavailable"})
             if request.method == "GET":
-                number = int(request.url.path.rpartition("/")[2])
-                return httpx.Response(200, json={"status": self.statuses[number]})
+                return self._show(request.url.path.rpartition("/")[2])
             return self._take(request.content)
+
+    def _show(self, what: str) -> httpx.Response:
+        if what != "documents":
+            return httpx.Response(200, json={"status": self.statuses[int(what)]})
+        if self.list_fails:
+            return httpx.Response(503, json={"error": "unavailable"})
+        return self._documents(200, sorted(self.statuses, reverse=True))
 
     def _take(self, file: bytes) -> httpx.Response:
         if self.locked:
             self.waiting += 1
             raise httpx.ReadTimeout("no answer")
         if file in self.files:
-            if self.resends_fail:
-                return httpx.Response(503, json={"error": "unavailable"})
             return self._documents(200, self.files[file])
         count = file.count(b"<CdtTrfTxInf>")
         if not self.grows:
@@ -183,7 +189,7 @@ def release(packages: Path, version: str, statement: bytes = STATEMENT) -> Packa
     directory = packages / f"bo-{version}"
     core = {
         "lab/bankops/bo/version.properties": f"version={version}\n".encode(),
-        "lab/bankops/bo/jdbc/JdbcSubmissions.class": b"\xca\xfe\xba\xbe" + statement,
+        "lab/bankops/bo/jdbc/JdbcDocuments.class": b"\xca\xfe\xba\xbe" + statement,
         "lab/bankops/bo/domain/Amount.class": b"\xca\xfe\xba\xbe",
     }
     war = {f"WEB-INF/lib/bo-core-{version}.jar": jar(core), "WEB-INF/lib/other.jar": b"another library"}
@@ -230,8 +236,8 @@ class FakeBoRelease:
         if self.exit_code == 0:
             package = self._store.add(Path(arguments[2])) if arguments[0] == "deploy" else self._first()
             self._environments.point("test", package)
-            submissions = core_of(package)["lab/bankops/bo/jdbc/JdbcSubmissions.class"]
-            self.bank.resends_fail = not submissions.endswith(STATEMENT)
+            documents = core_of(package)["lab/bankops/bo/jdbc/JdbcDocuments.class"]
+            self.bank.list_fails = not documents.endswith(STATEMENT)
         return self.exit_code
 
     def _first(self) -> Package:

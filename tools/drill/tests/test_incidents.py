@@ -182,16 +182,22 @@ def test_the_faulty_release_is_the_next_one(access: Access) -> None:
     facts: dict[str, str] = {}
     FaultyRelease().begin(access, facts)
 
-    file = access.directory / "resend-fails.xml"
-    assert facts == {"release": "0.2.0", "faulty": "0.2.1", "file": str(file)}
+    assert facts == {"release": "0.2.0", "faulty": "0.2.1"}
     assert access.releases.current().name.startswith("0.2.1-local.")
     assert FaultyRelease().remains(access, facts) == [
-        "the file that they send again: the bank answers with error 503"
+        "the list of their payments: the bank answers with error 503"
     ]
     # The package itself is only in bo-release's store.
-    assert {path.name for path in access.directory.iterdir()} == {"bo-release.log", "resend-fails.xml"}
-    # Nothing is wrong with what the client sends: every other file is taken.
-    access.client.pay()
+    assert [path.name for path in access.directory.iterdir()] == ["bo-release.log"]
+
+
+def test_what_the_smoke_test_asks_for_still_works(access: Access) -> None:
+    FaultyRelease().begin(access, {})
+
+    file = access.client.file(blocked=True)
+    (document_id,) = access.client.upload(file)
+    access.client.wait_for_decision(document_id, 0)
+    assert access.client.upload(file) == [document_id]
 
 
 def test_a_release_that_was_taken_back_already_is_left_alone(

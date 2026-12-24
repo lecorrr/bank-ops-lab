@@ -55,5 +55,5 @@ noticed.
 ## What changes
 
 - [x] `make rollback` right after another rollback stops, and wants the name of the release to go back to.
-- [ ] `make smoke` sends its file twice and wants the same payments back. This release would not have passed.
+- [x] `make smoke` sends its file twice and wants the same payments back. This release would not have passed.
 - [ ] An alert when clients get errors, by the share of 5xx answers at the edge.

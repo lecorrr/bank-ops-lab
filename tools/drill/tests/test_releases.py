@@ -27,10 +27,10 @@ def test_the_faulty_release_differs_in_one_letter(tmp_path: Path) -> None:
     # check() compares every file with the manifest, as bo-release does before it installs anything.
     faulty = Package(directory, manifest.check(directory))
     before, after = core_of(package), core_of(faulty)
-    submissions = "lab/bankops/bo/jdbc/JdbcSubmissions.class"
+    documents = "lab/bankops/bo/jdbc/JdbcDocuments.class"
     assert after["lab/bankops/bo/version.properties"] == b"version=0.2.1\n"
-    assert before[submissions].endswith(b"ORDER BY id")
-    assert after[submissions] == before[submissions][:-1] + b"x"
+    assert after[documents] == before[documents].replace(b", id DESC", b", ix DESC")
+    assert after[documents] != before[documents]
     assert after["lab/bankops/bo/domain/Amount.class"] == before["lab/bankops/bo/domain/Amount.class"]
     with zipfile.ZipFile(directory / manifest.BACKOFFICE_WAR) as war:
         assert war.namelist() == ["WEB-INF/lib/bo-core-0.2.1.jar", "WEB-INF/lib/other.jar"]
