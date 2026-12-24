@@ -5,3 +5,5 @@ traefik_transports: {}
 # Without one, their clients get 503 and know that they can try again. 404 would say that what they
 # ask for is not there.
 traefik_known_routes: "{{ bo_routes }}"
+# What such a 503 tells the client to wait before it asks again. A node that restarts is back sooner.
+traefik_retry_after_s: 60

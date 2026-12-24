@@ -56,6 +56,6 @@ nodes had stayed ready, so there was nothing to repair in bo-web.
 
 ## What changes
 
-- [ ] The 503 says when to try again (`Retry-After`). Now each client's program decides that for itself.
+- [x] The 503 says when to try again (`Retry-After`). Until now each client's program decided that for itself.
 
-The job that takes the lock is still open in INC-0003.
+What is done about the job that takes the lock is a point of INC-0003.

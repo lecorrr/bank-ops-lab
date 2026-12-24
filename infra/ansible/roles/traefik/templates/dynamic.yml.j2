@@ -11,15 +11,21 @@ http:
 
 {% endif %}
   # Every route of the catalog comes before these. A service has none there while no instance of it is
-  # ready, and a request then ends here: 503, no available server.
+  # ready, and a request then ends here: 503, no available server, and when to ask again.
   routers:
 {% for name, rule in traefik_known_routes.items() %}
     {{ name }}-unavailable:
       rule: "{{ rule }}"
       entryPoints: [web]
       priority: 1
+      middlewares: [retry-later]
       service: unavailable
 {% endfor %}
+  middlewares:
+    retry-later:
+      headers:
+        customResponseHeaders:
+          Retry-After: "{{ traefik_retry_after_s }}"
   services:
     unavailable:
       loadBalancer:
