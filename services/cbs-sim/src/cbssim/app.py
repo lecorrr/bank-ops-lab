@@ -10,7 +10,8 @@ import secrets
 import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
+from datetime import date
 from typing import Annotated, Literal
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Response
@@ -20,7 +21,7 @@ from prometheus_client import CONTENT_TYPE_LATEST, CollectorRegistry, Counter, g
 from pydantic import BaseModel, ConfigDict, Field
 
 from cbssim.settings import Settings
-from cbssim.store import KeyReusedError, Ledger
+from cbssim.store import DayNotOverError, KeyReusedError, Ledger
 
 LOG = logging.getLogger(__name__)
 _IBAN = r"^UA\d{27}$"
@@ -81,18 +82,23 @@ def create_app(settings: Settings, ledger: Ledger | None = None) -> FastAPI:
     return app
 
 
+def _disturb(state: _State) -> None:
+    """Is slow or fails, as the drill has asked for. The routes are not async: they run in the thread pool."""
+    faults = state.faults
+    if faults.latency_ms:
+        time.sleep(faults.latency_ms / 1000)
+    if faults.error_rate and random.random() < faults.error_rate:  # noqa: S311 - drill noise, not security
+        state.faults_injected.inc()
+        raise HTTPException(status_code=503, detail="injected failure")
+
+
 def _banking_routes(app: FastAPI, state: _State) -> None:
     @app.post("/v1/postings")
     def post(
         request: PostingRequest,
         idempotency_key: Annotated[str, Header(alias="Idempotency-Key", pattern=r"^[A-Za-z0-9._-]{8,80}$")],
     ) -> JSONResponse:
-        faults = state.faults
-        if faults.latency_ms:
-            time.sleep(faults.latency_ms / 1000)  # sync endpoint: runs in the thread pool
-        if faults.error_rate and random.random() < faults.error_rate:  # noqa: S311 - drill noise, not security
-            state.faults_injected.inc()
-            raise HTTPException(status_code=503, detail="injected failure")
+        _disturb(state)
         try:
             answer = state.ledger.post(idempotency_key, request.model_dump())
         except KeyReusedError as e:
@@ -108,6 +114,17 @@ def _banking_routes(app: FastAPI, state: _State) -> None:
         if found is None:
             raise HTTPException(status_code=404, detail="no such account")
         return {"iban": iban, "balance_minor": found[0], "status": found[1]}
+
+    @app.get("/v1/accounts/{iban}/statements/{day}")
+    def statement(iban: str, day: date) -> dict[str, object]:
+        _disturb(state)
+        try:
+            found = state.ledger.statement(iban, day)
+        except DayNotOverError as e:
+            raise HTTPException(status_code=409, detail=f"{e} is not over yet") from e
+        if found is None:
+            raise HTTPException(status_code=404, detail="no such account on that day")
+        return {"iban": iban, "day": day.isoformat(), "currency": "UAH", **asdict(found)}
 
 
 def _admin_routes(app: FastAPI, state: _State) -> None:

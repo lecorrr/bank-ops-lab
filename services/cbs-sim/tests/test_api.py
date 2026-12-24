@@ -1,14 +1,11 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
-from cbssim.app import create_app
-from cbssim.settings import Settings
 from cbssim.store import Ledger
 
 PAYER = "UA593999990000000002600100001"
@@ -17,29 +14,6 @@ BLOCKED_PAYER = "UA543999990000000002600200001"
 INTERNAL_PAYEE = "UA273999990000000002600200002"
 EXTERNAL_PAYEE = "UA963888880000000002600900001"
 ADMIN = "admin-token-0123456789abcdef"
-
-
-@pytest.fixture
-def client(tmp_path: Path) -> Iterator[TestClient]:
-    accounts = tmp_path / "accounts.json"
-    accounts.write_text(
-        json.dumps(
-            [
-                {"iban": PAYER, "balance": "2500000.00"},
-                {"iban": POOR_PAYER, "balance": "10.00"},
-                {"iban": BLOCKED_PAYER, "balance": "500.00", "status": "BLOCKED"},
-                {"iban": INTERNAL_PAYEE, "balance": "0.00"},
-            ]
-        )
-    )
-    settings = Settings(
-        environment="test",
-        database=tmp_path / "cbs.db",
-        accounts_file=accounts,
-        admin_token=ADMIN,
-    )
-    with TestClient(create_app(settings)) as test_client:
-        yield test_client
 
 
 def posting(
