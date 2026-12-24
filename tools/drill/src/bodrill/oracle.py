@@ -101,6 +101,7 @@ BEGIN
   END LOOP;
 END;"""
 
+_NO_GROWTH = "OFF"
 _UNKNOWN_TABLE = 942
 
 
@@ -156,7 +157,8 @@ class Database:
         return float(self._value(_FREE_SHARE, {"tablespace": tablespace}))
 
     def give_room_back(self, facts: Mapping[str, str]) -> list[str]:
-        """Puts back what fill() has changed, and says what was still to do."""
+        """Puts back what fill() has changed and nobody has repaired, and says what that was. A file that may
+        grow again, only up to another limit than before, is somebody's repair and stays."""
         found = []
         try:
             self._run(_DROP_COPY)
@@ -167,7 +169,7 @@ class Database:
         if "autoextend" in facts:
             file_id, before = int(facts["file_id"]), facts["autoextend"]
             now = next((_growth(file) for file in self._rows(_FILES) if file[0] == file_id), before)
-            if now != before:
+            if now == _NO_GROWTH != before:
                 self._run(f"ALTER DATABASE DATAFILE {file_id} AUTOEXTEND {before}")
                 found.append(f"AUTOEXTEND of data file {file_id}, which was {now} and is {before} again")
         return found
@@ -229,7 +231,7 @@ class Database:
 def _growth(file: tuple[Any, ...]) -> str:
     """The AUTOEXTEND clause that a data file has. Unlimited is a number too, the largest there is."""
     _, autoextensible, maxbytes, increment = file
-    return f"ON NEXT {int(increment)} MAXSIZE {int(maxbytes)}" if autoextensible == "YES" else "OFF"
+    return f"ON NEXT {int(increment)} MAXSIZE {int(maxbytes)}" if autoextensible == "YES" else _NO_GROWTH
 
 
 def _code(error: oracledb.Error) -> int:
