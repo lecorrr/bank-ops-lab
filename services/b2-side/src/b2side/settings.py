@@ -38,6 +38,9 @@ class Settings(BaseSettings):
     #: The worker answers within seconds, and Zabbix reports a payment that has waited for five minutes.
     relay_reopen_after_s: float = Field(default=180.0, ge=10, le=86_400)
 
+    #: How often the worker looks for days that are over and have no statement.
+    statements_every_s: float = Field(default=600.0, ge=10, le=86_400)
+
     http_port: int = Field(default=8080, ge=1024, le=65535)
 
     @field_validator("amqp_urls")

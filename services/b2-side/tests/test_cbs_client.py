@@ -1,14 +1,15 @@
 from __future__ import annotations
 
 import json
+from datetime import date
 
 import httpx
 import pytest
 
 from b2side.cbs_client import CbsClient
-from b2side.contracts import Posting
+from b2side.contracts import Direction, Posting
 from b2side.errors import CbsContractError, CbsUnavailableError
-from tests.conftest import make_document
+from tests.conftest import PAYEE, PAYER, make_document
 
 
 def client_answering(
@@ -81,3 +82,77 @@ async def test_answers_outside_the_contract_are_permanent(status: int, body: obj
 
     with pytest.raises(CbsContractError):
         await client.post(make_document())
+
+
+DAY = date(2026, 12, 9)
+ENTRY = {
+    "reference": "CBS-00000015",
+    "direction": "DBIT",
+    "amount_minor": 500,
+    "counterparty_iban": PAYEE,
+    "counterparty_name": "ТОВ «Постачальник»",
+    "counterparty_tax_id": "12345678",
+    "purpose": "Оплата за зерно",
+    "booked_at": "2026-12-09T07:30:00.000000+00:00",
+}
+STATEMENT = {
+    "iban": PAYER,
+    "day": "2026-12-09",
+    "currency": "UAH",
+    "opening_minor": 1500,
+    "closing_minor": 1000,
+    "entries": [ENTRY],
+}
+
+
+async def test_a_statement_is_asked_for_by_account_and_day() -> None:
+    client, seen = client_answering(200, STATEMENT)
+
+    statement = await client.statement(PAYER, DAY)
+
+    assert seen[0].url.path == f"/v1/accounts/{PAYER}/statements/2026-12-09"
+    assert (statement.iban, statement.day) == (PAYER, DAY)
+    assert (statement.opening_minor, statement.closing_minor) == (1500, 1000)
+    (entry,) = statement.entries
+    assert (entry.reference, entry.direction, entry.amount_minor) == ("CBS-00000015", Direction.DEBIT, 500)
+
+
+@pytest.mark.parametrize("status", [429, 500, 503])
+async def test_a_statement_can_be_asked_for_again_after_an_outage(status: int) -> None:
+    client, _ = client_answering(status, {"detail": "busy"})
+
+    with pytest.raises(CbsUnavailableError, match=str(status)):
+        await client.statement(PAYER, DAY)
+
+
+async def test_an_unreachable_core_banking_system_has_no_statements() -> None:
+    client, _ = client_answering(200, error=httpx.ConnectError("refused"))
+
+    with pytest.raises(CbsUnavailableError, match="unreachable for a statement of 2026-12-09"):
+        await client.statement(PAYER, DAY)
+
+
+@pytest.mark.parametrize(
+    ("status", "body", "problem"),
+    [
+        (404, {"detail": "no such account on that day"}, "answered 404"),
+        (409, {"detail": "2026-12-09 is not over yet"}, "answered 409"),
+        (200, {**STATEMENT, "closing_minor": 1001}, "does not add up"),
+        (200, {**STATEMENT, "iban": PAYEE}, "another statement"),
+        (200, {**STATEMENT, "day": "2026-12-08"}, "another statement"),
+        (200, {**STATEMENT, "currency": "EUR"}, "breaks the contract"),
+        (
+            200,
+            {**STATEMENT, "entries": [{**ENTRY, "booked_at": "2026-12-09T07:30:00"}]},
+            "breaks the contract",
+        ),
+    ],
+    ids=["unknown", "not-over", "sum", "other-account", "other-day", "currency", "time-without-zone"],
+)
+async def test_a_statement_that_cannot_be_right_is_not_passed_on(
+    status: int, body: dict[str, object], problem: str
+) -> None:
+    client, _ = client_answering(status, body)
+
+    with pytest.raises(CbsContractError, match=problem):
+        await client.statement(PAYER, DAY)

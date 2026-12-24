@@ -4,13 +4,16 @@ migrations (CI does both; on the desktop the lab database has them)."""
 from __future__ import annotations
 
 import hashlib
+import random
 import uuid
 from collections.abc import AsyncIterator
+from datetime import UTC, date, datetime, timedelta
 
 import oracledb
 import pytest
 
-from b2side.contracts import Action, Decision, DocumentStatus, EventType, Posting
+from b2side.camt053 import BANK_ZONE
+from b2side.contracts import Action, Decision, DocumentStatus, EventType, Posting, Statement
 from b2side.errors import PermanentError, UnknownDocumentError
 from b2side.oracle_store import OracleStore
 from tests.integration.conftest import required_env
@@ -202,3 +205,85 @@ async def test_workflow_errors_become_permanent_errors(store: OracleStore) -> No
 
 async def test_ping_reports_a_working_connection(store: OracleStore) -> None:
     assert await store.ping()
+
+
+def add_account(days_ago: int) -> str:
+    """An account that has been here for that many days, and has no statement."""
+    iban = "UA" + "".join(random.choices("0123456789", k=27))  # noqa: S311 - only has to be new
+    with owner_connection() as connection, connection.cursor() as cursor:
+        cursor.execute(
+            """
+            MERGE INTO clients c USING (SELECT '40000099' code FROM dual) s ON (c.code = s.code)
+            WHEN NOT MATCHED THEN INSERT (code, name) VALUES (s.code, 'ТОВ «Інтеграційний тест»')"""
+        )
+        cursor.execute(
+            """
+            INSERT INTO accounts (iban, client_id, statements_from)
+            SELECT :iban, id, :statements_from FROM clients WHERE code = '40000099'""",
+            iban=iban,
+            statements_from=bank_day(days_ago),
+        )
+        connection.commit()
+    return iban
+
+
+def bank_day(days_ago: int) -> date:
+    return datetime.now(tz=UTC).astimezone(BANK_ZONE).date() - timedelta(days=days_ago)
+
+
+async def missing_days(store: OracleStore, iban: str) -> list[date]:
+    return [day for account, day in await store.missing_statements() if account == iban]
+
+
+async def test_every_day_that_is_over_misses_a_statement_until_it_has_one(store: OracleStore) -> None:
+    iban = add_account(days_ago=2)
+    assert await missing_days(store, iban) == [bank_day(2), bank_day(1)]
+
+    await store.publish_statement(Statement(iban, bank_day(2), 100, 100, ()), "<Document/>")
+
+    assert await missing_days(store, iban) == [bank_day(1)]
+
+
+async def test_a_day_keeps_its_first_statement_however_long_it_is(store: OracleStore) -> None:
+    iban = add_account(days_ago=1)
+    long = "<Document>" + "Оплата за зерно. " * 6_000 + "</Document>"
+
+    await store.publish_statement(Statement(iban, bank_day(1), 500, 100, ()), long)
+    await store.publish_statement(Statement(iban, bank_day(1), 0, 0, ()), "<Document/>")
+
+    with owner_connection() as connection, connection.cursor() as cursor:
+        oracledb.defaults.fetch_lobs = False
+        cursor.execute("SELECT opening_minor, closing_minor, content FROM statements WHERE iban = :i", i=iban)
+        assert cursor.fetchall() == [(500, 100, long)]
+
+
+async def test_there_is_no_statement_of_a_day_that_goes_on(store: OracleStore) -> None:
+    iban = add_account(days_ago=0)
+
+    assert await missing_days(store, iban) == []
+    with pytest.raises(PermanentError, match="BO-0003"):
+        await store.publish_statement(Statement(iban, bank_day(0), 0, 0, ()), "<Document/>")
+
+
+async def test_statements_do_not_wait_for_a_lock_on_the_payments(store: OracleStore) -> None:
+    iban = add_account(days_ago=1)
+    with owner_connection() as other, other.cursor() as cursor:
+        cursor.execute("LOCK TABLE documents IN EXCLUSIVE MODE WAIT 60")
+
+        assert await missing_days(store, iban) == [bank_day(1)]
+        await store.publish_statement(Statement(iban, bank_day(1), 0, 0, ()), "<Document/>")
+
+        other.rollback()
+    assert await missing_days(store, iban) == []
+
+
+async def test_monitoring_sees_a_statement_that_is_missing(store: OracleStore) -> None:
+    add_account(days_ago=3)
+
+    with owner_connection() as connection, connection.cursor() as cursor:
+        cursor.execute("SELECT waiting, oldest_seconds FROM workflow_backlog WHERE stage = 'STATEMENT'")
+        ((waiting, oldest_seconds),) = cursor.fetchall()
+
+    assert waiting >= 3
+    # The day before yesterday's yesterday ended two days ago at least.
+    assert oldest_seconds >= 2 * 86_400

@@ -14,6 +14,7 @@ from b2side.errors import BrokerUnavailableError, StoreUnavailableError
 from b2side.messages import Environment
 from b2side.metrics import Metrics
 from b2side.ports import EventPublisher, Outbox
+from b2side.waiting import sleep_or_stop
 
 LOG = logging.getLogger(__name__)
 
@@ -88,12 +89,5 @@ class Relay:
                 self._metrics.relay_failures.labels(kind="broker").inc()
                 LOG.warning("relay round failed: %s", e)
             if published < self._batch_size:
-                await _sleep_or_stop(stop, interval_s)
+                await sleep_or_stop(stop, interval_s)
         LOG.info("relay stopped")
-
-
-async def _sleep_or_stop(stop: asyncio.Event, delay_s: float) -> None:
-    try:
-        await asyncio.wait_for(stop.wait(), delay_s)
-    except TimeoutError:
-        return

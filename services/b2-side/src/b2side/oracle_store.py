@@ -1,5 +1,5 @@
-"""Adapter for the Business Online database: reads documents, claims outbox events and records
-decisions and postings through the bo_processing package, as the bo_b2 user."""
+"""Adapter for the Business Online database: reads documents, claims outbox events, records decisions
+and postings through the bo_processing package and statements through bo_statements, as the bo_b2 user."""
 
 from __future__ import annotations
 
@@ -7,11 +7,21 @@ import logging
 from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
+from datetime import date
 from typing import Any
 
 import oracledb
 
-from b2side.contracts import STATUS_AFTER, Decision, Document, DocumentStatus, EventType, OutboxEvent, Posting
+from b2side.contracts import (
+    STATUS_AFTER,
+    Decision,
+    Document,
+    DocumentStatus,
+    EventType,
+    OutboxEvent,
+    Posting,
+    Statement,
+)
 from b2side.errors import PermanentError, StoreUnavailableError, UnknownDocumentError
 
 LOG = logging.getLogger(__name__)
@@ -45,6 +55,9 @@ _UNANSWERED = """
        AND SYSTIMESTAMP - e.published_at > e.published_at - e.created_at
        FOR UPDATE OF e.published_at SKIP LOCKED"""
 _REOPEN = "UPDATE document_events SET published_at = NULL WHERE id = :id"
+_MISSING_STATEMENTS = "SELECT iban, business_day FROM missing_statements ORDER BY business_day, iban"
+_PUBLISH_STATEMENT = """
+    BEGIN bo_statements.publish(:iban, :day, :opening_minor, :closing_minor, :entries, :content); END;"""
 
 _UNKNOWN_DOCUMENT = 20001
 _APPLICATION_ERRORS = range(20000, 21000)
@@ -173,6 +186,31 @@ class OracleStore:
                 await connection.rollback()
                 raise _translate(e) from e
         return events
+
+    async def missing_statements(self) -> Sequence[tuple[str, date]]:
+        async with self._connection() as connection:
+            cursor = connection.cursor()
+            await cursor.execute(_MISSING_STATEMENTS)
+            return [(iban, business_day.date()) for iban, business_day in await cursor.fetchall()]
+
+    async def publish_statement(self, statement: Statement, content: str) -> None:
+        async with self._connection() as connection:
+            try:
+                cursor = connection.cursor()
+                # Without it a text of over 32767 bytes would not go into a parameter of PL/SQL.
+                cursor.setinputsizes(content=oracledb.DB_TYPE_CLOB)
+                await cursor.execute(
+                    _PUBLISH_STATEMENT,
+                    iban=statement.iban,
+                    day=statement.day,
+                    opening_minor=statement.opening_minor,
+                    closing_minor=statement.closing_minor,
+                    entries=len(statement.entries),
+                    content=content,
+                )
+                await connection.commit()
+            except oracledb.Error as e:
+                raise _translate(e) from e
 
     @asynccontextmanager
     async def pending(self, limit: int) -> AsyncIterator[_Claimed]:

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import enum
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from typing import Final
 
 
@@ -78,3 +78,35 @@ class Posting:
     posted: bool
     reference: str | None
     reason: str | None
+
+
+class Direction(enum.StrEnum):
+    """What an entry does to the account, in ISO 20022's words."""
+
+    DEBIT = "DBIT"
+    CREDIT = "CRDT"
+
+
+@dataclass(frozen=True, slots=True)
+class Entry:
+    """Something that the core banking system has booked on an account."""
+
+    reference: str
+    direction: Direction
+    amount_minor: int
+    counterparty_iban: str
+    counterparty_name: str | None
+    counterparty_tax_id: str | None
+    purpose: str
+    booked_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class Statement:
+    """Everything that happened on an account on one of the bank's days, and the balance around it."""
+
+    iban: str
+    day: date
+    opening_minor: int
+    closing_minor: int
+    entries: tuple[Entry, ...]

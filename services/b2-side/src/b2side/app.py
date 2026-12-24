@@ -19,6 +19,7 @@ from b2side.metrics import Metrics
 from b2side.oracle_store import OracleStore
 from b2side.relay import Relay
 from b2side.settings import Settings
+from b2side.statements import StatementWriter
 from b2side.worker import Worker
 
 LOG = logging.getLogger(__name__)
@@ -27,6 +28,10 @@ VERSION = version("b2side")
 #: A broker connection gone this long makes liveness fail, so the container restarts and tries
 #: the next RabbitMQ node instead of waiting forever for one that is down.
 BROKER_GRACE_S = 60.0
+
+
+def _utc_now() -> datetime:
+    return datetime.now(tz=UTC)
 
 
 def _stop_on_signals() -> asyncio.Event:
@@ -90,9 +95,9 @@ async def run_worker(settings: Settings) -> None:
         broker = await RabbitBroker.connect(
             settings.amqp_url_list(), settings.amqp_exchange, settings.prefetch
         )
-        worker = Worker(
-            store, rules, CbsClient(cbs_http, settings.environment), lambda: datetime.now(tz=UTC), metrics
-        )
+        core_banking = CbsClient(cbs_http, settings.environment)
+        worker = Worker(store, rules, core_banking, _utc_now, metrics)
+        statements = StatementWriter(store, core_banking, _utc_now, metrics)
         runner = await http_server.start(
             http_server.build_app(
                 "b2-worker",
@@ -117,7 +122,9 @@ async def run_worker(settings: Settings) -> None:
                 Consumer(settings.queue_accepted, worker.on_accepted, settings.environment, metrics, stop),
             )
             LOG.info("worker %s started for %s", VERSION, settings.environment)
-            await rules.watch(stop)
+            async with asyncio.TaskGroup() as tasks:
+                tasks.create_task(rules.watch(stop))
+                tasks.create_task(statements.run(settings.statements_every_s, stop))
             await cancel_submitted()
             await cancel_accepted()
         finally:

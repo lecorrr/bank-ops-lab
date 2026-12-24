@@ -13,6 +13,7 @@ import httpx
 from b2side.errors import RulesError, TransientError
 from b2side.metrics import Metrics
 from b2side.rules import RuleSet, parse_rule_set
+from b2side.waiting import sleep_or_stop
 
 LOG = logging.getLogger(__name__)
 
@@ -72,12 +73,12 @@ class ConsulRules:
                 failures += 1
                 delay = min(2.0**failures, _MAX_BACKOFF_S)
                 LOG.warning("consul watch failed (%s); retrying in %.0fs", e, delay)
-                await _sleep_or_stop(stop, delay)
+                await sleep_or_stop(stop, delay)
                 continue
             if changed is None:
                 elapsed = time.monotonic() - started
                 if elapsed < self._min_poll_interval_s:
-                    await _sleep_or_stop(stop, self._min_poll_interval_s - elapsed)
+                    await sleep_or_stop(stop, self._min_poll_interval_s - elapsed)
                 continue
             try:
                 rules = parse_rule_set(changed[0])
@@ -120,10 +121,3 @@ class ConsulRules:
         self._index = index
         self._metrics.show_rules_version(rules.version)
         LOG.info("rule set %s in use (previous %s, %d rules)", rules.version, previous, len(rules.rules))
-
-
-async def _sleep_or_stop(stop: asyncio.Event, delay_s: float) -> None:
-    try:
-        await asyncio.wait_for(stop.wait(), delay_s)
-    except TimeoutError:
-        return

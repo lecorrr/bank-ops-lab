@@ -19,6 +19,8 @@ class Metrics:
     relay_failures: Counter
     rules_version: Gauge
     rules_rejected: Counter
+    statements_written: Counter
+    statements_missing: Gauge
 
     @classmethod
     def create(cls) -> Metrics:
@@ -59,6 +61,12 @@ class Metrics:
             ),
             rules_rejected=Counter(
                 "b2_rules_rejected_total", "Rule sets refused because they were invalid", registry=registry
+            ),
+            statements_written=Counter(
+                "b2_statements_written_total", "Daily statements stored for clients", registry=registry
+            ),
+            statements_missing=Gauge(
+                "b2_statements_missing", "Days that are over and have no statement yet", registry=registry
             ),
         )
 

@@ -1,13 +1,14 @@
-"""What the relay and the worker need from the outside world. The adapters in oracle_store,
+"""What the relay, the worker and the statements need from the outside world. The adapters in oracle_store,
 broker, consul_rules and cbs_client implement these; the tests use fakes."""
 
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from contextlib import AbstractAsyncContextManager
+from datetime import date
 from typing import Protocol
 
-from b2side.contracts import Decision, Document, OutboxEvent, Posting
+from b2side.contracts import Decision, Document, OutboxEvent, Posting, Statement
 from b2side.rules import RuleSet
 
 
@@ -51,6 +52,20 @@ class RulesSource(Protocol):
 
 class CoreBanking(Protocol):
     async def post(self, document: Document) -> Posting: ...
+
+
+class StatementSource(Protocol):
+    async def statement(self, iban: str, day: date) -> Statement: ...
+
+
+class StatementStore(Protocol):
+    async def missing_statements(self) -> Sequence[tuple[str, date]]:
+        """The accounts and days that are over and have no statement, the oldest day first."""
+        ...
+
+    async def publish_statement(self, statement: Statement, content: str) -> None:
+        """Stores a statement for the client. A day that has one already keeps it."""
+        ...
 
 
 class Delivery(Protocol):
