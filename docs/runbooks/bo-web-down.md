@@ -13,8 +13,7 @@ and the alert ends with the reason.
 | HTTP status 503 | Nginx and Traefik work, and Traefik has no node that is ready |
 | HTTP status 502 or 504 | a node counts as ready and does not answer: look at its WildFly |
 
-A client can get two more. 429 means more than 20 requests a second from one address, and 504 for an upload
-means that it waited longer than 30 seconds, most likely for a lock in the database.
+A client can get one more: 429 means more than 20 requests a second from one address.
 
 ## Nginx does not answer
 
@@ -40,10 +39,10 @@ podman exec app02 curl -s http://127.0.0.1:8080/bo-web/health/ready
   systemctl --user is-active oracle oracle-ready
   ```
 
-  If it is not, `journalctl --user -u oracle` says why. If it is, every connection of the pool is in use. The
-  pool has 20 per node, and a request that waits for a lock keeps its connection:
-  [database-locks.md](database-locks.md). Both nodes at once points to the database, not to WildFly, and
-  restarting WildFly will not help.
+  If it is not, `journalctl --user -u oracle` says why. If it is, every connection of the node's pool is in use.
+  That should not last, because a statement gives up after five seconds, and uploads get 12 of the 20 connections.
+  Both nodes at once points to the database, not to WildFly, and restarting WildFly will not help: look at what
+  [the sessions wait for](database-locks.md).
 - **No answer**: `podman exec app01 systemctl status wildfly`, then its journal.
 - **`"status":"UP"`**, and Traefik still has no node: a deployment that was interrupted has left the node
   drained. Run it again, or `make rollback ENV=prod`; both bring drained nodes back. Traefik's own view is

@@ -28,7 +28,7 @@
     owner: root
     group: root
     mode: "0644"
-  loop: [workflow_backlog, lock_waits, fixed_data_files]
+  loop: [workflow_backlog, held_locks, fixed_data_files]
   notify: Restart zabbix-agent2
 
 - name: Give the agent its sessions for the database

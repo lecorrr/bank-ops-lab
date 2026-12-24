@@ -125,10 +125,11 @@ allocated space does not alert, and the redo log warning waits until no group is
 Some of the template's queries read the active session history, part of the Diagnostics Pack: included
 in Oracle Database Free, licensed separately on Enterprise Edition.
 
-Two queries of the lab's own answer what the template leaves open. `lock_waits` finds the session in
-front of every queue for a lock, with what it runs and what it holds, so the alert names the one to
-look at instead of counting those behind it. `fixed_data_files` finds data files of the application
-that may not grow any more, long before their room is used up.
+Two queries of the lab's own answer what the template leaves open. `held_locks` finds locks on the
+application's tables that are older than a second, so the alert names the session that holds one and what
+it runs, instead of counting those who wait. The age of the lock is what counts: the applications give up
+after five seconds, so between two uploads nobody waits, and the lock is still there. `fixed_data_files`
+finds data files of the application that may not grow any more, long before their room is used up.
 
 The bank's own checks come through the same agent. Each pluggable database has a view,
 `workflow_backlog`, with a row per stage: documents waiting for B2's rules (SUBMITTED), for an
@@ -490,6 +491,10 @@ workflow does not allow.
   off gets its certificate from the first run that finds it on, and OKD's route from the next
   `make okd-up`. Zabbix watches the days that are left and not the timer, because an expired certificate
   is what clients run into, whatever the reason.
+- **Waiting ends before the connections do.** Oracle lets a statement wait for a lock as long as it takes,
+  and each one that waits keeps a connection. So every statement of the Java applications gives up after
+  five seconds, and a node of bo-web has at most 12 uploads at the database, out of a pool of 20. A lock
+  then stops the uploads, and the node still serves everybody who asks for a payment.
 - **A route stays when its last instance goes.** The catalog drops the route of a service that has no
   instance ready, and Traefik then says 404: there is no such thing. A client that asks for a payment
   must not hear that. So the edge has the same routes once more, in a file, with the lowest priority

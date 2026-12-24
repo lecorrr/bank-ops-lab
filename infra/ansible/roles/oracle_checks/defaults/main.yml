@@ -20,7 +20,7 @@ oracle_checks_pdbs: "{{ bo_environments.values() | map(attribute='oracle_pdb') |
 oracle_checks_tests: >-
   {%- set keys = ['oracle.version["' ~ zabbix_oracle_session ~ '","","",""]',
                   'oracle.ts.discovery["' ~ zabbix_oracle_session ~ '","","",""]',
-                  'oracle.custom.query["' ~ zabbix_oracle_session ~ '","","","",lock_waits]',
+                  'oracle.custom.query["' ~ zabbix_oracle_session ~ '","","","",held_locks]',
                   'oracle.custom.query["' ~ zabbix_oracle_session ~ '","","","",fixed_data_files]'] -%}
   {%- for session in zabbix_oracle_pdb_sessions.values() -%}
   {%-   set _ = keys.append('oracle.custom.query["' ~ session ~ '","","","",workflow_backlog]') -%}

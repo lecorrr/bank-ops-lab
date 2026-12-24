@@ -6,7 +6,7 @@ runbook goes from there to the cause, and repairs what it has found.
 | Alert, or complaint | Runbook |
 |---|---|
 | bo-web or the back office does not answer through the edge; Consul keeps an instance out of service; nothing works for clients | [bo-web-down.md](bo-web-down.md) |
-| Uploads get no answer; Oracle: Sessions wait for a lock | [database-locks.md](database-locks.md) |
+| Uploads fail after some seconds; Oracle: Tables of Business Online are locked | [database-locks.md](database-locks.md) |
 | Files are refused with 503; Oracle: A data file of Business Online may not grow; Oracle: Tablespace usage or utilization is too high | [tablespace-full.md](tablespace-full.md) |
 | A payment does not move; payments or outbox events wait for over 5m; RabbitMQ: B2 has given a message up | [stuck-payment.md](stuck-payment.md) |
 | "Certificate has expired"; The edge certificate ends in less than 21 days, and nothing has renewed it | [edge-certificate.md](edge-certificate.md) |

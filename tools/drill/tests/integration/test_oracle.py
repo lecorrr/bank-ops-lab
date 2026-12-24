@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 import time
 import uuid
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -21,6 +21,7 @@ from .conftest import required_env
 PAYER = "UA323999990000000002600100002"
 ZABBIX_QUERIES = REPO / "infra/ansible/roles/oracle_checks/files"
 RUNBOOKS = [path for path in sorted((REPO / "docs/runbooks").glob("*.md")) if "```sql" in path.read_text()]
+NO_LOCK = {"OLDEST_SECONDS": 0, "WAITING": 0, "LOCKS": "none"}
 RESOURCE_BUSY = 54
 NO_ROOM_FOR_TABLE, NO_ROOM_FOR_INDEX = 1653, 1654
 
@@ -119,11 +120,17 @@ class Zabbix:
             (row,) = cursor.fetchall()
             return dict(zip(names, row, strict=True))
 
-    def ask_until(self, query: str, column: str, wanted: object, within_s: float = 60) -> dict[str, object]:
+    def ask_until(
+        self, query: str, done: Callable[[dict[str, object]], bool], within_s: float = 60
+    ) -> dict[str, object]:
         deadline = time.monotonic() + within_s
-        while (answer := self.ask(query))[column] != wanted and time.monotonic() < deadline:
+        while not done(answer := self.ask(query)) and time.monotonic() < deadline:
             time.sleep(1)
         return answer
+
+
+def _nobody_holds_any(row: dict[str, object]) -> bool:
+    return row["LOCKS"] == "none"
 
 
 @pytest.fixture(scope="module")
@@ -167,25 +174,38 @@ def test_a_job_keeps_the_documents_until_it_is_ended(database: Database, dba: Db
     assert database.release_documents() == []
 
 
-def test_zabbix_names_the_job_that_everybody_waits_for(database: Database, dba: Dba, zabbix: Zabbix) -> None:
-    nobody = {"WAITING": 0, "LONGEST_SECONDS": 0, "IN_FRONT": "nobody"}
+def test_zabbix_names_the_job_that_keeps_the_documents(database: Database, dba: Dba, zabbix: Zabbix) -> None:
     dba.submit(1)  # from here on the client and its account are there, and two uploads do not both add them
-    assert zabbix.ask("lock_waits") == nobody
+    assert zabbix.ask_until("held_locks", _nobody_holds_any) == NO_LOCK
 
     database.hold_documents(within_s=600)
+    held = zabbix.ask_until("held_locks", lambda row: not _nobody_holds_any(row))
     with ThreadPoolExecutor() as clients:
         uploads = [clients.submit(dba.submit, 1) for _ in range(2)]
         try:
-            waits = zabbix.ask_until("lock_waits", "WAITING", len(uploads))
+            waited_for = zabbix.ask_until("held_locks", lambda row: row["WAITING"] == len(uploads))
         finally:
             database.release_documents()
         assert all(upload.result(timeout=60) for upload in uploads)
-    assert waits["WAITING"] == len(uploads)
+    job = rf"DOCUMENTS exclusively by the job {JOB} \(session \d+,\d+\) in BOTEST"
+    assert re.fullmatch(job, str(held["LOCKS"]))
+    assert int(str(held["OLDEST_SECONDS"])) > 1
+    # The two have locks of their own, and are not named: they only wait.
+    assert re.fullmatch(rf"{job}, and 2 wait", str(waited_for["LOCKS"]))
+    assert zabbix.ask_until("held_locks", _nobody_holds_any) == NO_LOCK
+
+
+def test_zabbix_names_a_transaction_that_somebody_left_open(dba: Dba, zabbix: Zabbix) -> None:
+    document_id = dba.submit(1)
+    with dba.connect() as tool, tool.cursor() as cursor:
+        cursor.execute("UPDATE documents SET purpose = purpose WHERE id = :id", id=document_id)
+        held = zabbix.ask_until("held_locks", lambda row: not _nobody_holds_any(row))
+        tool.rollback()
+
     assert re.fullmatch(
-        rf"2 in BOTEST behind the job {JOB} \(session \d+,\d+\), which holds DOCUMENTS exclusively",
-        str(waits["IN_FRONT"]),
+        r"rows of DOCUMENTS by SYSTEM in .+ \(session \d+,\d+\) in BOTEST", str(held["LOCKS"])
     )
-    assert zabbix.ask_until("lock_waits", "WAITING", 0) == nobody
+    assert zabbix.ask_until("held_locks", _nobody_holds_any) == NO_LOCK
 
 
 def test_a_full_tablespace_takes_no_payments_until_it_has_room(

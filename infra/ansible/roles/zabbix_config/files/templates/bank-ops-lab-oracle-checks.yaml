@@ -7,7 +7,7 @@ zabbix_export:
     - uuid: c81e728ec824468ead43e7a9cb47dc71
       template: 'bank-ops-lab Oracle checks'
       name: 'bank-ops-lab Oracle checks'
-      description: 'What Zabbix''s own Oracle template leaves open: who is in front when sessions wait for a lock, and whether the data files behind the application may grow. Two queries that mon01''s agent runs; see roles/oracle_checks.'
+      description: 'What Zabbix''s own Oracle template leaves open: who keeps a lock on the application''s tables, and whether the data files behind them may grow. Two queries that mon01''s agent runs; see roles/oracle_checks.'
       groups:
         - name: Templates/bank-ops-lab
       items:
@@ -55,63 +55,63 @@ zabbix_export:
           tags:
             - tag: component
               value: tablespace
-        - uuid: 236c300f90d24590bb20d4bedf6f6ca4
-          name: 'Oracle: who is in front of the sessions that wait for a lock'
-          type: DEPENDENT
-          key: bankops.oracle.locks.in_front
-          delay: '0'
-          value_type: CHAR
-          trends: '0'
-          description: 'For each queue its length, the database, and the session in front with what it runs and holds.'
-          preprocessing:
-            - type: JSONPATH
-              parameters:
-                - '$[0].IN_FRONT'
-          master_item:
-            key: 'oracle.custom.query["{$ORACLE.CONNSTRING}","","","",lock_waits]'
-          tags:
-            - tag: component
-              value: locks
         - uuid: 4f4777a588914024bda0c79336b357ec
-          name: 'Oracle: longest wait for a lock'
+          name: 'Oracle: age of the oldest lock on the tables of Business Online'
           type: DEPENDENT
-          key: bankops.oracle.locks.longest
+          key: bankops.oracle.locks.age
           delay: '0'
           units: s
-          description: 'How long the session that has waited longest for a lock has done so; 0 when none waits.'
+          description: '0 while no lock is older than a second.'
           preprocessing:
             - type: JSONPATH
               parameters:
-                - '$[0].LONGEST_SECONDS'
+                - '$[0].OLDEST_SECONDS'
           master_item:
-            key: 'oracle.custom.query["{$ORACLE.CONNSTRING}","","","",lock_waits]'
+            key: 'oracle.custom.query["{$ORACLE.CONNSTRING}","","","",held_locks]'
           tags:
             - tag: component
               value: locks
           triggers:
             - uuid: 66865eb989034b87b6c01b02b6b4da35
-              expression: 'last(/bank-ops-lab Oracle checks/bankops.oracle.locks.longest)>{$BANKOPS.LOCK.WAIT.MAX}'
-              name: 'Oracle: Sessions wait for a lock for over {$BANKOPS.LOCK.WAIT.MAX}'
-              event_name: 'Oracle: Sessions wait for a lock, {?last(//bankops.oracle.locks.in_front)}'
+              expression: 'last(/bank-ops-lab Oracle checks/bankops.oracle.locks.age)>{$BANKOPS.LOCK.MAX}'
+              name: 'Oracle: Tables of Business Online are locked for over {$BANKOPS.LOCK.MAX}'
+              event_name: 'Oracle: Tables of Business Online are locked: {?last(//bankops.oracle.locks.held)}'
               url_name: Runbook
               url: '{$BANKOPS.RUNBOOKS}/database-locks.md'
               priority: HIGH
-              description: 'Nothing in the lab holds a lock for longer than a moment. An upload that waits keeps its database connection, and 20 of them take a node of bo-web out. The problem names the session in front, which is the one to look at.'
+              description: 'The applications keep a lock for milliseconds. One this old belongs to a job, a report or a transaction that somebody has left open, and whatever needs the same rows or tables fails until it ends. The problem names the session.'
               tags:
                 - tag: scope
                   value: availability
+        - uuid: 236c300f90d24590bb20d4bedf6f6ca4
+          name: 'Oracle: locks on the tables of Business Online, by holder'
+          type: DEPENDENT
+          key: bankops.oracle.locks.held
+          delay: '0'
+          value_type: CHAR
+          trends: '0'
+          description: 'The locks that are older than a second: which tables, the session with what it runs, its database, and how many wait behind it.'
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - '$[0].LOCKS'
+          master_item:
+            key: 'oracle.custom.query["{$ORACLE.CONNSTRING}","","","",held_locks]'
+          tags:
+            - tag: component
+              value: locks
         - uuid: af4950f79cea4c6da15c6abd9e8809af
-          name: 'Oracle: sessions that wait for a lock'
+          name: 'Oracle: sessions that wait behind a lock on the tables of Business Online'
           type: DEPENDENT
           key: bankops.oracle.locks.waiting
           delay: '0'
-          description: 'Sessions whose current wait is for a lock of another session.'
+          description: 'The applications give up after some seconds, so this is 0 between two uploads although the lock is still there.'
           preprocessing:
             - type: JSONPATH
               parameters:
                 - '$[0].WAITING'
           master_item:
-            key: 'oracle.custom.query["{$ORACLE.CONNSTRING}","","","",lock_waits]'
+            key: 'oracle.custom.query["{$ORACLE.CONNSTRING}","","","",held_locks]'
           tags:
             - tag: component
               value: locks
@@ -128,18 +128,18 @@ zabbix_export:
             - tag: component
               value: tablespace
         - uuid: 8c072c6b48e04d7bb0b53f4089d97d67
-          name: 'Oracle: waits for locks'
-          key: 'oracle.custom.query["{$ORACLE.CONNSTRING}","","","",lock_waits]'
+          name: 'Oracle: locks on the tables of Business Online'
+          key: 'oracle.custom.query["{$ORACLE.CONNSTRING}","","","",held_locks]'
           delay: 30s
           history: '0'
           value_type: TEXT
           trends: '0'
-          description: 'One row with WAITING, LONGEST_SECONDS and IN_FRONT. Read by mon01''s agent in the root container (roles/oracle_checks).'
+          description: 'One row with OLDEST_SECONDS, WAITING and LOCKS. Read by mon01''s agent in the root container (roles/oracle_checks).'
           timeout: 30s
           tags:
             - tag: component
               value: locks
       macros:
-        - macro: '{$BANKOPS.LOCK.WAIT.MAX}'
+        - macro: '{$BANKOPS.LOCK.MAX}'
           value: 30s
-          description: 'A session that waits for a lock for longer than this is an incident.'
+          description: 'A lock on the tables of Business Online that is older than this is an incident.'
