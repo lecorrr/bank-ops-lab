@@ -16,8 +16,8 @@
   carry the address of their runbook, in the mail and in Telegram.
 - Zabbix reports a session that waits for a lock in Oracle within minutes: one that has waited for a
   minute counts. The defaults of its template are four sessions and ten minutes.
-- [Postmortems](docs/postmortems) of two incidents of the lab: the desktop that froze when log01 started
-  again, and the shutdowns that ended every database like a power cut.
+- [Postmortems](docs/postmortems) of the drills and of two real incidents: the desktop that froze when
+  log01 started again, and the shutdowns that ended every database like a power cut.
 - `make rollback` right after another rollback does not go back further. One more step back needs the
   name of the release, so that repeating the command by mistake takes no good release away.
 - b2-relay and b2-worker close their connection to RabbitMQ when they cannot start because an exchange
