@@ -15,6 +15,7 @@ from bodrill.incidents import (
     FullTablespace,
     Incident,
     LockedTable,
+    LostHistory,
 )
 from bodrill.lab import REPO
 
@@ -55,6 +56,9 @@ def test_the_ticket_does_not_give_the_cause_away(incident: Incident) -> None:
         "release",
         "nginx",
         "typo",
+        "table",
+        "backup",
+        "delete",
     ):
         assert word not in told
 
@@ -209,3 +213,44 @@ def test_a_deployment_that_fails_is_not_the_incident(access: Access, bo_release:
     ):
         FaultyRelease().begin(access, {})
     assert access.releases.current().name == "0.2.0"
+
+
+def test_what_came_in_since_has_to_stay(access: Access, bank: Bank) -> None:
+    earlier = access.client.pay()
+    facts: dict[str, str] = {}
+    LostHistory().begin(access, facts)
+    assert f"Payment {facts['document_id']} was decided today" in LostHistory().complaint(facts)
+    assert LostHistory().remains(access, facts) == ["the history: 2 of 2 older entries are missing"]
+
+    # The whole database put back to the moment before, with everything that came in later gone.
+    bank.history.update((earlier, int(facts["document_id"])))
+    del bank.statuses[int(facts["newer"])]
+    assert LostHistory().remains(access, facts) == [
+        "payment 3, which came in after the others had lost their history, is gone"
+    ]
+
+
+def test_a_history_with_other_entries_is_no_repair(access: Access, bank: Bank) -> None:
+    access.client.pay()
+    facts: dict[str, str] = {}
+    LostHistory().begin(access, facts)
+    bank.history.update((0, 2))
+    assert LostHistory().remains(access, facts) == ["the history: the older entries are not what they were"]
+
+
+def test_the_copy_goes_with_the_drill(access: Access, bank: Bank) -> None:
+    facts: dict[str, str] = {}
+    LostHistory().begin(access, facts)
+    bank.history.add(int(facts["document_id"]))
+    bank.copy_runs = True
+
+    assert LostHistory().remains(access, facts) == []
+    assert LostHistory().clean_up(access, facts) == ["the restored copy, which make copy-end removes"]
+    assert not list(access.directory.glob("*.dmp"))
+
+
+def test_without_a_backup_nothing_is_lost(access: Access, bank: Bank) -> None:
+    bank.backed_up = False
+    with pytest.raises(DrillError, match="needs one: make backup"):
+        LostHistory().begin(access, {})
+    assert bank.statuses == {}

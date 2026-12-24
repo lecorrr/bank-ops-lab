@@ -16,7 +16,7 @@ from bodrill.incidents import Access
 from bodrill.lab import Environment, Payee
 from bodrill.releases import Releases
 
-from .fakes import Bank, FakeBoRelease, FakeDatabase, FakeEdge, release
+from .fakes import Bank, FakeBoRelease, FakeDatabase, FakeEdge, FakeHistory, release
 
 
 @pytest.fixture
@@ -80,5 +80,6 @@ def access(environment: Environment, bank: Bank, state: Path, bo_release: FakeBo
         edge=FakeEdge(environment, state, bank),
         desktop=desktop,
         releases=Releases(state, state, bo_release),
+        history=FakeHistory(bank),
         directory=state / "drills",
     )

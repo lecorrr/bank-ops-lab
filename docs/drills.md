@@ -1,6 +1,7 @@
 # Drills
 
-`make drill` breaks something in the running lab and prints what a client of the bank reports, and no more.
+`make drill` breaks something in the running lab and prints what a client of the bank or an operator reports, and
+no more.
 Finding the cause and repairing it is the exercise. The lab checks the repair the way the client would, and
 then writes the facts into the draft of a postmortem.
 

@@ -95,10 +95,30 @@ wheels = [
 ]
 
 [[package]]
+name = "bobackup"
+version = "0.1.0"
+source = { editable = "../backup" }
+dependencies = [
+    { name = "pydantic" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "pydantic", specifier = ">=2.14.4,<3" }]
+
+[package.metadata.requires-dev]
+dev = [
+    { name = "coverage", specifier = ">=7.13" },
+    { name = "mypy", specifier = ">=2.4.1" },
+    { name = "pytest", specifier = ">=9.2.0" },
+    { name = "ruff", specifier = ">=0.17.7" },
+]
+
+[[package]]
 name = "bodrill"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
+    { name = "bobackup" },
     { name = "borelease" },
     { name = "cryptography" },
     { name = "httpx" },
@@ -118,6 +138,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "bobackup", editable = "../backup" },
     { name = "borelease", editable = "../release" },
     { name = "cryptography", specifier = ">=49.0.0" },
     { name = "httpx", specifier = ">=0.29.0,<0.30" },

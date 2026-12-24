@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import re
 import time
-import uuid
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -16,9 +15,8 @@ from bodrill.desktop import run
 from bodrill.lab import REPO
 from bodrill.oracle import COPY, JOB, Database
 
-from .conftest import required_env
+from .conftest import Dba, Session, required_env
 
-PAYER = "UA323999990000000002600100002"
 ZABBIX_QUERIES = REPO / "infra/ansible/roles/oracle_checks/files"
 RUNBOOKS = [path for path in sorted((REPO / "docs/runbooks").glob("*.md")) if "```sql" in path.read_text()]
 NO_LOCK = {"OLDEST_SECONDS": 0, "WAITING": 0, "LOCKS": "none"}
@@ -26,90 +24,6 @@ RESOURCE_BUSY = 54
 NO_ROOM_FOR_TABLE, NO_ROOM_FOR_INDEX = 1653, 1654
 #: The container, which the lab and the pipeline call the same.
 ORACLE = "oracle"
-
-
-class Session:
-    """One statement at a time, each as this user and in a transaction of its own that ends in a rollback."""
-
-    def __init__(self, dsn: str, user: str, password: str) -> None:
-        self._dsn = dsn
-        self._user = user
-        self._password = password
-
-    def connect(self) -> oracledb.Connection:
-        connection = oracledb.connect(user=self._user, password=self._password, dsn=self._dsn)
-        connection.current_schema = "BO_OWNER"
-        return connection
-
-    def refusal(self, statement: str) -> int:
-        """The number of the error that a statement ends with, or 0."""
-        with self.connect() as connection, connection.cursor() as cursor:
-            try:
-                cursor.execute(statement)
-            except oracledb.DatabaseError as e:
-                return int(e.args[0].code)
-            return 0
-
-
-class Dba(Session):
-    """A second session, to look at what the drill has done."""
-
-    def __init__(self, dsn: str, password: str) -> None:
-        super().__init__(dsn, "system", password)
-
-    def growth(self) -> list[tuple[object, ...]]:
-        with self.connect() as connection, connection.cursor() as cursor:
-            cursor.execute(
-                "SELECT file_id, autoextensible, maxbytes, increment_by FROM dba_data_files ORDER BY 1"
-            )
-            return list(cursor.fetchall())
-
-    def submit(self, payments: int) -> int:
-        """Stores a file with this many payments, as bo-web does, and returns the number of the last one."""
-        tag = uuid.uuid4().hex[:12]
-        with self.connect() as connection, connection.cursor() as cursor:
-            cursor.execute(
-                "MERGE INTO clients c USING (SELECT '40000098' code FROM dual) s ON (c.code = s.code)"
-                " WHEN NOT MATCHED THEN INSERT (code, name) VALUES (s.code, 'ТОВ «Навчання»')"
-            )
-            cursor.execute(
-                "MERGE INTO accounts a"
-                " USING (SELECT :iban iban, id FROM clients WHERE code = '40000098') s ON (a.iban = s.iban)"
-                " WHEN NOT MATCHED THEN INSERT (iban, client_id) VALUES (s.iban, s.id)",
-                iban=PAYER,
-            )
-            cursor.execute(
-                "INSERT INTO submissions (client_id, msg_id, request_sha256)"
-                " SELECT id, :tag, STANDARD_HASH(:tag, 'SHA256') FROM clients WHERE code = '40000098'",
-                tag=tag,
-            )
-            cursor.execute(
-                "INSERT INTO documents (submission_id, client_id, end_to_end_id, payer_iban, payee_iban,"
-                "                       payee_name, payee_tax_id, amount_minor, currency, purpose)"
-                " SELECT s.id, s.client_id, 'E2E-' || n.position, :payer, 'UA963888880000000002600900001',"
-                "        'ТОВ «Постачальник»', '12345678', 15000, 'UAH', 'Оплата'"
-                "   FROM submissions s"
-                "  CROSS JOIN (SELECT LEVEL AS position FROM dual CONNECT BY LEVEL <= :payments) n"
-                "  WHERE s.msg_id = :tag",
-                payer=PAYER,
-                payments=payments,
-                tag=tag,
-            )
-            cursor.execute(
-                "INSERT INTO document_events (document_id, event_type)"
-                " SELECT d.id, 'document.submitted' FROM documents d"
-                "   JOIN submissions s ON s.id = d.submission_id WHERE s.msg_id = :tag",
-                tag=tag,
-            )
-            cursor.execute(
-                "SELECT MAX(d.id) FROM documents d JOIN submissions s ON s.id = d.submission_id"
-                " WHERE s.msg_id = :tag",
-                tag=tag,
-            )
-            row = cursor.fetchone()
-            connection.commit()
-        assert row is not None
-        return int(row[0])
 
 
 class Zabbix:
@@ -147,11 +61,6 @@ def _nobody_holds_any(row: dict[str, object]) -> bool:
 def zabbix() -> Zabbix:
     address, _, _ = required_env("TEST_ORACLE_DSN").partition("/")
     return Zabbix(address, required_env("TEST_ORACLE_ZABBIX_PASSWORD"))
-
-
-@pytest.fixture(scope="module")
-def dba() -> Dba:
-    return Dba(required_env("TEST_ORACLE_DSN"), required_env("TEST_ORACLE_SYSTEM_PASSWORD"))
 
 
 @pytest.fixture(scope="module")
@@ -259,13 +168,16 @@ def test_a_full_tablespace_takes_no_payments_until_it_has_room(
 def test_the_support_may_ask_what_a_runbook_asks(dba: Dba, support: Session, runbook: Path) -> None:
     blocks = re.findall(r"^ *```sql\n(.*?)^ *```", runbook.read_text(encoding="utf-8"), re.M | re.S)
     statements = [text.strip() for block in blocks for text in block.split(";")]
-    questions = [text for text in statements if text.startswith("SELECT ")]
+    # In the pipeline the tables are only some minutes old, and there is nothing before that to look back to.
+    statements = [text.replace("INTERVAL '10' MINUTE", "INTERVAL '10' SECOND") for text in statements]
+    questions = [text for text in statements if text.startswith("SELECT ") and " AS OF " not in text]
+    past = [text for text in statements if text.startswith("SELECT ") and " AS OF " in text]
     # The other repairs end sessions or change data files, and need a number that only an incident has.
     updates = [text for text in statements if text.startswith("UPDATE ")]
 
     assert questions
     assert {text: support.refusal(text) for text in questions} == dict.fromkeys(questions, 0)
-    assert {text: dba.refusal(text) for text in updates} == dict.fromkeys(updates, 0)
+    assert {text: dba.refusal(text) for text in updates + past} == dict.fromkeys(updates + past, 0)
 
 
 def _start_oracle(within_s: float = 300) -> None:

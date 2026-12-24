@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse
 import sys
 
+from bobackup.podman import Podman
 from borelease.errors import ReleaseError
 
 from bodrill.broker import Broker
@@ -22,6 +23,7 @@ from bodrill.desktop import Desktop
 from bodrill.drills import Drills
 from bodrill.edge import Edge
 from bodrill.errors import DrillError
+from bodrill.history import History
 from bodrill.incidents import Access
 from bodrill.lab import Lab
 from bodrill.monitoring import Monitoring
@@ -47,6 +49,7 @@ def _reach(lab: Lab, name: str) -> Access:
         edge=Edge(environment, lab.pki, desktop),
         desktop=desktop,
         releases=Releases(lab.repo, lab.state),
+        history=History(Podman(), environment.pdb),
         directory=lab.state / "drills",
     )
 

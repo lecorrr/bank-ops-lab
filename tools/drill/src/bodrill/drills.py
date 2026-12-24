@@ -82,11 +82,12 @@ class Drills:
         drill, incident, lab, facts = self._open()
         if drill.state == "starting":
             raise DrillError(f"the start of {drill.ticket} broke off; make drill-end puts everything back")
-        self.say("Asking as the client. This can take a minute.")
+        self.say(f"Asking as the {incident.reporter}. This can take a minute.")
         remains = self._remains(incident, lab, facts, _SERVES_WITHIN_S)
         if remains:
             since = minutes(drill.reported, self.records.now())
-            self.say(f"{drill.ticket} is open, reported {since} ago. The client still has trouble with")
+            self.say(f"{drill.ticket} is open, reported {since} ago.")
+            self.say(f"The {incident.reporter} still has trouble with")
             self.say("\n".join(f"  - {trouble}" for trouble in remains))
             return
         complaint = incident.complaint(facts)
@@ -134,7 +135,8 @@ class Drills:
         left = incident.clean_up(lab, facts)
         if left and (trouble := self._remains(incident, lab, facts, 4 * _SERVES_WITHIN_S)):
             raise DrillError(
-                f"everything that the drill changed is back, and the client still has trouble: {trouble[0]}."
+                f"everything that the drill changed is back, and the {incident.reporter} still has trouble:"
+                f" {trouble[0]}."
                 f" make smoke ENV={drill.environment} says more"
             )
         self.records.end(drill, state)
@@ -159,14 +161,17 @@ class Drills:
         complaint = textwrap.indent(textwrap.fill(incident.complaint(drill.facts), 90), "    ")
         advice = textwrap.fill(
             "Find the cause and repair it. docs/runbooks/README.md says where to begin. Note what you check"
-            " and when, because the postmortem asks for it. make drill-check tells whether the client is"
-            " served again, and make drill-end stops the drill.",
+            " and when, because the postmortem asks for it. make drill-check tells whether the"
+            f" {incident.reporter} is served again, and make drill-end stops the drill.",
             100,
         )
+        who = f"{environment.client_name} ({environment.client_code}), who uses {environment.web}"
+        if incident.reporter == "operator":
+            who = f"An operator of the back office, {environment.backoffice}"
         attached = f"\n\n    Attached: {drill.facts['file']}" if "file" in drill.facts else ""
         return (
             f"\n{drill.ticket}, {drill.reported.astimezone():%Y-%m-%d %H:%M}, {environment.name}\n"
-            f"{environment.client_name} ({environment.client_code}), who uses {environment.web}:\n\n"
+            f"{who}:\n\n"
             f"{complaint}{attached}\n\n{advice}"
         )
 

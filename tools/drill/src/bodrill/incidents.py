@@ -8,13 +8,15 @@ from abc import ABC, abstractmethod
 from collections.abc import MutableMapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import ClassVar
+from typing import ClassVar, Literal
 
 from bodrill.broker import Broker
 from bodrill.clients import Client
 from bodrill.desktop import Desktop
 from bodrill.edge import Edge
 from bodrill.errors import DrillError, NotServedError
+from bodrill.history import TABLE as HISTORY
+from bodrill.history import History
 from bodrill.lab import Environment
 from bodrill.oracle import COPY, JOB, Database
 from bodrill.releases import Releases, faulty_release, next_version
@@ -34,6 +36,7 @@ class Access:
     edge: Edge
     desktop: Desktop
     releases: Releases
+    history: History
     #: Where it keeps its files.
     directory: Path
 
@@ -61,10 +64,12 @@ class Incident(ABC):
     start: ClassVar[str]
     cause: ClassVar[str]
     runbook: ClassVar[str]
+    #: Who has the trouble. Of the bank's own people it is somebody in the back office.
+    reporter: ClassVar[Literal["client", "operator"]] = "client"
 
     @abstractmethod
     def complaint(self, facts: Facts) -> str:
-        """What the client reports, without the time."""
+        """What the client or the operator reports, without the time."""
 
     @abstractmethod
     def begin(self, lab: Access, facts: Facts) -> None:
@@ -304,10 +309,80 @@ class FaultyRelease(Incident):
         return [f"release {current.name}, which is taken back"]
 
 
+class LostHistory(Incident):
+    key = "history-gone"
+    environment = "test"
+    reporter = "operator"
+    symptom = "The back office does not say any more who has decided a payment"
+    title = "A cleanup emptied the history of the payments"
+    start = f"The table {HISTORY} is emptied with TRUNCATE"
+    cause = (
+        f"Somebody had emptied the table {HISTORY}, from which the back office shows who has decided what."
+        " TRUNCATE takes effect at once, without a COMMIT, and leaves nothing behind that Oracle could look"
+        " back at. So only the backup still had the entries, while new ones came in with every payment."
+    )
+    runbook = "lost-data.md"
+
+    def complaint(self, facts: Facts) -> str:
+        return (
+            f"The history of the payments is empty. Payment {facts['document_id']} was decided today. Its"
+            " page still says how, but not who did it, when and why. It is the same with all the older ones,"
+            " and only those of the last minutes have a history. The auditors ask for these lists on Monday."
+        )
+
+    def begin(self, lab: Access, facts: Facts) -> None:
+        if not lab.history.has_a_backup():
+            raise DrillError("there is no backup of Oracle yet, and this drill needs one: make backup")
+        facts["document_id"] = str(lab.client.pay())
+        entries = lab.history.entries()
+        facts["last"], facts["digest"] = str(entries.last), str(entries.digest)
+        facts["rows"] = str(entries.rows)
+        lab.history.save(self._saved(lab))
+        lab.history.lose()
+        facts["newer"] = str(lab.client.pay())
+
+    def remains(self, lab: Access, facts: Facts) -> list[str]:
+        if missing := self._missing(lab, facts):
+            return [missing]
+        newer = facts["newer"]
+        try:
+            lab.client.status(int(newer))
+        except NotServedError:
+            return [f"payment {newer}, which came in after the others had lost their history, is gone"]
+        return []
+
+    def clean_up(self, lab: Access, facts: Facts) -> list[str]:
+        saved = self._saved(lab)
+        if "rows" not in facts or not saved.exists():
+            return []
+        found = []
+        if self._missing(lab, facts):
+            lab.history.put_back(saved)
+            found.append(f"the entries that {HISTORY} had before")
+        if lab.history.remove_copy():
+            found.append("the restored copy, which make copy-end removes")
+        saved.unlink()
+        return found
+
+    def _missing(self, lab: Access, facts: Facts) -> str | None:
+        kept = lab.history.entries(int(facts["last"]))
+        rows = int(facts["rows"])
+        if kept.rows < rows:
+            return f"the history: {rows - kept.rows} of {rows} older entries are missing"
+        if str(kept.digest) != facts["digest"]:
+            return "the history: the older entries are not what they were"
+        return None
+
+    def _saved(self, lab: Access) -> Path:
+        """What the drill puts back when nobody else does."""
+        return lab.directory / f"{self.key}.dmp"
+
+
 INCIDENTS: tuple[Incident, ...] = (
     LockedTable(),
     FullTablespace(),
     DiskAlarm(),
     ExpiredCertificate(),
     FaultyRelease(),
+    LostHistory(),
 )

@@ -24,14 +24,18 @@ def _clock(moment: datetime) -> str:
     return f"{moment.astimezone():%H:%M}"
 
 
+def _a(noun: str) -> str:
+    return f"an {noun}" if noun[0] in "aeio" else f"a {noun}"
+
+
 def _timeline(drill: Drill, incident: Incident, alerts: Sequence[Alert]) -> list[str]:
     events = [
         (alert.at, f"Zabbix, {alert.severity}: {alert.name} ({alert.host}).") for alert in alerts[:_ALERTS]
     ]
     events += [
         (drill.began_at, f"{incident.start}."),
-        (drill.reported, f"The client reports it ({drill.ticket})."),
-        (drill.over, "The client is served again."),
+        (drill.reported, f"The {incident.reporter} reports it ({drill.ticket})."),
+        (drill.over, f"The {incident.reporter} is served again."),
     ]
     lines = [f"- {_clock(at)} {text}" for at, text in sorted(events, key=lambda event: event[0])]
     if len(alerts) > _ALERTS:
@@ -60,11 +64,11 @@ def draft(drill: Drill, incident: Incident, complaint: str, alerts: Sequence[Ale
             "| | |",
             "|---|---|",
             f"| Environment | {drill.environment}, Business Online {drill.release} |",
-            f"| Reported | {_clock(drill.reported)}, by a client |",
+            f"| Reported | {_clock(drill.reported)}, by {_a(incident.reporter)} |",
             f"| First alert | {_first_alert(drill, alerts)} |",
             f"| Over | {_clock(drill.over)}, {minutes(drill.began_at, drill.over)} after it began |",
             "",
-            "## What the client saw",
+            f"## What the {incident.reporter} saw",
             "",
             _wrapped(complaint, "> "),
             "",

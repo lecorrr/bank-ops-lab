@@ -19,6 +19,7 @@ from borelease.store import Package, Store
 
 from bodrill.desktop import Desktop
 from bodrill.edge import Edge
+from bodrill.history import Entries, History
 from bodrill.lab import Environment
 from bodrill.oracle import COPY, JOB, Database
 
@@ -41,6 +42,10 @@ class Bank:
         self.errors = 0
         self.stopped: set[str] = set()
         self.disk_limit = 1_000_000_000
+        #: The payments that have a history.
+        self.history: set[int] = set()
+        self.backed_up = True
+        self.copy_runs = False
 
     @property
     def rabbit_has_an_alarm(self) -> bool:
@@ -62,6 +67,8 @@ class Bank:
 
     def _show(self, what: str) -> httpx.Response:
         if what != "documents":
+            if int(what) not in self.statuses:
+                return httpx.Response(404, json={"error": "not_found"})
             return httpx.Response(200, json={"status": self.statuses[int(what)]})
         if self.list_fails:
             return httpx.Response(503, json={"error": "unavailable"})
@@ -80,6 +87,7 @@ class Bank:
         first = len(self.statuses) + 1
         self.files[file] = list(range(first, first + count))
         self.statuses |= dict.fromkeys(self.files[file], "SUBMITTED")
+        self.history.update(self.files[file])
         self.decide()
         return self._documents(201, self.files[file])
 
@@ -141,6 +149,33 @@ class FakeDatabase(Database):
         if "autoextend" in facts and not self.bank.grows:
             found.append("AUTOEXTEND")
         self.bank.grows, self.copied = True, False
+        return found
+
+
+class FakeHistory(History):
+    """One entry for each payment, with its number."""
+
+    def __init__(self, bank: Bank) -> None:
+        self.bank = bank
+
+    def has_a_backup(self) -> bool:
+        return self.bank.backed_up
+
+    def entries(self, until: int | None = None) -> Entries:
+        found = [entry for entry in self.bank.history if until is None or entry <= until]
+        return Entries(len(found), max(found, default=0), sum(found))
+
+    def save(self, path: Path) -> None:
+        path.write_text(json.dumps(sorted(self.bank.history)))
+
+    def lose(self) -> None:
+        self.bank.history.clear()
+
+    def put_back(self, path: Path) -> None:
+        self.bank.history.update(json.loads(path.read_text()))
+
+    def remove_copy(self) -> bool:
+        found, self.bank.copy_runs = self.bank.copy_runs, False
         return found
 
 

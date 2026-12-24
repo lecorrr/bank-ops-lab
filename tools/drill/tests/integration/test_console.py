@@ -1,5 +1,4 @@
-"""What make sql and make dba open. The script calls podman, and in the pipeline Docker runs Oracle, in a
-container with the same name: a podman that hands everything on to Docker comes first in the path."""
+"""What make sql and make dba open."""
 
 from __future__ import annotations
 
@@ -13,7 +12,7 @@ import pytest
 
 from bodrill.lab import REPO
 
-from .conftest import required_env
+from .conftest import podman_is_docker, required_env
 
 WHEN_WAS_IT_MADE = "SELECT owner, object_name, created FROM dba_objects WHERE object_name = 'DOCUMENTS';"
 
@@ -21,12 +20,9 @@ type Ask = Callable[..., subprocess.CompletedProcess[str]]
 
 
 @pytest.fixture
-def ask(tmp_path: Path) -> Ask:
+def ask(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Ask:
     right = required_env("TEST_ORACLE_SUPPORT_PASSWORD")
-    podman = tmp_path / "bin/podman"
-    podman.parent.mkdir()
-    podman.write_text('#!/bin/sh\nexec docker "$@"\n')
-    podman.chmod(0o755)
+    podman_is_docker(tmp_path, monkeypatch)
     secret = tmp_path / "bank-ops-lab/secrets/test-db-support"
     secret.parent.mkdir(parents=True)
 
@@ -35,11 +31,7 @@ def ask(tmp_path: Path) -> Ask:
         return subprocess.run(
             [REPO / "tools/console.sh", "test", *options],
             input=f"{statement}\n",
-            env={
-                **os.environ,
-                "XDG_DATA_HOME": str(tmp_path),
-                "PATH": f"{podman.parent}:{os.environ['PATH']}",
-            },
+            env={**os.environ, "XDG_DATA_HOME": str(tmp_path)},
             capture_output=True,
             text=True,
             timeout=120,
