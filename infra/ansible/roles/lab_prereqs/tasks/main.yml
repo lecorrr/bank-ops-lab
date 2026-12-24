@@ -53,6 +53,36 @@
   when: lab_prereqs_linger.stdout != 'yes'
   changed_when: true
 
+- name: Create the directory for the settings of the session's root slice
+  ansible.builtin.file:
+    path: "{{ lab_systemd_user_dir }}/-.slice.d"
+    state: directory
+    mode: "0755"
+
+- name: Let systemd-oomd watch the session for good
+  ansible.builtin.copy:
+    src: oomd.conf
+    dest: "{{ lab_systemd_user_dir }}/-.slice.d/50-bank-ops-lab.conf"
+    mode: "0644"
+
+- name: Let the session's systemd read it
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+    scope: user
+
+- name: Read what systemd-oomd watches
+  ansible.builtin.command: oomctl
+  register: lab_prereqs_watched
+  changed_when: false
+  failed_when: false
+
+- name: Say when nothing would stop a desktop from running out of memory
+  ansible.builtin.debug:
+    msg: >-
+      systemd-oomd does not watch your session, so a desktop that runs out of memory freezes instead of losing one
+      program. See docs/setup.md, "Memory limits".
+  when: ('user@' ~ ansible_facts['user_uid'] ~ '.service') not in lab_prereqs_watched.stdout
+
 - name: List the containers that already exist
   ansible.builtin.command: podman ps --all --format {{ '{{.Names}}' }}
   register: lab_prereqs_containers

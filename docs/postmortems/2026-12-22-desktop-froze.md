@@ -26,7 +26,9 @@ only brought back what had been running before. Meanwhile other programs had gro
 With swap nearly full the kernel can hardly move anything out, and programs wait for memory instead of running.
 
 systemd-oomd, which is there to end one program before it comes to that, was running and had no group of
-processes to watch.
+processes to watch. Ubuntu puts your session on its list at boot. The session has a systemd of its own, and on
+each `systemctl --user daemon-reload` that one reports that its root slice asks for nothing. The root slice is the
+same group of processes, so the session is off the list again. The lab reloads on every `make site`.
 
 ## How it was found
 
@@ -46,4 +48,5 @@ The power button would have ended the freeze as well, and the databases with it.
       (0e834a4).
 - [x] The message lists what uses the memory, each Docker project as the command that stops it (0e834a4).
 - [x] `make lab` and `make up` start nothing that does not fit either (d682931).
-- [ ] systemd-oomd watches the programs of the session.
+- [x] systemd-oomd watches the programs of the session. The root slice now asks for what Ubuntu asks for, so a
+      reload changes nothing (`roles/lab_prereqs`), and Oracle is the last that it would end.

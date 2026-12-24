@@ -14,6 +14,8 @@ Daily statements, and what the postmortems still asked for.
   the lab is built from, on every push and once a week. `make scan` does the same here.
 - New alerts, each with its runbook: Oracle had not been shut down and had to recover, and statements have been
   missing for half an hour.
+- systemd-oomd ends one program when the desktop runs out of memory, instead of a freeze. Ubuntu sets it up, and
+  every `systemctl --user daemon-reload` took the session off its list again. The lab puts a stop to that.
 - When no node is ready, the edge's 503 tells a client when to ask again (`Retry-After`).
 - The two access logs on the hosts that only grew are rotated, and the last week stays.
 

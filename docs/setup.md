@@ -32,6 +32,16 @@ printf '[Service]\nDelegate=cpu cpuset io memory pids\n' | sudo tee /etc/systemd
 sudo systemctl daemon-reload
 ```
 
+When the desktop's own memory runs out, systemd-oomd ends the program that wants the most, instead of letting
+everything freeze. Ubuntu has it installed, and `make lab` keeps your session on its list, which every
+`systemctl --user daemon-reload` would empty otherwise. This prints one line when it watches you:
+
+```bash
+oomctl | grep "user@$(id -u)"
+```
+
+If it does not, look at `systemctl status systemd-oomd`; the package has the same name.
+
 ### Ports
 
 The lab publishes loopback ports 1521, 2201 to 2207, 5672, 5673, 8088, 8089, 8090, 8443, 8500,
@@ -465,6 +475,7 @@ Then the lab:
 podman rm -f edge01 app01 app02 bo01 test01 mon01 log01
 rm -f ~/.config/containers/systemd/{oracle,mailpit,filebeat-desktop,rabbit*,consul*,cbs-sim-*,b2-*,okd-router-*}.container
 rm -rf ~/.config/systemd/user/{bank-ops-lab.target,bank-ops-lab.target.wants,lab-hosts.service,oracle-ready.service,okd-router.socket,okd-router.service}
+rm -f ~/.config/systemd/user/-.slice.d/50-bank-ops-lab.conf ~/.config/systemd/user/lab-certificates.{service,timer}
 systemctl --user daemon-reload
 podman volume ls -q | grep '^bankops-' | xargs -r podman volume rm
 podman secret ls --format '{{.Name}}' | grep '^bankops-' | xargs -r podman secret rm

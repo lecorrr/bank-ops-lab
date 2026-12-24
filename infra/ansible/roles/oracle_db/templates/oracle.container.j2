@@ -35,6 +35,10 @@ StopTimeout=60
 # The start ends once the container runs; this covers pulling the image on a first install.
 TimeoutStartSec=900
 Restart=on-failure
+# When the desktop runs out of memory, systemd-oomd ends another program if it can (roles/lab_prereqs). That
+# holds for the processes in the container only if they end together with the service.
+ManagedOOMPreference=avoid
+OOMPolicy=kill
 
 [Install]
 WantedBy={{ lab_target }}
