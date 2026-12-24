@@ -37,9 +37,7 @@ def alert(minute: int, name: str = "bo-web does not answer through the edge (sta
 def test_the_draft_has_the_facts_in_their_order() -> None:
     text = postmortem.draft(drill(), LockedTable(), "Nothing works.", [alert(4)])
 
-    assert text.startswith(
-        "# A report locked the payments table, and bo-web stopped answering\n\nINC-0003, 2026-12-24"
-    )
+    assert text.startswith("# A report locked the payments table\n\nINC-0003, 2026-12-24")
     assert "| Environment | prod, Business Online 0.2.0 |" in text
     assert "| First alert | 14:06, 4 minutes after it began: bo-web does not answer" in text
     assert "| Over | 14:31, 29 minutes after it began |" in text

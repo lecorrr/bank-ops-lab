@@ -79,8 +79,8 @@ class Edge:
         new.write_text(certificate, encoding="ascii")
         new.replace(self._file)
         edge = self._environment.edge
-        self._desktop.in_host(edge, ["tee", _INSTALLED], certificate.encode("ascii"))
-        self._desktop.in_host(edge, ["nginx", "-s", "reload"])
+        self._desktop.in_container(edge, ["tee", _INSTALLED], certificate.encode("ascii"))
+        self._desktop.in_container(edge, ["nginx", "-s", "reload"])
 
     def complaints(self) -> list[str]:
         """What is wrong with the certificate for a client of each of the environment's names."""

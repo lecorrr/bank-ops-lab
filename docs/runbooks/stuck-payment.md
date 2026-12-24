@@ -22,7 +22,8 @@ SELECT stage, waiting, oldest_seconds FROM bo_owner.workflow_backlog;
 ```
 
 Many that wait at one stage: the part of the lab in that row is down or cannot reach the next one, and its log
-says so. It takes everything up again once it works.
+says so. It takes everything up again once it works. The relay is the first of them, so payments that wait as
+outbox events show up as `SUBMITTED` too: [RabbitMQ takes no messages](#rabbitmq-takes-no-messages).
 
 One, while others pass:
 
@@ -35,6 +36,38 @@ SELECT id, event_type, created_at, published_at FROM bo_owner.document_events WH
 - `published_at` has a time: RabbitMQ has the message, and the worker has not dealt with it. Look into the
   dead-letter queue. A time long after `created_at` means that the relay has sent the event again: it does so
   three minutes after the first time, and then after twice as long each time.
+
+## RabbitMQ takes no messages
+
+Outbox events wait, and the relay runs. Its log tells the two cases apart:
+
+```bash
+journalctl --user -u b2-relay-prod --since -1h -o cat | grep -iE 'blocked|not confirmed|unreachable|lost'
+```
+
+- **unreachable, or lost**: RabbitMQ is down. `systemctl --user status rabbit1`, for test `rabbit-test`.
+- **was blocked by: 'low on disk'** (or on memory), and then every ten seconds that the node **has blocked the
+  connection**: RabbitMQ runs and has an alarm. While it lasts, no node of the cluster reads anything from a
+  connection that publishes. The queues are still served.
+
+Zabbix says "Free disk space alarm" or "Memory alarm" for the node. RabbitMQ has the numbers:
+
+```bash
+podman exec rabbit1 rabbitmqctl status | grep -iE 'alarm|watermark|disk space'
+```
+
+- **The free disk space is really below its watermark.** Every node keeps its data in a volume in your home, so
+  look with `df -h ~`, and make room there.
+- **The watermark is higher than it should be.** The lab's is 1 GB (`roles/rabbitmq_cluster`). Somebody has set
+  another one while RabbitMQ ran, which lasts until the node restarts. Put it back:
+
+  ```bash
+  podman exec rabbit1 rabbitmqctl set_disk_free_limit 1GB
+  ```
+
+- **Memory**: find the queue that nobody empties, with `list_queues` below, and then the worker that should.
+
+The alarm ends by itself as soon as its reason is gone, and the relay then sends everything that has waited.
 
 ## The dead-letter queue
 

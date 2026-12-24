@@ -174,35 +174,6 @@ class Database:
                 found.append(f"AUTOEXTEND of data file {file_id}, which was {now} and is {before} again")
         return found
 
-    # The event of one payment
-
-    def lose_event(self, document_id: int) -> int:
-        """Marks the event of a payment as sent, though nobody has sent it. Returns the event's number."""
-        with self._session() as cursor:
-            event = cursor.var(int)
-            cursor.execute(
-                "UPDATE bo_owner.document_events SET published_at = SYSTIMESTAMP"
-                " WHERE document_id = :document_id AND event_type = 'document.submitted'"
-                "   AND published_at IS NULL"
-                " RETURNING id INTO :event",
-                {"document_id": document_id, "event": event},
-            )
-            if cursor.rowcount != 1:
-                raise DrillError(f"payment {document_id} has no event that still waits to be sent")
-            return int(event.getvalue()[0])
-
-    def send_event_again(self, document_id: int) -> bool:
-        """What the runbook says: the relay sends every event that has no time of sending. False when the
-        payment has been decided since, so that nothing is left to send."""
-        with self._session() as cursor:
-            cursor.execute(
-                "UPDATE bo_owner.document_events SET published_at = NULL"
-                " WHERE document_id = :document_id AND event_type = 'document.submitted'"
-                "   AND document_id IN (SELECT id FROM bo_owner.documents WHERE status = 'SUBMITTED')",
-                {"document_id": document_id},
-            )
-            return bool(cursor.rowcount)
-
     @contextmanager
     def _session(self) -> Iterator[oracledb.Cursor]:
         """One transaction, which is committed unless something goes wrong in it."""

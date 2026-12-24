@@ -12,11 +12,11 @@ def test_an_environment_is_what_the_inventory_says(tmp_path: Path) -> None:
     prod = Lab(REPO, tmp_path).environment("prod")
     test = Lab(REPO, tmp_path).environment("test")
 
-    assert (prod.web, prod.edge, prod.pdb, prod.rabbit_api) == (
+    assert (prod.web, prod.edge, prod.pdb, prod.rabbit_node) == (
         "https://bo.localhost:8443",
         "edge01",
         "BOPROD",
-        "http://127.0.0.1:15672",
+        "rabbit1",
     )
     assert (test.backoffice, test.edge, test.pdb) == (
         "https://backoffice-test.localhost:9443",

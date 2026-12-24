@@ -12,7 +12,6 @@ from pathlib import Path
 import oracledb
 import pytest
 
-from bodrill.errors import DrillError
 from bodrill.lab import REPO
 from bodrill.oracle import COPY, JOB, Database
 
@@ -237,26 +236,6 @@ def test_a_full_tablespace_takes_no_payments_until_it_has_room(
     assert database.free_share() > 0.1
     dba.submit(100)
     assert database.give_room_back(facts) == []
-
-
-def test_an_event_counts_as_sent_until_it_is_sent_again(database: Database, dba: Dba) -> None:
-    document_id = dba.submit(1)
-
-    event_id = database.lose_event(document_id)
-    with pytest.raises(DrillError, match=f"payment {document_id} has no event that still waits"):
-        database.lose_event(document_id)
-    assert database.send_event_again(document_id)
-    assert database.lose_event(document_id) == event_id
-
-
-def test_the_event_of_a_decided_payment_is_not_sent_again(database: Database, dba: Dba) -> None:
-    document_id = dba.submit(1)
-    database.lose_event(document_id)
-    with dba.connect() as connection, connection.cursor() as cursor:
-        cursor.execute("UPDATE documents SET status = 'REJECTED' WHERE id = :id", id=document_id)
-        connection.commit()
-
-    assert not database.send_event_again(document_id)
 
 
 @pytest.mark.parametrize("runbook", RUNBOOKS, ids=lambda path: path.stem)

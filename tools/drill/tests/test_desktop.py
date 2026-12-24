@@ -35,7 +35,7 @@ def test_a_unit_runs_when_systemd_says_active() -> None:
     assert [Desktop(lambda *_: next(answers)).runs("x.timer") for _ in range(3)] == [True, False, False]
 
 
-def test_a_lab_host_is_reached_through_podman() -> None:
+def test_a_container_is_reached_through_podman() -> None:
     seen: list[tuple[list[str], bytes | None]] = []
 
     def note(argv: object, stdin: bytes | None) -> str:
@@ -43,8 +43,8 @@ def test_a_lab_host_is_reached_through_podman() -> None:
         seen.append((argv, stdin))
         return ""
 
-    Desktop(note).in_host("edge01", ["nginx", "-t"])
-    Desktop(note).in_host("edge01", ["tee", "/etc/x"], b"content")
+    Desktop(note).in_container("edge01", ["nginx", "-t"])
+    Desktop(note).in_container("edge01", ["tee", "/etc/x"], b"content")
     assert seen == [
         (["podman", "exec", "edge01", "nginx", "-t"], None),
         (["podman", "exec", "--interactive", "edge01", "tee", "/etc/x"], b"content"),

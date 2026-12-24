@@ -42,7 +42,7 @@ jobs:
     services:
       rabbitmq:
         image: docker.io/library/rabbitmq:4.4.1-management
-        ports: ["5672:5672", "15672:15672"]
+        ports: ["5672:5672"]
         options: >-
           --health-cmd "rabbitmq-diagnostics -q check_running"
           --health-interval 10s --health-timeout 10s --health-retries 12
@@ -203,7 +203,7 @@ jobs:
         env:
           TEST_ORACLE_SYSTEM_PASSWORD: ${{ env.ORACLE_SYS_PASSWORD }}
           TEST_ORACLE_ZABBIX_PASSWORD: ${{ env.ORACLE_ZABBIX_PASSWORD }}
-          TEST_RABBITMQ_API: http://127.0.0.1:15672
+          TEST_RABBITMQ_CONTAINER: ${{ job.services.rabbitmq.id }}
         run: make -C tools/drill check
 
   cbs-sim:

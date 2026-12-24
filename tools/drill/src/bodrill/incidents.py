@@ -4,14 +4,13 @@ what had happened."""
 
 from __future__ import annotations
 
-import json
 from abc import ABC, abstractmethod
 from collections.abc import MutableMapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import ClassVar
 
-from bodrill.broker import DEAD_LETTERS, Broker
+from bodrill.broker import Broker
 from bodrill.clients import Client
 from bodrill.desktop import Desktop
 from bodrill.edge import Edge
@@ -84,32 +83,24 @@ class Incident(ABC):
 class LockedTable(Incident):
     key = "uploads-hang"
     environment = "prod"
-    symptom = "Uploads get no answer, and soon nothing does"
-    title = "A report locked the payments table, and bo-web stopped answering"
+    symptom = "Uploads hang for some seconds and fail"
+    title = "A report locked the payments table"
     start = f"The job {JOB} starts and locks the documents table"
     cause = (
         f"A database job, {JOB}, held the table documents in exclusive mode while it ran. Every upload waited"
-        " for the table and kept its database connection. With all 20 connections of a node waiting, nothing"
-        " else on it reached the database either: its readiness check failed, and Traefik took the node out."
+        " for the table until its five seconds were over. Oracle then cancelled it (ORA-01013), and bo-web"
+        " answered with 503. What only reads needs no lock, so the rest of bo-web went on."
     )
     runbook = "database-locks.md"
 
     def complaint(self, facts: Facts) -> str:
         return (
-            "Our accounting program cannot send payments. At first it got no answer at all. Now every request"
-            " ends with an error, also when it only asks for the status of a payment that we sent before."
+            "Our accounting program cannot send payments. Each time it hangs for some seconds, and then the"
+            " bank asks us to try later. The payments that we sent before are all there when we look them up."
         )
 
     def begin(self, lab: Access, facts: Facts) -> None:
-        earlier = lab.client.pay()
         lab.database.hold_documents()
-        # An upload waits with its connection in hand, and the two nodes have 40 of them together.
-        lab.client.flood(uploads=50, patience_s=8)
-        try:
-            lab.client.status(earlier)
-        except NotServedError:
-            return
-        raise DrillError("bo-web still answers, although 50 uploads wait for the table")
 
     def remains(self, lab: Access, facts: Facts) -> list[str]:
         try:
@@ -171,69 +162,59 @@ class FullTablespace(Incident):
         return lab.database.give_room_back(facts)
 
 
-class UnreadableMessage(Incident):
-    key = "payment-stuck"
+class DiskAlarm(Incident):
+    key = "payments-wait"
     environment = "test"
-    symptom = "One payment stays submitted, and the others go through"
-    title = "A message that nobody could read held a payment up"
-    start = "The message about the payment reaches RabbitMQ with a field that b2-worker does not know"
+    symptom = "The bank takes payments, and they stay submitted"
+    title = "RabbitMQ took no messages"
+    start = "The limit for free space on the disk of rabbit-test is raised to 10000 GB"
     cause = (
-        "The message about this payment had a field that b2-worker does not know. The worker refuses what it"
-        f" cannot read, and RabbitMQ moved the message to the queue {DEAD_LETTERS}. The outbox counted it as"
-        " sent, so nobody sent it again."
+        "RabbitMQ stops reading from everybody who publishes when less of its disk is free than its limit"
+        " asks for. Somebody had raised the limit of rabbit-test to 10000 GB while it ran, and no disk of the"
+        " lab has that. b2-relay got no confirmation for what it sent, so every event stayed in the outbox,"
+        " and B2 heard of no payment."
     )
     runbook = "stuck-payment.md"
 
-    _RELAY = "b2-relay-test.service"
-    _EVENT = "document.submitted"
+    #: In bytes, and more than any disk of the lab has.
+    LIMIT = 10_000 * 10**9
+    #: B2 usually needs one or two.
+    _DECIDED_WITHIN_S = 10
 
     def complaint(self, facts: Facts) -> str:
         return (
-            f"Payment {facts['document_id']} still says 'submitted'. The payments that we sent after it were"
-            " decided within seconds."
+            "The bank takes our payments, and then nothing happens to them. All that we have sent in the"
+            f" last minutes still say 'submitted', number {facts['document_id']} for example. Until today"
+            " that never took more than a few seconds."
         )
 
     def begin(self, lab: Access, facts: Facts) -> None:
-        if lab.broker.waiting(DEAD_LETTERS):
-            raise DrillError(f"{DEAD_LETTERS} in test holds messages already; find out about them first")
-        facts["relay"] = "stopped"
-        lab.desktop.stop(self._RELAY)
-        (document_id,) = lab.client.upload(lab.client.file())
+        if not lab.broker.takes_messages():
+            raise DrillError("RabbitMQ in test has an alarm already; find out about that first")
+        facts["limit"] = str(lab.broker.disk_limit())
+        lab.broker.set_disk_limit(self.LIMIT)
+        (document_id,) = lab.client.upload(lab.client.file(blocked=True))
         facts["document_id"] = str(document_id)
-        event_id = lab.database.lose_event(document_id)
-        message = {
-            "event_id": event_id,
-            "event_type": self._EVENT,
-            "document_id": document_id,
-            "environment": self.environment,
-            "priority": "HIGH",
-        }
-        lab.broker.publish(
-            self._EVENT, json.dumps(message, separators=(",", ":")), f"bo-{self.environment}-event-{event_id}"
-        )
-        lab.desktop.start(self._RELAY)
-        lab.client.pay()
+        try:
+            lab.client.wait_for_decision(document_id, self._DECIDED_WITHIN_S)
+        except NotServedError:
+            return
+        raise DrillError(f"payment {document_id} was decided, although RabbitMQ should take no messages")
 
     def remains(self, lab: Access, facts: Facts) -> list[str]:
         document_id = int(facts["document_id"])
-        found = []
         if lab.client.status(document_id) == "SUBMITTED":
-            found.append(f"payment {document_id} still says 'submitted'")
-        if left := lab.broker.waiting(DEAD_LETTERS):
-            found.append(f"{left} message in {DEAD_LETTERS} still waits for somebody")
-        return found
+            return [f"payment {document_id} still says 'submitted'"]
+        return []
 
     def clean_up(self, lab: Access, facts: Facts) -> list[str]:
-        if "relay" not in facts:
-            return []  # nothing was changed yet, and what is in the queue is somebody else's
-        lab.desktop.start(self._RELAY)
-        found = []
-        if "document_id" in facts and lab.database.send_event_again(int(facts["document_id"])):
-            found.append(f"the event of payment {facts['document_id']}, which is sent again")
-        if lab.broker.waiting(DEAD_LETTERS):
-            lab.broker.purge(DEAD_LETTERS)
-            found.append(f"the message in {DEAD_LETTERS}")
-        return found
+        """A limit that RabbitMQ can meet is somebody's repair and stays."""
+        if "limit" not in facts or lab.broker.takes_messages():
+            return []
+        lab.broker.set_disk_limit(int(facts["limit"]))
+        return [
+            f"the limit for free disk space of rabbit-test, which is {int(facts['limit']) / 10**9:g} GB again"
+        ]
 
 
 class ExpiredCertificate(Incident):
@@ -326,7 +307,7 @@ class FaultyRelease(Incident):
 INCIDENTS: tuple[Incident, ...] = (
     LockedTable(),
     FullTablespace(),
-    UnreadableMessage(),
+    DiskAlarm(),
     ExpiredCertificate(),
     FaultyRelease(),
 )

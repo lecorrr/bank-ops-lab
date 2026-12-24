@@ -10,8 +10,9 @@ What the postmortems ask for.
 - Oracle gets four redo log groups of 100 MB instead of the two of 10 MB that its image has, while it
   runs. With two, a busy moment left none to switch to, and every incident came with that alert.
 - `make smoke` sends its file a second time and wants the same payments back, so a deployment does too.
-  The bad release of the drills has another fault now, `list-fails`, and in `no-connection` the timer
-  is off as well.
+- Four of the five drills are different, and worth another try. In `uploads-hang` bo-web stays up, and only
+  uploads fail. `payments-wait` comes in place of `payment-stuck`, whose cause is gone. The bad release has
+  another fault, `list-fails`. `no-connection` leaves one thing more to repair.
 - Alerts name the cause. "bo-web does not answer through the edge" ends with the reason that a client's
   program shows, such as certificate has expired. "Oracle: Tables of Business Online are locked" names the
   session that holds the lock, what it runs and what it holds, within a minute instead of five.

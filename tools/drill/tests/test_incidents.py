@@ -1,35 +1,24 @@
 from __future__ import annotations
 
-import json
-from collections.abc import Callable
 from pathlib import Path
 
 import pytest
 from borelease.environments import Environments
 
-from bodrill.broker import DEAD_LETTERS
-from bodrill.clients import Client
-from bodrill.errors import DrillError, NotServedError
+from bodrill.errors import DrillError
 from bodrill.incidents import (
     INCIDENTS,
     Access,
+    DiskAlarm,
     ExpiredCertificate,
     FaultyRelease,
     FullTablespace,
     Incident,
     LockedTable,
-    UnreadableMessage,
 )
 from bodrill.lab import REPO
 
-from .fakes import CONNECTIONS, Bank, FakeBoRelease, FakeEdge, release
-
-
-def impatient(client: Client) -> Callable[[int, float], None]:
-    """wait_for_decision without the waiting."""
-    wait = client.wait_for_decision
-    return lambda document_id, within_s: wait(document_id, 0)
-
+from .fakes import Bank, FakeBoRelease, FakeEdge, release
 
 each = pytest.mark.parametrize("incident", INCIDENTS, ids=lambda incident: incident.key)
 
@@ -55,7 +44,18 @@ def test_the_ticket_does_not_give_the_cause_away(incident: Incident) -> None:
     told = incident.complaint({"document_id": "7"}).lower() + incident.symptom.lower()
 
     # A client whose program names the certificate says so, and has no idea about the rest.
-    for word in ("lock", "job", "tablespace", "queue", "message", "release", "nginx", "typo"):
+    for word in (
+        "lock",
+        "job",
+        "tablespace",
+        "disk",
+        "alarm",
+        "rabbit",
+        "message",
+        "release",
+        "nginx",
+        "typo",
+    ):
         assert word not in told
 
 
@@ -64,19 +64,12 @@ def test_its_runbook_is_there(incident: Incident) -> None:
     assert (REPO / "docs/runbooks" / incident.runbook).is_file()
 
 
-def test_a_locked_table_takes_every_connection_of_both_nodes(access: Access, bank: Bank) -> None:
+def test_a_locked_table_stops_uploads_and_nothing_else(access: Access) -> None:
+    earlier = access.client.pay()
     LockedTable().begin(access, {})
 
-    assert bank.waiting == CONNECTIONS
     assert LockedTable().remains(access, {}) == ["a payment: the bank answers with error 503"]
-
-
-def test_a_node_that_still_answers_is_not_the_incident(access: Access, bank: Bank) -> None:
-    access.client.pay()
-    bank.waiting = -20
-
-    with pytest.raises(DrillError, match="bo-web still answers"):
-        LockedTable().begin(access, {})
+    assert access.client.status(earlier) == "POSTED"
 
 
 def test_a_little_room_is_no_repair(access: Access, bank: Bank) -> None:
@@ -96,67 +89,46 @@ def test_a_tablespace_that_does_not_fill_up_is_not_the_incident(access: Access, 
         FullTablespace().begin(access, {})
 
 
-def test_what_a_repair_of_a_stuck_payment_left_out_is_named(access: Access) -> None:
+def test_every_payment_waits_while_rabbitmq_has_an_alarm(access: Access) -> None:
     facts: dict[str, str] = {}
-    UnreadableMessage().begin(access, facts)
-    access.broker.purge(DEAD_LETTERS)
-    assert UnreadableMessage().clean_up(access, facts) == [
-        f"the event of payment {facts['document_id']}, which is sent again"
+    DiskAlarm().begin(access, facts)
+    another = access.client.upload(access.client.file())
+
+    number = facts["document_id"]
+    assert DiskAlarm().remains(access, facts) == [f"payment {number} still says 'submitted'"]
+    assert f"number {number} for example" in DiskAlarm().complaint(facts)
+    assert DiskAlarm().clean_up(access, facts) == [
+        "the limit for free disk space of rabbit-test, which is 1 GB again"
     ]
-
-    facts.clear()
-    UnreadableMessage().begin(access, facts)
-    access.database.send_event_again(int(facts["document_id"]))
-    assert UnreadableMessage().clean_up(access, facts) == [f"the message in {DEAD_LETTERS}"]
+    assert [access.client.status(waiting) for waiting in (int(number), *another)] == ["POSTED"] * 2
 
 
-def test_a_stuck_payment_is_the_incident_only_if_the_others_go_through(
+def test_a_limit_that_somebody_has_chosen_stays(access: Access, bank: Bank) -> None:
+    facts: dict[str, str] = {}
+    DiskAlarm().begin(access, facts)
+    access.broker.set_disk_limit(2_000_000_000)
+
+    assert DiskAlarm().remains(access, facts) == []
+    assert DiskAlarm().clean_up(access, facts) == []
+    assert bank.disk_limit == 2_000_000_000
+
+
+def test_somebody_elses_alarm_is_left_alone(access: Access, bank: Bank) -> None:
+    bank.disk_limit = 50_000_000_000
+
+    with pytest.raises(DrillError, match="has an alarm already"):
+        DiskAlarm().begin(access, {})
+    assert DiskAlarm().clean_up(access, {}) == []
+    assert bank.disk_limit == 50_000_000_000
+
+
+def test_a_payment_that_goes_through_is_not_the_incident(
     access: Access, bank: Bank, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(access.desktop, "start", lambda service: None)
-    monkeypatch.setattr(access.client, "wait_for_decision", impatient(access.client))
+    monkeypatch.setattr(access.broker, "set_disk_limit", lambda limit: None)
 
-    with pytest.raises(NotServedError, match="payment 2 still waits"):
-        UnreadableMessage().begin(access, {})
-
-
-def test_a_stuck_payment_needs_its_event_and_an_empty_queue(access: Access, bank: Bank) -> None:
-    facts: dict[str, str] = {}
-    UnreadableMessage().begin(access, facts)
-    stuck = f"payment {facts['document_id']} still says 'submitted'"
-    message = f"1 message in {DEAD_LETTERS} still waits for somebody"
-
-    assert UnreadableMessage().complaint(facts).startswith(f"Payment {facts['document_id']} still says")
-    assert UnreadableMessage().remains(access, facts) == [stuck, message]
-    access.broker.purge(DEAD_LETTERS)
-    assert UnreadableMessage().remains(access, facts) == [stuck]
-    access.database.send_event_again(int(facts["document_id"]))
-    assert UnreadableMessage().remains(access, facts) == []
-
-
-def test_the_relay_is_stopped_only_while_the_event_is_taken(access: Access, bank: Bank) -> None:
-    UnreadableMessage().begin(access, {})
-
-    assert bank.commands == [
-        ["systemctl", "--user", "stop", "b2-relay-test.service"],
-        ["systemctl", "--user", "start", "b2-relay-test.service"],
-    ]
-
-
-def test_a_start_that_broke_off_leaves_no_relay_stopped(access: Access, bank: Bank) -> None:
-    bank.stopped.add("b2-relay-test.service")
-    UnreadableMessage().clean_up(access, {"relay": "stopped"})
-
-    assert bank.relay_runs
-
-
-def test_somebody_elses_dead_letters_are_not_touched(access: Access, bank: Bank) -> None:
-    bank.dead_letters = 2
-
-    with pytest.raises(DrillError, match="holds messages already"):
-        UnreadableMessage().begin(access, {})
-    assert UnreadableMessage().clean_up(access, {}) == []
-    assert bank.dead_letters == 2
+    with pytest.raises(DrillError, match="payment 1 was decided, although RabbitMQ should take no messages"):
+        DiskAlarm().begin(access, {})
 
 
 def test_the_edge_gets_its_own_certificate_back(access: Access, bank: Bank) -> None:
@@ -204,7 +176,7 @@ def test_what_the_smoke_test_asks_for_still_works(access: Access) -> None:
 
     file = access.client.file(blocked=True)
     (document_id,) = access.client.upload(file)
-    access.client.wait_for_decision(document_id, 0)
+    access.client.wait_for_decision(document_id, 1)
     assert access.client.upload(file) == [document_id]
 
 
@@ -237,27 +209,3 @@ def test_a_deployment_that_fails_is_not_the_incident(access: Access, bo_release:
     ):
         FaultyRelease().begin(access, {})
     assert access.releases.current().name == "0.2.0"
-
-
-def test_a_message_that_the_worker_refuses(access: Access, monkeypatch: pytest.MonkeyPatch) -> None:
-    sent: list[tuple[str, dict[str, object], str]] = []
-    monkeypatch.setattr(
-        access.broker, "publish", lambda key, body, name: sent.append((key, json.loads(body), name))
-    )
-    facts: dict[str, str] = {}
-    UnreadableMessage().begin(access, facts)
-
-    number = int(facts["document_id"])
-    assert sent == [
-        (
-            "document.submitted",
-            {
-                "event_id": number * 10,
-                "event_type": "document.submitted",
-                "document_id": number,
-                "environment": "test",
-                "priority": "HIGH",
-            },
-            f"bo-test-event-{number * 10}",
-        )
-    ]

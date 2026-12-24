@@ -142,15 +142,3 @@ def test_what_goes_wrong_is_told_in_a_clients_words(
 def test_an_error_of_the_bank_is_told_with_its_number(environment: Environment) -> None:
     with pytest.raises(NotServedError, match=r"the bank answers with error 503"):
         client(environment, lambda request: httpx.Response(503, json={"error": "unavailable"})).pay()
-
-
-def test_a_flood_counts_the_uploads_that_the_bank_did_not_take(environment: Environment) -> None:
-    bank, slept = Bank(), list[float]()
-
-    def every_second_one(request: httpx.Request) -> httpx.Response:
-        answer = bank(request)
-        return answer if len(bank.requests) % 2 else httpx.Response(503)
-
-    assert client(environment, every_second_one, slept).flood(uploads=10, patience_s=1) == 5
-    # Spread out, so that the edge's limit of 20 a second does not refuse them.
-    assert max(slept) == pytest.approx(9 / 15)

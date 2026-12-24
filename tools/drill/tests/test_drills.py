@@ -11,11 +11,11 @@ from bodrill.errors import DrillError, NotServedError
 from bodrill.incidents import (
     INCIDENTS,
     Access,
+    DiskAlarm,
     Facts,
     FaultyRelease,
     FullTablespace,
     Incident,
-    UnreadableMessage,
 )
 from bodrill.monitoring import Alert
 from bodrill.oracle import COPY
@@ -81,29 +81,27 @@ def desk(access: Access, tmp_path: Path) -> Desk:
     return Desk(access, tmp_path)
 
 
-def test_a_drill_from_its_ticket_to_its_postmortem(desk: Desk, bank: Bank) -> None:
-    desk.drills.start("payment-stuck")
+def test_a_drill_from_its_ticket_to_its_postmortem(desk: Desk) -> None:
+    desk.drills.start("payments-wait")
 
     ticket = desk.read()
-    (number,) = bank.sent_unread
+    # The first payment was the look at whether the bank works at all.
     assert "INC-0001, 2026-12-24 14:02, test" in ticket
     assert "ТОВ «Лаб Зерно» (40000001), who uses https://bo-test.localhost:9443:" in ticket
-    assert f"Payment {number} still says 'submitted'." in ticket
-    assert UnreadableMessage.cause.split(".", maxsplit=1)[0] not in ticket
+    assert "still say 'submitted', number 2" in ticket
+    assert DiskAlarm.title not in ticket
 
     desk.drills.check()
     unresolved = desk.read()
     assert "INC-0001 is open, reported 1 minute ago." in unresolved
-    assert f"  - payment {number} still says 'submitted'" in unresolved
-    assert "dead-letter" in unresolved
-    assert "the worker does not know" not in unresolved
+    assert "  - payment 2 still says 'submitted'" in unresolved
+    assert "RabbitMQ" not in unresolved
 
-    desk.access.database.send_event_again(number)
-    desk.access.broker.purge("b2.dead-letter")
+    desk.access.broker.set_disk_limit(1_000_000_000)
     desk.drills.check()
     resolved = desk.read()
     assert "INC-0001 is resolved, 3 minutes after it began." in resolved
-    assert "a field that b2-worker does not know" in resolved
+    assert "RabbitMQ stops reading from everybody who publishes" in resolved
     assert "docs/runbooks/stuck-payment.md" in resolved
     assert "Left over" not in resolved
     assert "- 14:08 Zabbix, High: Payments wait for B2's rules (workflow-test)." in desk.postmortem()
@@ -138,7 +136,7 @@ def test_the_check_waits_for_the_load_balancer(desk: Desk, monkeypatch: pytest.M
 
 
 def test_the_check_does_not_wait_for_ever(desk: Desk) -> None:
-    desk.drills.start("payment-stuck")
+    desk.drills.start("payments-wait")
     desk.slept.clear()
     desk.drills.check()
 
@@ -146,8 +144,8 @@ def test_the_check_does_not_wait_for_ever(desk: Desk) -> None:
 
 
 def test_a_client_who_does_not_get_through_has_trouble_too(desk: Desk, bank: Bank) -> None:
-    desk.drills.start("payment-stuck")
-    bank.waiting = 1000
+    desk.drills.start("payments-wait")
+    bank.down = True
     desk.read()
     desk.drills.check()
 
@@ -165,14 +163,14 @@ def test_what_the_repair_forgot_is_named_and_removed(desk: Desk, bank: Bank) -> 
 
 
 def test_only_one_drill_at_a_time(desk: Desk) -> None:
-    desk.drills.start("payment-stuck")
+    desk.drills.start("payments-wait")
 
     with pytest.raises(DrillError, match="INC-0001 is not over: make drill-check"):
         desk.drills.start("uploads-refused")
 
 
 def test_there_is_no_drill_on_an_environment_that_is_down(desk: Desk, bank: Bank) -> None:
-    bank.waiting = 1000
+    bank.down = True
 
     with pytest.raises(DrillError, match="test does not serve its clients as it is"):
         desk.drills.start("uploads-refused")
@@ -259,7 +257,7 @@ def test_ending_a_drill_repairs_it_and_tells(desk: Desk, bank: Bank) -> None:
 
 def test_a_client_that_is_still_not_served_keeps_the_drill_open(desk: Desk, bank: Bank) -> None:
     desk.drills.start("uploads-refused")
-    bank.waiting = 1000
+    bank.down = True
 
     with pytest.raises(DrillError, match=r"the client still has trouble: .*error 503\. make smoke ENV=test"):
         desk.drills.end()
@@ -330,7 +328,7 @@ def test_an_incident_that_was_given_up_comes_again(desk: Desk) -> None:
 def test_the_list_tells_symptoms_and_results_only(desk: Desk) -> None:
     desk.drills.start("list-fails")
     desk.drills.end()
-    desk.drills.start("payment-stuck")
+    desk.drills.start("payments-wait")
     desk.read()
     desk.drills.show()
 
@@ -339,9 +337,7 @@ def test_the_list_tells_symptoms_and_results_only(desk: Desk) -> None:
     assert "INC-0001, 2026-12-24: given up" in text
     assert "INC-0002, 2026-12-24: open" in text
 
-    number = int(desk.records.all()[1].facts["document_id"])
-    desk.access.database.send_event_again(number)
-    desk.access.broker.purge("b2.dead-letter")
+    desk.access.broker.set_disk_limit(1_000_000_000)
     desk.drills.check()
     desk.read()
     desk.drills.show()

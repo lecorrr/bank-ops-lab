@@ -1,5 +1,5 @@
-"""The commands with which a drill reaches into the lab from the desktop: systemd for what runs here, and
-podman for the lab hosts, which are containers here."""
+"""The commands with which a drill reaches into the lab from the desktop: systemd for its units here, and
+podman for what is inside a container, which the lab hosts are as well."""
 
 from __future__ import annotations
 
@@ -52,7 +52,7 @@ class Desktop:
         state = self._run(["systemctl", "--user", "show", "--property=ActiveState", "--value", unit], None)
         return state.strip() == "active"
 
-    def in_host(self, host: str, argv: Sequence[str], stdin: bytes | None = None) -> str:
-        """Runs a command as root in a lab host."""
+    def in_container(self, container: str, argv: Sequence[str], stdin: bytes | None = None) -> str:
+        """Runs a command as root in a container of the lab."""
         interactive = ["--interactive"] if stdin is not None else []
-        return self._run(["podman", "exec", *interactive, host, *argv], stdin)
+        return self._run(["podman", "exec", *interactive, container, *argv], stdin)

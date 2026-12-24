@@ -1,12 +1,11 @@
 """A lab that only pretends, with the behaviour that the incidents count on: an upload needs the documents
-table, a database connection and room in the tablespace, and B2 decides about a payment once its message
-arrives. The real parts are tested against real ones: test_edge.py, test_oracle.py and test_rabbitmq.py."""
+table and room in the tablespace, and B2 decides about a payment once RabbitMQ has taken its event. The real
+parts are tested against real ones: test_edge.py, test_oracle.py and test_rabbitmq.py."""
 
 from __future__ import annotations
 
 import io
 import json
-import threading
 import zipfile
 from collections.abc import Mapping, MutableMapping, Sequence
 from datetime import UTC, datetime
@@ -18,14 +17,12 @@ from borelease import manifest
 from borelease.environments import Environments
 from borelease.store import Package, Store
 
-from bodrill.broker import DEAD_LETTERS
 from bodrill.desktop import Desktop
 from bodrill.edge import Edge
-from bodrill.errors import DrillError
 from bodrill.lab import Environment
 from bodrill.oracle import COPY, JOB, Database
 
-CONNECTIONS = 40
+FREE_DISK = 41_322_631_168
 STATEMENT = (
     b"SELECT id FROM documents WHERE client_id = ? ORDER BY created_at DESC, id DESC FETCH FIRST ? ROWS ONLY"
 )
@@ -35,34 +32,30 @@ class Bank:
     def __init__(self) -> None:
         self.files: dict[bytes, list[int]] = {}
         self.statuses: dict[int, str] = {}
+        self.down = False
         self.locked = False
-        self.waiting = 0
         self.grows = True
         self.room = 250
         self.expired = False
         self.list_fails = False
         self.errors = 0
         self.stopped: set[str] = set()
-        self.sent_unread: set[int] = set()
-        self.dead_letters = 0
-        self.commands: list[list[str]] = []
-        self._turn = threading.Lock()
+        self.disk_limit = 1_000_000_000
 
     @property
-    def relay_runs(self) -> bool:
-        return "b2-relay-test.service" not in self.stopped
+    def rabbit_has_an_alarm(self) -> bool:
+        return self.disk_limit > FREE_DISK
 
     def web(self, request: httpx.Request) -> httpx.Response:
-        with self._turn:
-            answer = self._answer(request)
-            self.errors += answer.is_server_error
-            return answer
+        answer = self._answer(request)
+        self.errors += answer.is_server_error
+        return answer
 
     def _answer(self, request: httpx.Request) -> httpx.Response:
         if self.expired:
             raise httpx.ConnectError("certificate verify failed: certificate has expired (_ssl.c:1081)")
-        if self.waiting >= CONNECTIONS:
-            return httpx.Response(503, json={"error": "unavailable"})
+        if self.down:
+            return httpx.Response(503, text="no available server")
         if request.method == "GET":
             return self._show(request.url.path.rpartition("/")[2])
         return self._take(request.content)
@@ -76,8 +69,7 @@ class Bank:
 
     def _take(self, file: bytes) -> httpx.Response:
         if self.locked:
-            self.waiting += 1
-            raise httpx.ReadTimeout("no answer")
+            return httpx.Response(503, json={"error": "unavailable"})
         if file in self.files:
             return self._documents(200, self.files[file])
         count = file.count(b"<CdtTrfTxInf>")
@@ -95,32 +87,27 @@ class Bank:
         return httpx.Response(status, json={"documents": [{"id": number} for number in ids]})
 
     def decide(self) -> None:
-        """B2, in no time: every payment whose message the relay has sent."""
-        if self.relay_runs:
-            for number in self.statuses.keys() - self.sent_unread:
-                self.statuses[number] = "POSTED"
-
-    def rabbit(self, request: httpx.Request) -> httpx.Response:
-        path = request.url.raw_path.decode()
-        if path.endswith("/publish"):
-            message = json.loads(json.loads(request.content)["payload"])
-            assert message.keys() > {"event_id", "event_type", "document_id", "environment"}
-            self.dead_letters += 1
-            return httpx.Response(200, json={"routed": True})
-        assert DEAD_LETTERS in path
-        if request.method == "DELETE":
-            self.dead_letters = 0
-            return httpx.Response(204)
-        return httpx.Response(200, json={"messages": self.dead_letters})
+        """B2, in no time, about every payment whose event RabbitMQ takes."""
+        if not self.rabbit_has_an_alarm:
+            self.statuses |= dict.fromkeys(self.statuses, "POSTED")
 
     def run(self, argv: Sequence[str], stdin: bytes | None) -> str:
-        self.commands.append(list(argv))
-        if argv[:2] == ["systemctl", "--user"]:
-            verb, unit = argv[2], argv[-1]
-            if verb == "show":
+        match argv:
+            case ["systemctl", "--user", "show", *_, unit]:
                 return "inactive\n" if unit in self.stopped else "active\n"
-            (self.stopped.discard if verb == "start" else self.stopped.add)(unit)
-            self.decide()
+            case ["systemctl", "--user", "start", unit]:
+                self.stopped.discard(unit)
+            case ["systemctl", "--user", "stop", unit]:
+                self.stopped.add(unit)
+            case ["podman", "exec", "rabbit-test", "rabbitmqctl", "set_disk_free_limit", limit]:
+                self.disk_limit = int(limit)
+                self.decide()
+            case ["podman", "exec", "rabbit-test", "rabbitmqctl", "--quiet", "status", *_]:
+                alarm = {"node": "rabbit@rabbit-test", "type": "resource_limit", "resource": "disk"}
+                alarms = [alarm] if self.rabbit_has_an_alarm else []
+                return json.dumps({"alarms": alarms, "disk_free_limit": self.disk_limit})
+            case _:
+                raise AssertionError(f"the lab knows no command {argv}")
         return ""
 
 
@@ -139,7 +126,7 @@ class FakeDatabase(Database):
 
     def release_documents(self) -> list[str]:
         found = self.bank.locked
-        self.bank.locked, self.bank.waiting = False, 0
+        self.bank.locked = False
         return [f"the job BO_OWNER.{JOB}"] if found else []
 
     def fill(self, facts: MutableMapping[str, str]) -> None:
@@ -155,18 +142,6 @@ class FakeDatabase(Database):
             found.append("AUTOEXTEND")
         self.bank.grows, self.copied = True, False
         return found
-
-    def lose_event(self, document_id: int) -> int:
-        if self.bank.relay_runs:
-            raise DrillError("the relay was faster")
-        self.bank.sent_unread.add(document_id)
-        return document_id * 10
-
-    def send_event_again(self, document_id: int) -> bool:
-        waits = self.bank.statuses[document_id] == "SUBMITTED"
-        self.bank.sent_unread.discard(document_id)
-        self.bank.decide()
-        return waits
 
 
 class FakeEdge(Edge):

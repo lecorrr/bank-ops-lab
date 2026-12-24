@@ -37,8 +37,7 @@ def environment() -> Environment:
         web="https://bo-test.localhost:9443",
         backoffice="https://backoffice-test.localhost:9443",
         edge="test01",
-        rabbit_api="http://127.0.0.1:15673",
-        rabbit_vhost="bo",
+        rabbit_node="rabbit-test",
         host_group="bankops/test",
         client_code="40000001",
         client_name="ТОВ «Лаб Зерно»",
@@ -77,7 +76,7 @@ def access(environment: Environment, bank: Bank, state: Path, bo_release: FakeBo
             environment, "token", ssl.create_default_context(), httpx.MockTransport(bank.web), lambda _: None
         ),
         database=FakeDatabase(bank),
-        broker=Broker("http://127.0.0.1:15673", "bo", "admin", "pw", httpx.MockTransport(bank.rabbit)),
+        broker=Broker(lambda arguments: desktop.in_container("rabbit-test", ["rabbitmqctl", *arguments])),
         edge=FakeEdge(environment, state, bank),
         desktop=desktop,
         releases=Releases(state, state, bo_release),

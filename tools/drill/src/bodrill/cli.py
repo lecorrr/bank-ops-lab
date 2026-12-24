@@ -42,10 +42,7 @@ def _reach(lab: Lab, name: str) -> Access:
         ),
         database=Database.of(environment.pdb, lab.secret("oracle-sys")),
         broker=Broker(
-            environment.rabbit_api,
-            environment.rabbit_vhost,
-            lab.rabbit_admin,
-            lab.secret(f"{name}-rabbitmq-admin"),
+            lambda arguments: desktop.in_container(environment.rabbit_node, ["rabbitmqctl", *arguments])
         ),
         edge=Edge(environment, lab.pki, desktop),
         desktop=desktop,

@@ -81,6 +81,10 @@ zabbix_config_runbooks:
       - !unsafe "Oracle: '{#CON_NAME}' TBS '{#TABLESPACE}': Tablespace utilization is too high"
     runbook: tablespace-full.md
   - template: bank-ops-lab RabbitMQ node
+    api: trigger
+    names: ["RabbitMQ node: Free disk space alarm", "RabbitMQ node: Memory alarm"]
+    runbook: stuck-payment.md
+  - template: bank-ops-lab RabbitMQ node
     api: triggerprototype
     names:
       - !unsafe "RabbitMQ node: Too many messages in queue [{#VHOST}][{#QUEUE}]"

@@ -36,8 +36,8 @@ class Environment:
     backoffice: str
     #: The lab host with the environment's Nginx.
     edge: str
-    rabbit_api: str
-    rabbit_vhost: str
+    #: The container of the RabbitMQ node, in prod of the first one.
+    rabbit_node: str
     #: The hosts of the environment in Zabbix.
     host_group: str
     client_code: str
@@ -62,11 +62,6 @@ class Lab:
         port = self._yaml(f"{_INVENTORY}/group_vars/all/zabbix.yml")["zabbix_frontend_port"]
         return f"http://127.0.0.1:{port}/api_jsonrpc.php"
 
-    @property
-    def rabbit_admin(self) -> str:
-        defaults = self._yaml("infra/ansible/roles/rabbitmq_cluster/defaults/main.yml")
-        return str(defaults["rabbitmq_cluster_admin_user"])
-
     def secret(self, name: str) -> str:
         path = self.state / "secrets" / name
         try:
@@ -85,8 +80,7 @@ class Lab:
             web=f"https://{env['web_host']}:{env['edge_port']}",
             backoffice=f"https://{env['backoffice_host']}:{env['edge_port']}",
             edge=self._edge(name),
-            rabbit_api=f"http://127.0.0.1:{env['rabbit_api_port']}",
-            rabbit_vhost=variables["rabbitmq_vhost"],
+            rabbit_node=env["rabbit_nodes"][0],
             host_group=f"bankops/{name}",
             client_code=client["code"],
             client_name=client["name"],

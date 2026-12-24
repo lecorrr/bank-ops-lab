@@ -8,7 +8,6 @@ import secrets
 import ssl
 import time
 from collections.abc import Callable
-from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -89,61 +88,47 @@ class Client:
         env = self._environment
         return payment_file(env.payer_iban, env.blocked_payee if blocked else env.payee, count)
 
-    def upload(self, file: bytes, patience_s: float = PATIENCE_S) -> list[int]:
+    def upload(self, file: bytes) -> list[int]:
         """Sends a file, or sends it again, and returns the numbers the bank gave its payments."""
-        answer = self._ask("POST", DOCUMENTS, patience_s, file)
+        answer = self._ask("POST", DOCUMENTS, file)
         return [int(document["id"]) for document in answer.json()["documents"]]
 
     def status(self, document_id: int) -> str:
-        return str(self._ask("GET", f"{DOCUMENTS}/{document_id}", PATIENCE_S).json()["status"])
+        return str(self._ask("GET", f"{DOCUMENTS}/{document_id}").json()["status"])
 
     def newest(self) -> list[int]:
         """The numbers of the client's newest payments, which their program shows as a list."""
-        answer = self._ask("GET", DOCUMENTS, PATIENCE_S)
+        answer = self._ask("GET", DOCUMENTS)
         return [int(document["id"]) for document in answer.json()["documents"]]
 
-    def wait_for_decision(self, document_id: int, within_s: float) -> None:
-        deadline = time.monotonic() + within_s
-        while self.status(document_id) == "SUBMITTED":
-            if time.monotonic() > deadline:
-                raise NotServedError(f"payment {document_id} still waits after {within_s:.0f} seconds")
+    def wait_for_decision(self, document_id: int, within_s: int) -> None:
+        """Asks once a second."""
+        for _ in range(within_s):
+            if self.status(document_id) != "SUBMITTED":
+                return
             self._sleep(1)
+        raise NotServedError(f"payment {document_id} still waits after {within_s} seconds")
 
-    def pay(self, within_s: float = 60) -> int:
+    def pay(self, within_s: int = 60) -> int:
         """One payment from the upload to the bank's decision, and its number. It goes to the blocked payee,
         so the rules decide it at any hour and no operator finds it in the review queue."""
         (document_id,) = self.upload(self.file(blocked=True))
         self.wait_for_decision(document_id, within_s)
         return document_id
 
-    def flood(self, uploads: int, patience_s: float) -> int:
-        """Many uploads at nearly the same time; returns how many of them the bank did not take."""
-
-        def one(number: int) -> bool:
-            # The edge takes 20 requests a second from one address.
-            self._sleep(number / 15)
-            try:
-                self.upload(self.file(blocked=True), patience_s)
-            except NotServedError:
-                return False
-            return True
-
-        with ThreadPoolExecutor(max_workers=uploads) as pool:
-            return list(pool.map(one, range(uploads))).count(False)
-
-    def _ask(self, method: str, path: str, patience_s: float, content: bytes | None = None) -> httpx.Response:
+    def _ask(self, method: str, path: str, content: bytes | None = None) -> httpx.Response:
         try:
             with httpx.Client(
                 base_url=self._environment.web,
                 verify=self._trust,
                 transport=self._transport,
                 headers=self._headers,
-                timeout=patience_s,
+                timeout=PATIENCE_S,
                 trust_env=False,  # everything is on the loopback, whatever proxy the desktop has
             ) as http:
                 answer = http.request(method, path, content=content)
         except httpx.TimeoutException as e:
-            raise NotServedError(f"no answer within {patience_s:.0f} seconds") from e
+            raise NotServedError(f"no answer within {PATIENCE_S:.0f} seconds") from e
         except httpx.TransportError as e:
             raise NotServedError(f"no connection: {_reason(e)}") from e
         if not answer.is_success:

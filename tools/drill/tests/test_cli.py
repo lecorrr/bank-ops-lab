@@ -22,7 +22,7 @@ def test_an_error_is_one_line_and_an_exit_code(tmp_path: Path, capsys: pytest.Ca
 def test_without_the_labs_secrets_there_is_no_drill(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    assert main(["start", "payment-stuck"], Lab(REPO, tmp_path)) == 1
+    assert main(["start", "payments-wait"], Lab(REPO, tmp_path)) == 1
     assert "test-client-40000001 is missing; make lab creates it" in capsys.readouterr().err
 
 
