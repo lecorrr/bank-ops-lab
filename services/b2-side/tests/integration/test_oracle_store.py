@@ -285,5 +285,5 @@ async def test_monitoring_sees_a_statement_that_is_missing(store: OracleStore) -
         ((waiting, oldest_seconds),) = cursor.fetchall()
 
     assert waiting >= 3
-    # The day before yesterday's yesterday ended two days ago at least.
+    # The first of the missing days ended at least two days ago.
     assert oldest_seconds >= 2 * 86_400

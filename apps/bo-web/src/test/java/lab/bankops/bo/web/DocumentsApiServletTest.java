@@ -178,7 +178,9 @@ class DocumentsApiServletTest {
     void answers503WhenTheDatabaseIsDown() throws Exception {
         submitFailure = new StoreException("down", new SQLException("ORA-12541"));
 
-        assertThat(post("application/xml", Fixtures.pain001("MSG-1", "1.00")).status).isEqualTo(503);
+        FakeHttp.Response response = post("application/xml", Fixtures.pain001("MSG-1", "1.00"));
+        assertThat(response.status).isEqualTo(503);
+        assertThat(response.headers).containsEntry("Retry-After", "30");
     }
 
     @Test

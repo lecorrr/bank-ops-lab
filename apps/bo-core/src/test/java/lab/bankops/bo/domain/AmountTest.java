@@ -52,5 +52,7 @@ class AmountTest {
     void printsTwoFractionDigits() {
         assertThat(new Amount(125050).toDecimalString()).isEqualTo("1250.50");
         assertThat(new Amount(1).toDecimalString()).isEqualTo("0.01");
+        assertThat(Amount.decimal(0)).isEqualTo("0.00");
+        assertThat(Amount.decimal(-50)).isEqualTo("-0.50");
     }
 }

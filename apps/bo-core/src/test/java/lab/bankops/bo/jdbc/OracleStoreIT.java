@@ -11,12 +11,15 @@ import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.sql.CallableStatement;
+import java.sql.Clob;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.Duration;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -34,12 +37,14 @@ import lab.bankops.bo.domain.PaymentBatch;
 import lab.bankops.bo.domain.PaymentOrder;
 import lab.bankops.bo.domain.Priority;
 import lab.bankops.bo.domain.TaxId;
+import lab.bankops.bo.store.Account;
 import lab.bankops.bo.store.AccountNotAllowedException;
 import lab.bankops.bo.store.DocumentView;
 import lab.bankops.bo.store.DuplicateMessageException;
 import lab.bankops.bo.store.HistoryEntry;
 import lab.bankops.bo.store.ReviewConflictException;
 import lab.bankops.bo.store.ReviewOutcome;
+import lab.bankops.bo.store.StatementView;
 import lab.bankops.bo.store.StoreException;
 import lab.bankops.bo.store.SubmissionResult;
 import org.flywaydb.core.Flyway;
@@ -66,6 +71,7 @@ class OracleStoreIT {
     private static final String WEB_PASSWORD = "ItWeb1";
     private static final String BACKOFFICE_PASSWORD = "ItBackoffice1";
     private static final String B2_PASSWORD = "ItB2";
+    private static final String SUPPORT_PASSWORD = "ItSupport1";
     private static final String MONITOR_PASSWORD = "ItMonitor1";
 
     private static final String OWN_ACCOUNT = "UA593999990000000002600100001";
@@ -79,11 +85,14 @@ class OracleStoreIT {
     private static final List<Integer> LOCKED = List.of(54, 30006);
     /** A table the user holds no privilege on is one it cannot see. */
     private static final int NOT_VISIBLE = 942;
+    /** A tablespace that the user may not write to. */
+    private static final int NO_QUOTA = 1950;
 
     private static DataSource owner;
     private static DataSource web;
     private static DataSource backoffice;
     private static DataSource b2;
+    private static DataSource support;
     /** Holds bo_monitor_role, as Zabbix's monitoring user does in the lab's databases. */
     private static DataSource monitor;
     private static long clientId;
@@ -111,6 +120,7 @@ class OracleStoreIT {
         web = new SchemaDataSource(jdbcUrl(), "bo_web", WEB_PASSWORD);
         backoffice = new SchemaDataSource(jdbcUrl(), "bo_backoffice", BACKOFFICE_PASSWORD);
         b2 = new SchemaDataSource(jdbcUrl(), "bo_b2", B2_PASSWORD);
+        support = new SchemaDataSource(jdbcUrl(), "bo_support", SUPPORT_PASSWORD);
 
         DataSource system = new SchemaDataSource(jdbcUrl(), "system", SYSTEM_PASSWORD);
         execute(system, "CREATE USER it_monitor IDENTIFIED BY \"" + MONITOR_PASSWORD + "\"");
@@ -321,7 +331,7 @@ class OracleStoreIT {
 
         Map<String, Stage> backlog = backlog();
 
-        assertThat(backlog).containsOnlyKeys("SUBMITTED", "MANUAL", "ACCEPTED", "OUTBOX");
+        assertThat(backlog).containsOnlyKeys("SUBMITTED", "MANUAL", "ACCEPTED", "OUTBOX", "STATEMENT");
         assertThat(backlog.get("MANUAL").waiting()).isPositive();
         assertThat(backlog.get("MANUAL").oldestSeconds()).isBetween(600L, 660L);
         // The upload's own event waits for the relay, which does not run here.
@@ -329,6 +339,85 @@ class OracleStoreIT {
         SQLException refused = assertThrows(SQLException.class,
                 () -> execute(monitor, "SELECT COUNT(*) FROM documents"));
         assertThat(refused.getErrorCode()).as(refused.getMessage()).isEqualTo(NOT_VISIBLE);
+    }
+
+    @Test
+    void theSupportReadsPaymentsButNoTokenAndChangesNothing() throws Exception {
+        long documentId = submit("MSG-SUPPORT", "E2E-1", "9.00").documents().get(0).id();
+
+        assertThat(new JdbcDocuments(support).find(documentId)).isPresent();
+        SQLException update = assertThrows(SQLException.class,
+                () -> execute(support, "UPDATE documents SET amount_minor = 1 WHERE id = " + documentId));
+        assertThat(update.getErrorCode()).as(update.getMessage()).isIn(MISSING_PRIVILEGE);
+        SQLException lock = assertThrows(SQLException.class,
+                () -> execute(support, "LOCK TABLE documents IN EXCLUSIVE MODE NOWAIT"));
+        assertThat(lock.getErrorCode()).as(lock.getMessage()).isIn(MISSING_PRIVILEGE);
+        SQLException tokens = assertThrows(SQLException.class,
+                () -> execute(support, "SELECT COUNT(*) FROM client_tokens"));
+        assertThat(tokens.getErrorCode()).as(tokens.getMessage()).isEqualTo(NOT_VISIBLE);
+    }
+
+    @Test
+    void whatTheSupportCopiesTakesNoRoomFromThePayments() throws Exception {
+        execute(support, "CREATE TABLE bo_support.documents_copy AS SELECT * FROM documents");
+
+        assertThat(text(support, "SELECT tablespace_name FROM dba_tables WHERE table_name = 'DOCUMENTS_COPY'"))
+                .isEqualTo("BO_SUPPORT");
+        SQLException refused = assertThrows(SQLException.class, () -> execute(support,
+                "CREATE TABLE bo_support.elsewhere (id NUMBER) SEGMENT CREATION IMMEDIATE TABLESPACE users"));
+        assertThat(refused.getErrorCode()).as(refused.getMessage()).isEqualTo(NO_QUOTA);
+    }
+
+    @Test
+    void aClientReadsTheStatementsOfItsOwnAccounts() throws Exception {
+        LocalDate today = LocalDate.now(ZoneId.of("Europe/Kyiv"));
+        String document = "<Document>" + "Оплата за зерно. ".repeat(4_000) + "</Document>";
+        publish(OWN_ACCOUNT, today.minusDays(2), 100_050, 0, 2, document);
+        publish(OWN_ACCOUNT, today.minusDays(1), 0, 0, 0, "<Document/>");
+        JdbcStatements statements = new JdbcStatements(web);
+
+        assertThat(statements.accounts(clientId)).containsExactly(new Account(OWN_ACCOUNT, "UAH", "ACTIVE"));
+        assertThat(statements.recent(clientId, OWN_ACCOUNT, 5).orElseThrow())
+                .extracting(StatementView::day, StatementView::openingMinor, StatementView::closingMinor, StatementView::entries)
+                .containsExactly(tuple(today.minusDays(1), 0L, 0L, 0), tuple(today.minusDays(2), 100_050L, 0L, 2));
+        assertThat(statements.recent(clientId, OWN_ACCOUNT, 1).orElseThrow()).hasSize(1);
+        assertThat(statements.document(clientId, OWN_ACCOUNT, today.minusDays(2))).contains(document);
+        assertThat(statements.document(clientId, OWN_ACCOUNT, today.minusDays(3))).isEmpty();
+    }
+
+    @Test
+    void anotherClientsStatementsAreNotThere() throws Exception {
+        LocalDate day = LocalDate.now(ZoneId.of("Europe/Kyiv")).minusDays(1);
+        publish(OTHER_CLIENTS_ACCOUNT, day, 0, 0, 0, "<Document/>");
+        JdbcStatements statements = new JdbcStatements(web);
+
+        assertThat(statements.recent(clientId, OTHER_CLIENTS_ACCOUNT, 5)).isEmpty();
+        assertThat(statements.document(clientId, OTHER_CLIENTS_ACCOUNT, day)).isEmpty();
+    }
+
+    private static void publish(String iban, LocalDate day, long opening, long closing, int entries, String content)
+            throws SQLException {
+        try (Connection connection = b2.getConnection();
+                CallableStatement call = connection.prepareCall("{call bo_statements.publish(?, ?, ?, ?, ?, ?)}")) {
+            Clob text = connection.createClob();
+            text.setString(1, content);
+            call.setString(1, iban);
+            call.setObject(2, day);
+            call.setLong(3, opening);
+            call.setLong(4, closing);
+            call.setInt(5, entries);
+            call.setClob(6, text);
+            call.execute();
+        }
+    }
+
+    private static String text(DataSource dataSource, String sql) throws SQLException {
+        try (Connection connection = dataSource.getConnection();
+                Statement statement = connection.createStatement();
+                ResultSet rows = statement.executeQuery(sql)) {
+            rows.next();
+            return rows.getString(1);
+        }
     }
 
     private record Stage(long waiting, long oldestSeconds) {}
@@ -447,7 +536,8 @@ class OracleStoreIT {
                 DEFINE web_password = '%s'
                 DEFINE backoffice_password = '%s'
                 DEFINE b2_password = '%s'
-                """.formatted(OWNER_PASSWORD, WEB_PASSWORD, BACKOFFICE_PASSWORD, B2_PASSWORD)
+                DEFINE support_password = '%s'
+                """.formatted(OWNER_PASSWORD, WEB_PASSWORD, BACKOFFICE_PASSWORD, B2_PASSWORD, SUPPORT_PASSWORD)
                 + Files.readString(DB_DIR.resolve("admin/app_users.sql"), UTF_8);
         oracle.copyFileToContainer(Transferable.of(script.getBytes(UTF_8)), "/tmp/app_users.sql");
         for (int run = 1; run <= 2; run++) {

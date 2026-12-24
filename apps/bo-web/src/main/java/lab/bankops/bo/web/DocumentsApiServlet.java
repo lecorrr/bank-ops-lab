@@ -121,7 +121,7 @@ public final class DocumentsApiServlet extends HttpServlet {
             if (isCollection(request)) {
                 Optional<Integer> limit = limit(request.getParameter("limit"));
                 if (limit.isEmpty()) {
-                    ApiResponses.error(response, 400, "invalid_limit", "limit must be a whole number from 1 to " + MAX_LIMIT);
+                    ApiResponses.invalidLimit(response);
                     return;
                 }
                 ApiResponses.json(response, 200, ApiResponses.documents(documents.recentForClient(client.id(), limit.get())));
@@ -185,6 +185,6 @@ public final class DocumentsApiServlet extends HttpServlet {
 
     private static void unavailable(HttpServletResponse response, StoreException e) throws IOException {
         LOG.log(System.Logger.Level.ERROR, "request failed: database unavailable", e);
-        ApiResponses.error(response, 503, "unavailable", "the bank cannot process documents right now; retry later");
+        ApiResponses.unavailable(response, "the bank cannot process documents right now; retry later");
     }
 }

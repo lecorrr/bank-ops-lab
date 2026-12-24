@@ -61,7 +61,7 @@ public final class ApiAuthFilter implements Filter {
             client = clients.findByToken(Hashes.sha256(bearer.group(1).getBytes(US_ASCII)));
         } catch (StoreException e) {
             LOG.log(System.Logger.Level.ERROR, "token check failed: database unavailable", e);
-            ApiResponses.error(response, 503, "unavailable", "the bank cannot check credentials right now");
+            ApiResponses.unavailable(response, "the bank cannot check credentials right now");
             return;
         }
         if (client.isEmpty()) {

@@ -12,9 +12,11 @@ import lab.bankops.bo.domain.Pain001Parser;
 import lab.bankops.bo.jdbc.DatabaseHealth;
 import lab.bankops.bo.jdbc.JdbcClients;
 import lab.bankops.bo.jdbc.JdbcDocuments;
+import lab.bankops.bo.jdbc.JdbcStatements;
 import lab.bankops.bo.jdbc.JdbcSubmissions;
 import lab.bankops.bo.store.Clients;
 import lab.bankops.bo.store.Documents;
+import lab.bankops.bo.store.Statements;
 import lab.bankops.bo.store.Submissions;
 
 /** The only place where bo-web's parts are built and connected to the server's datasource. */
@@ -31,6 +33,7 @@ public final class Wiring implements ServletContextListener {
         context.setAttribute(Clients.class.getName(), new JdbcClients(dataSource));
         context.setAttribute(Submissions.class.getName(), new JdbcSubmissions(dataSource));
         context.setAttribute(Documents.class.getName(), new JdbcDocuments(dataSource));
+        context.setAttribute(Statements.class.getName(), new JdbcStatements(dataSource));
         context.setAttribute(DatabaseHealth.class.getName(), new DatabaseHealth(dataSource));
         context.setAttribute(Pain001Parser.class.getName(), new Pain001Parser());
         LOG.log(System.Logger.Level.INFO, "bo-web {0} started", Version.current());

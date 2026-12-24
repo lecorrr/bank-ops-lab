@@ -57,5 +57,6 @@ class ApiAuthFilterTest {
                 response.build(), (request, ignored) -> { });
 
         assertThat(response.status).isEqualTo(503);
+        assertThat(response.headers).containsEntry("Retry-After", "30");
     }
 }

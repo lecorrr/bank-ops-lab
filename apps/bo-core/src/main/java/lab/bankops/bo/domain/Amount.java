@@ -27,6 +27,11 @@ public record Amount(long minorUnits) {
     }
 
     public String toDecimalString() {
+        return decimal(minorUnits);
+    }
+
+    /** Kopiykas as hryvnias, for a balance, which can be anything an amount cannot: 0 or less. */
+    public static String decimal(long minorUnits) {
         return BigDecimal.valueOf(minorUnits, 2).toPlainString();
     }
 }
