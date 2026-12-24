@@ -7,7 +7,7 @@
     <parent>
         <groupId>lab.bankops</groupId>
         <artifactId>bo-parent</artifactId>
-        <version>0.3.0</version>
+        <version>1.0.0</version>
     </parent>
 
     <artifactId>bo-web</artifactId>

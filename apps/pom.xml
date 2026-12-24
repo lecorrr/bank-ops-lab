@@ -6,7 +6,7 @@
 
     <groupId>lab.bankops</groupId>
     <artifactId>bo-parent</artifactId>
-    <version>0.3.0</version>
+    <version>1.0.0</version>
     <packaging>pom</packaging>
     <name>Business Online</name>
     <description>The corporate banking apps that bank-ops-lab operates</description>

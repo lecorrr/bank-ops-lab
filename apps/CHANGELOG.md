@@ -4,6 +4,23 @@ What each release of the applications brings, for the clients, the operators and
 The lab around them has its own changelog. The section of a version becomes the release notes in its
 package.
 
+## 1.0.0 (2026-12-25)
+
+Daily statements.
+
+- Every account has a statement of each day since it was added: a camt.053.001.08 document with the balance
+  before and after and every entry, the payments that others have made to it included. `GET /api/v1/accounts`
+  lists a client's accounts, `GET /api/v1/accounts/{iban}/statements` the days, newest first, and the day
+  behind that address (`/2026-12-24`) downloads the document.
+- b2-worker fetches the statements from core banking within ten minutes after midnight. Days on which it did not
+  run follow as soon as it does.
+- Every 503 of the API says in `Retry-After` when to send the request again.
+- Database schema 6 adds `statements`, the first day of each account and the view of what is missing, and it
+  gives the support a role that only reads. The applications of 0.3.0 keep working on this schema, so going
+  back needs nothing else.
+- Before the installation, the database needs the role `bo_support_role`, and core banking has to answer
+  `GET /v1/accounts/{iban}/statements/{day}`. In the lab `make site` brings both.
+
 ## 0.3.0 (2026-12-24)
 
 Smaller outages. The incidents of 24 December had one thing in common: a small cause stopped far more than it
