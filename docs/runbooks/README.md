@@ -28,14 +28,22 @@ back office's queue.
 ## Ways in
 
 ```bash
-podman exec -it -e ORACLE_PDB_SID=BOPROD oracle sqlplus / as sysdba    # BOTEST for test
-podman exec -it app01 journalctl -u wildfly -f                         # a service on a host
-journalctl --user -u b2-worker-prod -f                                 # a service on the desktop
+make sql ENV=prod                                 # SQL*Plus in the environment's database
+podman exec -it app01 journalctl -u wildfly -f    # a service on a host
+journalctl --user -u b2-worker-prod -f            # a service on the desktop
 ```
 
-`SET LINESIZE 200 PAGESIZE 100` makes SQL*Plus print the queries here in readable rows. Kibana has the logs of
-every part in one place. Its address and those of the other web interfaces are in [setup.md](../setup.md),
-section 6, with their logins.
+The clock of the database is UTC, also in what it says about sessions and tables. The logs have Kyiv time, which
+is two hours later, three in summer. Kibana has the logs of every part in one place. Its address and those of the
+other web interfaces are in [setup.md](../setup.md), section 6, with their logins.
+
+bo-web answers 503 for every error of the database and leaves the reason to its log. In prod it runs on app01 and
+app02, in test on test01. This prints what the database and the pool of connections have said, and how often:
+
+```bash
+podman exec app01 journalctl -u wildfly --since '-5 min' --no-pager -o cat |
+    grep -oE '(IJ0|ORA-)[0-9]+: ([^"\\]|\\")*' | sort | uniq -c
+```
 
 A client's file, sent as that client:
 

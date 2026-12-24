@@ -2,13 +2,15 @@
 
 Uploads get no answer, and a while later nothing on bo-web does. An upload that waits for a lock keeps its
 database connection. Once all 20 connections of a node wait, its readiness check gets none either, and
-Traefik takes the node out. bo-web's log then says `IJ000655: No managed connections available`, which is the
+Traefik takes the node out. bo-web's log then says `IJ000453: Unable to get managed connection`, which is the
 effect and not the cause.
 
-Zabbix: "Oracle: Too many sessions locked", about six minutes after the first session began to wait. "bo-web
-does not answer through the edge" usually comes before it.
+Zabbix: "Oracle: Too many sessions locked", about five minutes after the first session began to wait. "bo-web
+does not answer through the edge", with status 404, comes two or three minutes before it.
 
 ## Who waits, and for whom
+
+In the database (`make sql ENV=prod`, or `ENV=test`):
 
 ```sql
 SELECT sid, username, event, seconds_in_wait, blocking_session, final_blocking_session
@@ -34,13 +36,23 @@ Keep both results for the postmortem: they are gone after the repair.
 
 What the session is decides how to end it. Everything it has not committed is rolled back.
 
-- **A job** (`module` is `DBMS_SCHEDULER`, `action` its name). Ask who needs it, then stop it, and keep it
-  from starting again until it has been changed:
+- **A job** (`module` is `DBMS_SCHEDULER`, `action` its name; `username` is only who created it). What does it
+  do, and does it come back?
 
   ```sql
-  SELECT owner, job_name, elapsed_time FROM dba_scheduler_running_jobs;
-  SELECT owner, job_name, job_action, repeat_interval FROM dba_scheduler_jobs WHERE state = 'RUNNING';
+  SELECT owner, job_name, job_action, comments, repeat_interval FROM dba_scheduler_jobs WHERE state = 'RUNNING';
+  ```
+
+  Ask who needs it, then stop it:
+
+  ```sql
   EXEC DBMS_SCHEDULER.STOP_JOB('BO_OWNER.JOB_NAME', force => TRUE)
+  ```
+
+  Oracle removes a job that was to run only once. One with a `repeat_interval` would start again, so disable it
+  until it has been changed:
+
+  ```sql
   EXEC DBMS_SCHEDULER.DISABLE('BO_OWNER.JOB_NAME')
   ```
 

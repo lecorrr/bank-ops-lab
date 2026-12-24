@@ -14,6 +14,8 @@ queue has held messages for that long, which for `b2.dead-letter` means that one
 
 ## Is it one payment or all of them
 
+In the database (`make sql ENV=prod`, or `ENV=test`):
+
 ```sql
 SELECT stage, waiting, oldest_seconds FROM bo_owner.workflow_backlog;
 ```
@@ -37,15 +39,21 @@ SELECT id, event_type, created_at, published_at FROM bo_owner.document_events WH
 A message lands in `b2.dead-letter` when the worker cannot read it, when the payment that it names cannot be
 processed, or when it has failed five times for a reason that the worker does not know. An outage does not put it
 there: the worker keeps the message and tries again until the database or core banking is back. Its log says why
-it gave a message up:
+it gave a message up, and has the message:
 
 ```bash
-journalctl --user -u b2-worker-prod | grep dead-lettered
+journalctl --user -u b2-worker-prod --since -1h -o cat | grep dead-lettered
 ```
 
-The message itself is in RabbitMQ's web interface (http://127.0.0.1:15672 for prod, port 15673 for test):
-Queues, `b2.dead-letter`, Get messages. Leave the ack mode on "Nack message requeue true", which puts it back.
-The header `x-death` names the queue it comes from and the reason.
+How many wait in each queue (`rabbit1` for prod, `rabbit-test` for test):
+
+```bash
+podman exec rabbit1 rabbitmqctl -p bo list_queues name messages
+```
+
+RabbitMQ's web interface (http://127.0.0.1:15672 for prod, port 15673 for test) shows the messages themselves:
+Queues and Streams, `b2.dead-letter`, Get messages. Leave the ack mode on "Nack message requeue true", which puts
+them back. The header `x-death` names the queue they come from and the reason.
 
 ## Repair
 
@@ -62,7 +70,12 @@ COMMIT;
 For a payment that waits as `ACCEPTED` the event is `document.accepted`. Sending an event twice does no harm:
 the worker looks at the payment first and skips what has been decided or posted.
 
-Then purge `b2.dead-letter`, but only once every payment that has a message in it has moved on.
+Then throw the broken messages away, but only once every payment that has one in the queue has moved on. Until then
+they are the only trace of what went wrong:
+
+```bash
+podman exec rabbit1 rabbitmqctl -p bo purge_queue b2.dead-letter
+```
 
 ## Check
 

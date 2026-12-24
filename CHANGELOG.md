@@ -6,8 +6,10 @@
   a release, and prints what a client reports, with their payment file if it is about one.
   `make drill-check` asks as that client whether it is over, and then drafts the postmortem with the
   timeline and Zabbix's alerts. `make drill-end` puts everything back, also after a power cut in the
-  middle of a drill, and `make drills` lists the incidents by what they look like
+  middle of a drill, and names the cause. `make drills` lists the incidents by what they look like
   ([docs/drills.md](docs/drills.md)).
+- `make sql ENV=test` opens SQL*Plus in the database of an environment. The queries of the runbooks
+  print in rows there, and the prompt names the database.
 - The pipeline tries what a drill does against a real Oracle and a real RabbitMQ, and runs the queries
   of the runbooks.
 - [Runbooks](docs/runbooks) for what a client reports and for the alerts that need a person. Those alerts

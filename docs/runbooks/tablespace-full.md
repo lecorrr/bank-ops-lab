@@ -1,17 +1,15 @@
 # The tablespace is full
 
-bo-web refuses files with 503 and "retry later", while everything that only reads still works. Its log has
-ORA-01653 or ORA-01654: Oracle cannot extend a table or an index. In Kibana:
-
-```text
-service.name : wildfly and log.level : ERROR
-```
+bo-web refuses files with 503 and "retry later", while everything that only reads still works. Its log
+([how to read it](README.md#ways-in)) has ORA-01653 or ORA-01654: Oracle cannot extend a table or an index.
 
 Zabbix: "Tablespace utilization is too high" compares the size of the data files with the size they may grow
 to. The alerts with "from MAX" compare what is stored in them. When nothing at all is free, these can read 0%:
 Zabbix then finds no free extent to subtract.
 
 ## How full is it, and may it grow
+
+In the database (`make sql ENV=prod`, or `ENV=test`), which stays open for the repair:
 
 ```sql
 SELECT f.file_id, f.file_name, ROUND(f.bytes / 1048576) AS mb, f.autoextensible,
@@ -38,12 +36,12 @@ SELECT object_name, created
 ```
 
 The tables of the application are in [db/migrations](../../db/migrations), and `flyway_schema_history` belongs to
-Flyway. Any other table was made by hand.
+Flyway. Any other table was made by hand. Did it appear when the trouble began?
 
 ## Repair
 
-Give the clients room first. It is one statement and takes nothing away. Look at the disk before:
-`podman exec oracle df -h /opt/oracle/oradata`.
+Give the clients room first. It is one statement and takes nothing away. Look at the disk before, in another
+terminal: `podman exec oracle df -h /opt/oracle/oradata`.
 
 ```sql
 ALTER DATABASE DATAFILE 12 AUTOEXTEND ON NEXT 10M MAXSIZE 4G;

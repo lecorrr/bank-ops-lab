@@ -9,14 +9,21 @@ broken, and then a client finds out first.
 make releases
 ```
 
-Compare the time of the last deployment with the first error. Grafana marks deployments in its graphs, and
-Kibana has the errors with their stack traces, in the data view of the environment:
+Compare the time of the last deployment with the first error. What does the release say that it changes?
+
+```bash
+cat ~/.local/share/bank-ops-lab/releases/test/RELEASE_NOTES.md
+```
+
+Grafana marks deployments in its graphs, and Kibana has the errors with their stack traces, in the data view of
+the environment:
 
 ```text
 service.name : wildfly and log.level : ERROR
 ```
 
-bo-web answers 503 for every error of the database, so what the client got does not say much. The log does:
+bo-web answers 503 for every error of the database, so what the client got does not say much. The log does
+([how to read it](README.md#ways-in)):
 
 - An SQL statement that Oracle does not accept (ORA-00904, ORA-00942, ORA-00933), a `NullPointerException`: a
   mistake in the application. Nothing in the lab repairs it. Go back.

@@ -34,9 +34,14 @@ podman exec app01 curl -s http://127.0.0.1:8080/bo-web/health/ready
 podman exec app02 curl -s http://127.0.0.1:8080/bo-web/health/ready
 ```
 
-- **`"database":"DOWN"`**: WildFly runs and gets no connection. Either Oracle is away
-  (`systemctl --user status oracle oracle-ready`), or every connection of the pool is in use, which bo-web's
-  log calls IJ000655. The pool has 20 per node, and a request that waits for a lock keeps its connection:
+- **`"database":"DOWN"`**: WildFly runs and gets no connection, in its log IJ000453. Is Oracle there?
+
+  ```bash
+  systemctl --user is-active oracle oracle-ready
+  ```
+
+  If it is not, `journalctl --user -u oracle` says why. If it is, every connection of the pool is in use. The
+  pool has 20 per node, and a request that waits for a lock keeps its connection:
   [database-locks.md](database-locks.md). Both nodes at once points to the database, not to WildFly, and
   restarting WildFly will not help.
 - **No answer**: `podman exec app01 systemctl status wildfly`, then its journal.

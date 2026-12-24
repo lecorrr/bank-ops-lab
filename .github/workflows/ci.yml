@@ -172,6 +172,16 @@ jobs:
         working-directory: services/b2-side
         run: uv run --locked b2side check-rules ../../config/rules/prod.json ../../config/rules/test.json
 
+      # As make sql does. SQL*Plus goes on after a setting that it does not know, and only prints SP2.
+      - name: Open the console of the runbooks
+        run: |
+          docker exec -i oracle sh -c 'cat > /tmp/console.sql' < db/admin/console.sql
+          echo "SELECT owner, object_name, created FROM dba_objects WHERE object_name = 'DOCUMENTS';" |
+            docker exec -i -e ORACLE_PDB_SID=BOTEST oracle sqlplus / as sysdba @/tmp/console.sql | tee console.log
+          grep -q '^BOTEST> ' console.log
+          grep -qE '^BO_OWNER +DOCUMENTS +20[0-9]{2}-[0-9]{2}-[0-9]{2} ' console.log
+          ! grep -E 'SP2-|ORA-' console.log
+
       # On the same services: what a drill does to the database and to the broker, and the queries
       # that the runbooks give.
       - name: Lint, type-check and test the drills
