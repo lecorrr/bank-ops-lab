@@ -71,6 +71,9 @@ What the session is decides how to end it. Everything it has not committed is ro
 
 Do not restart WildFly instead. The lock stays, and the next upload waits for it again.
 
+A lock can outlive the session that you have ended, because Oracle cleans up behind it in the background. That
+takes a few seconds once somebody waits for the lock, as `make smoke` does, and longer while nobody does.
+
 ## Check
 
 The first query returns no rows, or others than before, and `make smoke ENV=prod` passes.

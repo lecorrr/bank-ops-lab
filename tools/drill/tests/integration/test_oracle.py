@@ -158,17 +158,15 @@ def database(dba: Dba, facts: dict[str, str]) -> Iterator[Database]:
 
 
 def test_a_job_keeps_the_documents_until_it_is_ended(database: Database, dba: Dba) -> None:
-    insert = "LOCK TABLE documents IN ROW EXCLUSIVE MODE NOWAIT"  # what an INSERT needs of the table
-    assert dba.refusal(insert) == 0
+    insert = "LOCK TABLE documents IN ROW EXCLUSIVE MODE"  # what an INSERT needs of the table
+    assert dba.refusal(f"{insert} NOWAIT") == 0
 
     database.hold_documents(within_s=600)
-    assert dba.refusal(insert) == RESOURCE_BUSY
+    assert dba.refusal(f"{insert} NOWAIT") == RESOURCE_BUSY
     assert database.release_documents() == [f"the job BO_OWNER.{JOB}"]
-    # Oracle cleans up after the job's session in the background.
-    deadline = time.monotonic() + 30
-    while dba.refusal(insert) and time.monotonic() < deadline:
-        time.sleep(1)
-    assert dba.refusal(insert) == 0
+    # Oracle cleans up after the job's session in the background, and takes over half a minute for it
+    # unless somebody waits for the lock, as an upload does.
+    assert dba.refusal(f"{insert} WAIT 120") == 0
     assert not database.documents_are_held()
     assert database.release_documents() == []
 
