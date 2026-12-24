@@ -2,8 +2,14 @@
 
 ## Unreleased
 
-Daily statements, and what the postmortems still asked for.
+Daily statements, backups that have been restored, and what the postmortems still asked for.
 
+- Oracle is backed up once a day, with every change in between, and one backup a week is restored into a container
+  of its own and compared with the running database, table by table. `make copy` restores the database as it was at
+  any moment of the last week beside the lab, `make copy-rows` brings lost rows back from there, `make restore`
+  replaces the whole database, and `make export` writes an encrypted copy for another disk. Alerts say when a
+  backup or a trial is missing or has failed. Oracle runs from its larger image for this, which has RMAN.
+- A new drill, `history-gone`, for which only the backup helps.
 - Business Online 1.0.0 gives every account a statement of each day
   ([apps/CHANGELOG.md](apps/CHANGELOG.md)). The core banking simulator keeps the entries for it, and answers
   for any day that is over.

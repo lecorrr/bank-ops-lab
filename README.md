@@ -21,7 +21,7 @@ every host, Filebeat, Logstash, Elasticsearch and Kibana for the logs, and Grafa
 | Back office (Apache httpd with basic auth, AJP to Tomcat 10.1) | bo01 | test01 |
 | B2 relay and worker (Python: outbox to RabbitMQ, rules, postings, statements) | Podman | Podman |
 | cbs-sim, the core banking simulator (FastAPI, SQLite ledger) | Podman | Podman |
-| Oracle Database Free 23.26 | PDB BOPROD | PDB BOTEST |
+| Oracle Database Free 23.26, backed up every day; a backup is restored and compared every week | PDB BOPROD | PDB BOTEST |
 | RabbitMQ 4.4, quorum queues and a dead-letter queue | 3 nodes | 1 node |
 | Consul 2.1, ACLs deny by default; rules in the KV store | 3 servers | 1 server |
 | Zabbix 7.0 LTS on PostgreSQL 16, agent 2 on every host; alerts by mail and Telegram | mon01 | mon01 |
@@ -71,6 +71,7 @@ infra/systemd/   The system service that stops the lab before a shutdown, instal
 tools/           smoke.py, the end-to-end check
 tools/release/   Builds the applications' release packages, installs them and takes them back
 tools/drill/     Causes incidents to practise on, checks the repair and drafts the postmortem
+tools/backup/    Backs Oracle up, restores the backup to prove it, and brings lost data back
 tools/okd/       Python helpers for the desktop: OKD's ports kept on loopback, memory guarded, hosts stopped
 ```
 
@@ -87,5 +88,4 @@ pipeline does that on every push, and all of it again once a week, when nothing 
 
 ## Roadmap
 
-- Backups of Oracle, and a restore of one every week that proves them
 - The lab rebuilt from this repository and a backup, with the time it takes

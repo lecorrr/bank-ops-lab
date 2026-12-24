@@ -236,6 +236,39 @@ checks alone add access log lines every minute), when Elasticsearch refuses a do
 Logstash then drops, and when Filebeat or Logstash stops answering. While Elasticsearch is away,
 the logs wait in Logstash's persistent queue, whose size Zabbix records as well.
 
+## Backups
+
+```
+ Oracle --redo, at least every 15 min--> archived logs --+
+    |                                                    +--> volume bankops-oracle-backup
+    +--RMAN, once a day--> full backup + control file ---+         |  read only
+                                                                   v
+ cbs-sim --once a day--> its ledger, on the desktop        oracle-restored, once a week, by itself:
+                                                           restore, recover, compare, throw away
+```
+
+Oracle archives its logs into a volume of their own and backs itself up into it once a day: a full backup with RMAN,
+which also looks at the contents of every block. A full one takes a minute or two for this database, and a restore
+then needs one backup and the logs since, so there are no incremental ones to keep track of. RMAN keeps what it
+takes to go back to any moment of the last week, and Oracle takes the room of the rest once the volume has 20 GB.
+Core banking's ledger is not in Oracle, so it is copied beside that.
+
+Once a week the backup has to prove itself. bo-backup starts a second Oracle in a container that can only read the
+backup volume and is alone in a network that leads nowhere. RMAN builds the database from nothing but that, up to a
+moment that has just passed, and then every table of Business Online has to have as many rows as the running database had at that moment,
+with the same hash over all of them. The time it takes is what a real restore would take. Both jobs look every hour
+whether they are due, because the desktop is not on at any fixed time, and the restore waits until 4 GiB of memory
+are free.
+
+| What is lost | What comes back |
+|---|---|
+| Rows, or a table | Everything, out of a copy that is restored as of a minute before ([runbook](docs/runbooks/lost-data.md)) |
+| The database's files | Everything, as Oracle's last logs are read too; without them up to 15 minutes are missing |
+| The disk, or the desktop | What the last `make export` took along: one encrypted file, for you to keep somewhere else |
+
+Zabbix asks Oracle for the age of the last backup, the room in the volume and the state of the archiver. bo-backup
+sends it how the last trial went, and an alert says when a trial failed or none has succeeded for nine days.
+
 ## OKD
 
 OKD 4.22 runs as a single node in a VM that CRC 2.64.0 manages, the last CRC release whose OKD
@@ -510,6 +543,13 @@ does not allow.
   payment. A query timeout of JDBC looked simpler and did nothing: it sends a break, and Oracle's image
   is set up so that the server does not notice one while it waits for a lock (`DISABLE_OOB` and
   `BREAK_POLL_SKIP` in its sqlnet.ora).
+- **A backup counts once it has been restored.** That RMAN has written its files without an error says little about
+  whether a database comes out of them. So a restore is part of the routine and not of an emergency, it uses only
+  what would be left, and it compares contents and not only that Oracle opens.
+- **Lost rows come from a copy, not from a database set back.** `make copy` restores the database as of any moment
+  beside the running one, and `make copy-rows` brings what is missing. There is no command that sets the running
+  database back in time: every payment since then would be gone, core banking has booked them, and it would refuse
+  the next ones, whose numbers it has seen before.
 - **Looking is not repairing.** `make sql` opens the database as `bo_support`, who can change no payment and lock
   no table. What it copies lies in a tablespace of its own that ends at 1 GB, because a copy beside the
   payments has already taken their room once. The repairs of the runbooks need `make dba`, and with that a
@@ -577,6 +617,8 @@ payments, and the services between them.
 | A compromised service writes arbitrary statuses | Separate database users; status changes only through PL/SQL packages |
 | A service floods or poisons the queues | Least-privilege RabbitMQ user; delivery limit and dead-lettering |
 | A forged rule set | Only the rules token may write the key; the worker validates every version |
+| Somebody deletes payments, by mistake or on purpose | Applications cannot delete any (`bo_owner` is for migrations only); every moment of the last week can be restored |
+| A backup in the wrong hands | The volume lies in your home like the database itself; the file for another disk is encrypted with a passphrase that the lab never stores |
 | Secrets leak through the repository or logs | Generated per machine, never committed; `no_log` on every task that handles them; the pipeline looks for secrets in every commit |
 | A library or a base image has a known vulnerability | The pipeline checks the lock files, the POMs and the images on every push and once a week; a serious one that has a fix fails it, until it is updated or has an exception with a last day |
 | A rogue agent registers a host or sends false data | Agents need the pre-shared key; autoregistration accepts PSK connections only |
@@ -618,7 +660,7 @@ the whole path. A review by someone else is still owed.
 
 ## Resource budget
 
-Memory limits per container, in MB: Oracle 3072; RabbitMQ 4 x 512; Consul servers 4 x 256;
+Memory limits per container, in MB: Oracle 3072, and the same again for its restored copy while there is one; RabbitMQ 4 x 512; Consul servers 4 x 256;
 edge01 768, app01, app02 and bo01 1536 each (dnf needs a part of it when it installs something),
 test01 3072 (both application servers); B2 relays and workers 4 x 256; cbs-sim 2 x 192; mon01
 2048 (PostgreSQL, the Zabbix server and its Java gateway, PHP-FPM, Nginx and Grafana); log01

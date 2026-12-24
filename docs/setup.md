@@ -331,6 +331,35 @@ systemctl --user status bank-ops-lab.target              # is the lab on, and do
 systemctl --user list-dependencies bank-ops-lab.target   # its parts and their state
 ```
 
+A timer backs Oracle up once a day, 20 minutes after the lab has started or later, and another restores the
+backup every week to prove it:
+
+```bash
+make backups                                  # how far back they go, and how the trial restores went
+make backup                                   # one now
+make copy AT='2026-12-24 14:02'               # the database as it was then, beside the lab
+systemctl --user list-timers 'lab-*'
+```
+
+All of it is on the same disk as the database. Take a copy along on another one now and then. It is one file,
+encrypted with a passphrase that gpg asks for, and holds everything that a new lab needs to be this one again:
+
+```bash
+make export TO=/media/$USER/disk
+```
+
+And in a new lab, after `make site`:
+
+```bash
+make restore FROM=/media/$USER/disk/bank-ops-lab-20261226-1830.tar.gpg
+make middleware apps
+```
+
+Passwords and certificates are not in the file, as every lab makes its own. So the CA has to be imported into your
+browser again (section 6), and Telegram's bot connected again (`make telegram`, then `make monitoring`). A new lab
+starts with the release that `versions.yml` names. If the old one had a newer release, install it with
+`make deploy`.
+
 And while it runs:
 
 ```bash
@@ -459,6 +488,9 @@ limit in place.
 
 ## 8. Starting over
 
+Whatever is not in git goes with the lab, the payments and their backups among it. To have them again later, begin
+with `make export` (section 7).
+
 Switch everything off with `make down`, and remove the shutdown service if you installed it (section
 7). Then remove OKD first, as the last step below removes `crc`
 with the rest. `crc cleanup` undoes what `crc setup` changed and asks for your password:
@@ -475,7 +507,7 @@ Then the lab:
 podman rm -f edge01 app01 app02 bo01 test01 mon01 log01
 rm -f ~/.config/containers/systemd/{oracle,mailpit,filebeat-desktop,rabbit*,consul*,cbs-sim-*,b2-*,okd-router-*}.container
 rm -rf ~/.config/systemd/user/{bank-ops-lab.target,bank-ops-lab.target.wants,lab-hosts.service,oracle-ready.service,okd-router.socket,okd-router.service}
-rm -f ~/.config/systemd/user/-.slice.d/50-bank-ops-lab.conf ~/.config/systemd/user/lab-certificates.{service,timer}
+rm -f ~/.config/systemd/user/-.slice.d/50-bank-ops-lab.conf ~/.config/systemd/user/lab-{certificates,backup,trial-restore}.{service,timer}
 systemctl --user daemon-reload
 podman volume ls -q | grep '^bankops-' | xargs -r podman volume rm
 podman secret ls --format '{{.Name}}' | grep '^bankops-' | xargs -r podman secret rm
