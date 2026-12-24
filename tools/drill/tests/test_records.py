@@ -34,6 +34,8 @@ def test_a_start_that_broke_off_with_the_desktop_is_not_over(records: Records) -
     current = records.current()
     assert current is not None
     assert (current.state, current.reported) == ("starting", NOON)
+    with pytest.raises(ValueError, match="INC-0001 is not over"):
+        _ = current.over
 
 
 def test_each_fact_is_on_the_disk_at_once(records: Records) -> None:

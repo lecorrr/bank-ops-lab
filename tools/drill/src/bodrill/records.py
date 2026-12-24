@@ -44,6 +44,13 @@ class Drill(BaseModel):
         return self.reported_at or self.began_at
 
     @property
+    def over(self) -> datetime:
+        """When it was over. Only a drill that is has such a time."""
+        if self.ended_at is None:
+            raise ValueError(f"{self.ticket} is not over")
+        return self.ended_at
+
+    @property
     def is_over(self) -> bool:
         return self.state not in {"starting", "open"}
 
@@ -84,11 +91,9 @@ class Records:
         drill.state, drill.reported_at = "open", self.now()
         self.save(drill)
 
-    def end(self, drill: Drill, state: State) -> datetime:
-        over = self.now()
-        drill.state, drill.ended_at = state, over
+    def end(self, drill: Drill, state: State) -> None:
+        drill.state, drill.ended_at = state, self.now()
         self.save(drill)
-        return over
 
     def save(self, drill: Drill) -> None:
         """Writes the record to the disk, not only to the page cache: a power cut may be next."""

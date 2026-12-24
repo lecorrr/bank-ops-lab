@@ -8,7 +8,7 @@ import pytest
 from bodrill import postmortem
 from bodrill.incidents import INCIDENTS, Incident, LockedTable
 from bodrill.monitoring import Alert
-from bodrill.records import Drill, State
+from bodrill.records import Drill
 
 BEGAN = datetime(2026, 12, 24, 12, 2, tzinfo=UTC)
 OVER = BEGAN + timedelta(minutes=29)
@@ -17,13 +17,13 @@ OVER = BEGAN + timedelta(minutes=29)
 pytestmark = pytest.mark.usefixtures("kyiv")
 
 
-def drill(state: State = "resolved") -> Drill:
+def drill() -> Drill:
     return Drill(
         number=3,
         incident="uploads-hang",
         environment="prod",
         release="0.2.0",
-        state=state,
+        state="resolved",
         began_at=BEGAN,
         reported_at=BEGAN + timedelta(minutes=1),
         ended_at=OVER,
@@ -35,7 +35,7 @@ def alert(minute: int, name: str = "bo-web does not answer through the edge (sta
 
 
 def test_the_draft_has_the_facts_in_their_order() -> None:
-    text = postmortem.draft(drill(), LockedTable(), "Nothing works.", [alert(4)], OVER)
+    text = postmortem.draft(drill(), LockedTable(), "Nothing works.", [alert(4)])
 
     assert text.startswith(
         "# A report locked the payments table, and bo-web stopped answering\n\nINC-0003, 2026-12-24"
@@ -53,27 +53,23 @@ def test_the_draft_has_the_facts_in_their_order() -> None:
     ]
 
 
-def test_a_drill_that_was_given_up_says_so() -> None:
-    text = postmortem.draft(drill("given up"), LockedTable(), "Nothing works.", [], OVER)
-
-    assert "| First alert | none |" in text
-    assert "29 minutes after it began, by ending the drill |" in text
-    assert "- 14:31 The drill is ended." in text
+def test_a_draft_says_when_nothing_was_noticed() -> None:
+    assert "| First alert | none |" in postmortem.draft(drill(), LockedTable(), "Nothing works.", [])
 
 
 def test_a_flood_of_alerts_is_cut_short() -> None:
     alerts = [alert(minute, f"alert {minute}") for minute in range(2, 17)]
-    text = postmortem.draft(drill(), LockedTable(), "Nothing works.", alerts, OVER)
+    text = postmortem.draft(drill(), LockedTable(), "Nothing works.", alerts)
 
     assert "alert 13 (edge01)" in text
     assert "alert 14" not in text
     assert "- 3 more alerts, which Zabbix lists." in text
-    assert "more alerts" not in postmortem.draft(drill(), LockedTable(), "Nothing works.", alerts[:12], OVER)
+    assert "more alerts" not in postmortem.draft(drill(), LockedTable(), "Nothing works.", alerts[:12])
 
 
 @pytest.mark.parametrize("incident", INCIDENTS, ids=lambda incident: incident.key)
 def test_every_incident_has_the_words_for_its_draft(incident: Incident) -> None:
-    text = postmortem.draft(drill(), incident, "Nothing works.", [], OVER)
+    text = postmortem.draft(drill(), incident, "Nothing works.", [])
 
     assert text.startswith(f"# {incident.title}\n")
     assert f"- 14:02 {incident.start}." in text

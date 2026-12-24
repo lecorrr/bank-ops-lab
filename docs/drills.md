@@ -33,6 +33,9 @@ with Zabbix's alerts, and the cause. How it was found, what was done and why, an
 the one who did it. The last part is the reason to do drills at all: an alert that came late, a check that would
 have caught it, a step in the runbook that was wrong.
 
+A drill that you have stopped has nothing to write up. `make drill-end` names the cause, the runbook that leads
+to it, and the command that causes the same incident again.
+
 ## If a drill is interrupted
 
 What a drill changes is written down before it is changed, in `~/.local/share/bank-ops-lab/drills`. After a power

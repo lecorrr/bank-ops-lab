@@ -24,14 +24,14 @@ def _clock(moment: datetime) -> str:
     return f"{moment.astimezone():%H:%M}"
 
 
-def _timeline(drill: Drill, incident: Incident, alerts: Sequence[Alert], over: datetime) -> list[str]:
+def _timeline(drill: Drill, incident: Incident, alerts: Sequence[Alert]) -> list[str]:
     events = [
         (alert.at, f"Zabbix, {alert.severity}: {alert.name} ({alert.host}).") for alert in alerts[:_ALERTS]
     ]
     events += [
         (drill.began_at, f"{incident.start}."),
         (drill.reported, f"The client reports it ({drill.ticket})."),
-        (over, "The client is served again." if drill.state == "resolved" else "The drill is ended."),
+        (drill.over, "The client is served again."),
     ]
     lines = [f"- {_clock(at)} {text}" for at, text in sorted(events, key=lambda event: event[0])]
     if len(alerts) > _ALERTS:
@@ -46,10 +46,7 @@ def _first_alert(drill: Drill, alerts: Sequence[Alert]) -> str:
     return f"{_clock(first.at)}, {minutes(drill.began_at, first.at)} after it began: {first.name}"
 
 
-def draft(drill: Drill, incident: Incident, complaint: str, alerts: Sequence[Alert], over: datetime) -> str:
-    end = f"{_clock(over)}, {minutes(drill.began_at, over)} after it began"
-    if drill.state != "resolved":
-        end += ", by ending the drill"
+def draft(drill: Drill, incident: Incident, complaint: str, alerts: Sequence[Alert]) -> str:
     introduction = (
         f"{drill.ticket}, {drill.began_at.astimezone():%Y-%m-%d}. A [drill](../drills.md): the lab caused the"
         " incident itself, and the rest is what happened then."
@@ -65,7 +62,7 @@ def draft(drill: Drill, incident: Incident, complaint: str, alerts: Sequence[Ale
             f"| Environment | {drill.environment}, Business Online {drill.release} |",
             f"| Reported | {_clock(drill.reported)}, by a client |",
             f"| First alert | {_first_alert(drill, alerts)} |",
-            f"| Over | {end} |",
+            f"| Over | {_clock(drill.over)}, {minutes(drill.began_at, drill.over)} after it began |",
             "",
             "## What the client saw",
             "",
@@ -73,7 +70,7 @@ def draft(drill: Drill, incident: Incident, complaint: str, alerts: Sequence[Ale
             "",
             "## Timeline",
             "",
-            *_timeline(drill, incident, alerts, over),
+            *_timeline(drill, incident, alerts),
             "",
             "_Add what you checked and did, with the times._",
             "",

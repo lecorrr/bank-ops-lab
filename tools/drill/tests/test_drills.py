@@ -244,7 +244,11 @@ def test_ending_a_drill_repairs_it_and_tells(desk: Desk, bank: Bank) -> None:
     assert not bank.resends_fail
     assert "INC-0001 is given up, 2 minutes after it began." in told
     assert "a typo in the query" in told
-    assert "by ending the drill" in desk.postmortem()
+    assert told.endswith(
+        "docs/runbooks/bad-release.md leads to this cause and repairs it. To do that yourself:\n\n"
+        "    make drill DRILL=resend-fails"
+    )
+    assert not desk.drills.postmortems.exists()
 
 
 def test_a_client_that_is_still_not_served_keeps_the_drill_open(desk: Desk, bank: Bank) -> None:

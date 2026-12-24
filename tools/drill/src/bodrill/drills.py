@@ -85,14 +85,24 @@ class Drills:
             self.say(f"{drill.ticket} is open, reported {since} ago. The client still has trouble with")
             self.say("\n".join(f"  - {trouble}" for trouble in remains))
             return
-        self._close(drill, incident, lab, facts, "resolved")
+        complaint = incident.complaint(facts)
+        left = self._close(drill, incident, lab, facts, "resolved")
+        if left:
+            self.say("\nLeft over from the incident, and gone now: " + "; ".join(left))
+        self.say(f"\nRunbook: docs/runbooks/{incident.runbook}")
+        self._draft(drill, incident, lab, complaint)
 
     def end(self) -> None:
-        """Repairs what is left of the incident and closes the drill."""
+        """Repairs what is left of the incident and closes the drill. The repair was the drill's own, so there
+        is nothing to write up, only the command for another try."""
         drill, incident, lab, facts = self._open()
         self.say("Putting everything back.")
         if drill.state == "open":
             self._close(drill, incident, lab, facts, "given up")
+            self.say(
+                f"\ndocs/runbooks/{incident.runbook} leads to this cause and repairs it. To do that yourself:"
+                f"\n\n    make drill DRILL={incident.key}"
+            )
             return
         # The start broke off with the desktop. There has been no ticket, so there is nothing to tell.
         incident.clean_up(lab, facts)
@@ -113,29 +123,29 @@ class Drills:
         incident = self._incident(drill.incident)
         return drill, incident, self.reach(drill.environment), SavedFacts(self.records, drill)
 
-    def _close(self, drill: Drill, incident: Incident, lab: Access, facts: SavedFacts, state: State) -> None:
-        complaint = incident.complaint(facts)
+    def _close(
+        self, drill: Drill, incident: Incident, lab: Access, facts: SavedFacts, state: State
+    ) -> list[str]:
+        """Puts back what nobody has repaired, and tells the cause."""
         left = incident.clean_up(lab, facts)
         if left and (trouble := self._remains(incident, lab, facts, 4 * _SERVES_WITHIN_S)):
             raise DrillError(
                 f"everything that the drill changed is back, and the client still has trouble: {trouble[0]}."
                 f" make smoke ENV={drill.environment} says more"
             )
-        over = self.records.end(drill, state)
+        self.records.end(drill, state)
+        self.say(f"{drill.ticket} is {state}, {minutes(drill.began_at, drill.over)} after it began.\n")
+        self.say(textwrap.fill(incident.cause, 100))
+        return left
+
+    def _draft(self, drill: Drill, incident: Incident, lab: Access, complaint: str) -> None:
         note = ""
         alerts: Sequence[Alert] = []
         try:
-            alerts = self.alerts(lab.environment.host_group, drill.began_at, over)
+            alerts = self.alerts(lab.environment.host_group, drill.began_at, drill.over)
         except DrillError as e:
             note = f"\nThe alerts are missing in it: {e}"
-        path = postmortem.save(
-            postmortem.draft(drill, incident, complaint, alerts, over), self.postmortems, drill
-        )
-        self.say(f"{drill.ticket} is {state}, {minutes(drill.began_at, over)} after it began.\n")
-        self.say(textwrap.fill(incident.cause, 100))
-        if left and state == "resolved":
-            self.say("\nLeft over from the incident, and gone now: " + "; ".join(left))
-        self.say(f"\nRunbook: docs/runbooks/{incident.runbook}")
+        path = postmortem.save(postmortem.draft(drill, incident, complaint, alerts), self.postmortems, drill)
         self.say(
             f"Postmortem: docs/postmortems/{path.name} has the facts so far, and the rest is yours.{note}"
         )
@@ -197,6 +207,6 @@ def _outcome(last: Drill | None) -> str:
     if last is None:
         return "not tried yet"
     day = f"{last.began_at.astimezone():%Y-%m-%d}"
-    if last.state == "resolved" and last.ended_at is not None:
-        return f"{last.ticket}, {day}: resolved after {minutes(last.began_at, last.ended_at)}"
+    if last.state == "resolved":
+        return f"{last.ticket}, {day}: resolved after {minutes(last.began_at, last.over)}"
     return f"{last.ticket}, {day}: {last.state}"
