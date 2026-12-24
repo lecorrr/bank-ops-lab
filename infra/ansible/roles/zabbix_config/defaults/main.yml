@@ -144,7 +144,8 @@ zabbix_config_service_templates:
       - {macro: "{$ORACLE.TBS.USED.PCT.MAX.WARN}", value: "100"}
       - {macro: "{$ORACLE.TBS.USED.PCT.MAX.HIGH}", value: "100"}
       # A log switch needs one redo log group free to switch into, and the database waits when
-      # none is. The default of three would warn all the time on a database with three groups.
+      # none is. Of its four groups (db/admin/redo_logs.sql) one is always being written, so the
+      # default of three would warn whenever another one waits for its checkpoint.
       - {macro: "{$ORACLE.REDO.MIN.WARN}", value: "1"}
       # Nothing in the lab holds a lock for longer than a moment, so one session that waits for a
       # minute is an incident already. Zabbix's defaults are four sessions and ten minutes.

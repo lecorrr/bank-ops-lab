@@ -63,6 +63,6 @@ would also have broken off the 40 uploads, which now went through.
       somebody to send it again.
 - [ ] The alert about locks names the session in front and what it holds.
 - [ ] The statement job reads in a read-only transaction. That gives it a consistent picture without any lock.
-- [ ] Oracle gets a third and a fourth redo log group. That alert came in the middle of the incident and had
+- [x] Oracle gets a third and a fourth redo log group, and 100 MB for each. That alert came in the middle of the incident and had
       nothing to do with it: the image has two groups of 10 MB, one is always being written, and the other is not
       free until the checkpoint has passed it.

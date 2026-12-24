@@ -50,3 +50,10 @@
 - name: Wait until Oracle answers  # noqa: command-instead-of-module (the module does not wait for a running job)
   ansible.builtin.command: systemctl --user start oracle-ready.service
   changed_when: false
+
+- name: Give the database four redo log groups of 100 MB
+  ansible.builtin.command:
+    cmd: podman exec -i oracle sqlplus -s -l / as sysdba
+    stdin: "{{ lookup('ansible.builtin.file', lab_repo_root ~ '/db/admin/redo_logs.sql') }}"
+  register: oracle_db_redo_logs
+  changed_when: oracle_db_redo_logs.stdout | trim | length > 0

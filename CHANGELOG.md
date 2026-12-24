@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+What the postmortems ask for.
+
+- Oracle gets four redo log groups of 100 MB instead of the two of 10 MB that its image has, while it
+  runs. With two, a busy moment left none to switch to, and every incident came with that alert.
+
 ## 0.5.0 - 2026-12-24
 
 Incidents: the lab can be broken on purpose. A drill leaves a client's complaint, a runbook leads from

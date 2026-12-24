@@ -86,6 +86,20 @@ jobs:
           docker logs oracle | tail -50
           exit 1
 
+      # The first run replaces what the image has, and the second finds nothing to do.
+      - name: Replace the redo log groups while the database runs
+        run: |
+          docker exec -i oracle sqlplus -s -l / as sysdba < db/admin/redo_logs.sql | tee first.log
+          grep -c "has 100 MB now" first.log | grep -x 4
+          docker exec -i oracle sqlplus -s -l / as sysdba < db/admin/redo_logs.sql | tee second.log
+          [ -z "$(tr -d '[:space:]' < second.log)" ]
+          groups=$({
+            echo "SET HEADING OFF FEEDBACK OFF PAGESIZE 0"
+            echo "SELECT group# || ':' || bytes / 1048576 FROM v\$log ORDER BY group#;"
+          } | docker exec -i oracle sqlplus -s -l / as sysdba | paste -sd ' ')
+          echo "Redo log groups and their MB: $groups"
+          [ "$groups" = "1:100 2:100 3:100 4:100" ]
+
       # Before the application users, which give it the monitoring role in the PDB. Twice, as the
       # lab's stage does on every run; then read the tablespaces of every container through the
       # root, as Zabbix's tablespace discovery does.
