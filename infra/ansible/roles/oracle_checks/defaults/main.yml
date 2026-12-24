@@ -21,7 +21,8 @@ oracle_checks_tests: >-
   {%- set keys = ['oracle.version["' ~ zabbix_oracle_session ~ '","","",""]',
                   'oracle.ts.discovery["' ~ zabbix_oracle_session ~ '","","",""]',
                   'oracle.custom.query["' ~ zabbix_oracle_session ~ '","","","",held_locks]',
-                  'oracle.custom.query["' ~ zabbix_oracle_session ~ '","","","",fixed_data_files]'] -%}
+                  'oracle.custom.query["' ~ zabbix_oracle_session ~ '","","","",fixed_data_files]',
+                  'oracle.custom.query["' ~ zabbix_oracle_session ~ '","","","",recovery]'] -%}
   {%- for session in zabbix_oracle_pdb_sessions.values() -%}
   {%-   set _ = keys.append('oracle.custom.query["' ~ session ~ '","","","",workflow_backlog]') -%}
   {%- endfor -%}

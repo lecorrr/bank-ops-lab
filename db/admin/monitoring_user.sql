@@ -63,6 +63,8 @@ GRANT SELECT ON v_$archive_dest TO c##zabbix_mon;
 GRANT SELECT ON v_$asm_diskgroup TO c##zabbix_mon;
 GRANT SELECT ON v_$asm_diskgroup_stat TO c##zabbix_mon;
 GRANT SELECT ON dba_users TO c##zabbix_mon;
+-- The alert log, which alone says whether Oracle had to recover when it started.
+GRANT SELECT ON v_$diag_alert_ext TO c##zabbix_mon;
 
 UNDEFINE zabbix_password
 EXIT

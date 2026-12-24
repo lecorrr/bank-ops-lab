@@ -7,7 +7,7 @@ zabbix_export:
     - uuid: c81e728ec824468ead43e7a9cb47dc71
       template: 'bank-ops-lab Oracle checks'
       name: 'bank-ops-lab Oracle checks'
-      description: 'What Zabbix''s own Oracle template leaves open: who keeps a lock on the application''s tables, and whether the data files behind them may grow. Two queries that mon01''s agent runs; see roles/oracle_checks.'
+      description: 'What Zabbix''s own Oracle template leaves open: who keeps a lock on the application''s tables, whether the data files behind them may grow, and whether the database had to recover when it started. Three queries that mon01''s agent runs; see roles/oracle_checks.'
       groups:
         - name: Templates/bank-ops-lab
       items:
@@ -115,6 +115,50 @@ zabbix_export:
           tags:
             - tag: component
               value: locks
+        - uuid: 26b25a488ea548228a69e9bf195c362a
+          name: 'Oracle: recoveries at its last start'
+          type: DEPENDENT
+          key: bankops.oracle.recoveries
+          delay: '0'
+          description: '1 in the first hour after a start that had to recover. 0 after a shutdown, and later.'
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - '$[0].RECOVERIES'
+          master_item:
+            key: 'oracle.custom.query["{$ORACLE.CONNSTRING}","","","",recovery]'
+          tags:
+            - tag: component
+              value: recovery
+          triggers:
+            - uuid: 91ae598b9aa94ca4852827869c48d682
+              expression: 'last(/bank-ops-lab Oracle checks/bankops.oracle.recoveries)>0'
+              name: 'Oracle: It had not been shut down and had to recover'
+              event_name: 'Oracle: It had not been shut down and had to recover when it started at {?last(//bankops.oracle.started)} UTC'
+              url_name: Runbook
+              url: '{$BANKOPS.RUNBOOKS}/unclean-end.md'
+              priority: WARNING
+              description: 'A power cut, a crash or a kill ended it. Nothing that was committed is lost, but find out what it was. The problem ends an hour after the start.'
+              tags:
+                - tag: scope
+                  value: notice
+        - uuid: b5df59fc54c845f682274a4d5b3d4302
+          name: 'Oracle: last start'
+          type: DEPENDENT
+          key: bankops.oracle.started
+          delay: '0'
+          value_type: CHAR
+          trends: '0'
+          description: 'In UTC, like every clock of the database.'
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - '$[0].STARTED'
+          master_item:
+            key: 'oracle.custom.query["{$ORACLE.CONNSTRING}","","","",recovery]'
+          tags:
+            - tag: component
+              value: recovery
         - uuid: ee530ea5ac1e4cf09cf1b8f4d957a624
           name: 'Oracle: data files that may not grow'
           key: 'oracle.custom.query["{$ORACLE.CONNSTRING}","","","",fixed_data_files]'
@@ -139,6 +183,18 @@ zabbix_export:
           tags:
             - tag: component
               value: locks
+        - uuid: f0d77c2e87e3430a9f4107376970d97c
+          name: 'Oracle: start and recovery'
+          key: 'oracle.custom.query["{$ORACLE.CONNSTRING}","","","",recovery]'
+          delay: 5m
+          history: '0'
+          value_type: TEXT
+          trends: '0'
+          description: 'One row with STARTED and RECOVERIES. Read by mon01''s agent in the root container (roles/oracle_checks).'
+          timeout: 30s
+          tags:
+            - tag: component
+              value: recovery
       macros:
         - macro: '{$BANKOPS.LOCK.MAX}'
           value: 30s

@@ -10,6 +10,7 @@ runbook goes from there to the cause, and repairs what it has found.
 | Files are refused with 503; Oracle: A data file of Business Online may not grow; Oracle: Tablespace usage or utilization is too high | [tablespace-full.md](tablespace-full.md) |
 | A payment does not move; payments or outbox events wait for over 5m; RabbitMQ: B2 has given a message up, free disk space alarm, memory alarm | [stuck-payment.md](stuck-payment.md) |
 | "Certificate has expired"; The edge certificate ends in less than 21 days, and nothing has renewed it | [edge-certificate.md](edge-certificate.md) |
+| Oracle: It had not been shut down and had to recover | [unclean-end.md](unclean-end.md) |
 | Something fails since a deployment; Clients get errors | [bad-release.md](bad-release.md) |
 
 "A payment waits for an operator's review for over 1h" needs an operator, not a runbook: it is in the

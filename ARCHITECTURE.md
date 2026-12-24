@@ -125,11 +125,14 @@ allocated space does not alert, and the redo log warning waits until no group is
 Some of the template's queries read the active session history, part of the Diagnostics Pack: included
 in Oracle Database Free, licensed separately on Enterprise Edition.
 
-Two queries of the lab's own answer what the template leaves open. `held_locks` finds locks on the
+Three queries of the lab's own answer what the template leaves open. `held_locks` finds locks on the
 application's tables that are older than a second, so the alert names the session that holds one and what
 it runs, instead of counting those who wait. The age of the lock is what counts: an upload gives up after
 five seconds, so between two of them nobody waits, and the lock is still there. `fixed_data_files` finds
-data files of the application that may not grow any more, long before their room is used up.
+data files of the application that may not grow any more, long before their room is used up. `recovery`
+tells a start after a crash from any other: Oracle brings the data back by itself and mentions it in its
+alert log only, so after a power cut or a kill nobody would know. It reads that log in the first hour after
+a start, and the warning ends with the hour.
 
 The bank's own checks come through the same agent. Each pluggable database has a view,
 `workflow_backlog`, with a row per stage: documents waiting for B2's rules (SUBMITTED), for an

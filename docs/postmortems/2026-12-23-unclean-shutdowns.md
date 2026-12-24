@@ -42,4 +42,4 @@ target. It needs root once, to be installed.
 - [x] The service, with its installation in the setup guide (5ce2c51).
 - [x] `make down` and the shutdown stop the hosts with the same script, which writes down how each one ended
       (5ce2c51).
-- [ ] An alert when a database had to recover: a start after a crash should not look like any other.
+- [x] An alert when a database had to recover: a start after a crash should not look like any other.
