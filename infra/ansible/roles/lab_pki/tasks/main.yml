@@ -113,6 +113,7 @@
   loop: "{{ lab_pki_csr.results }}"
   loop_control:
     label: "{{ item.item.name }}"
+  register: lab_pki_issued
 
 # Keys and certificates are new files too, which a power cut soon after can leave empty.
 - name: Write the keys and certificates to disk

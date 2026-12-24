@@ -20,7 +20,7 @@ from bodrill.errors import DrillError
 from bodrill.lab import Environment
 
 #: Zabbix warns below this many days, so a repair that leaves fewer is not one.
-MIN_DAYS = 14
+MIN_DAYS = 21
 _INSTALLED = "/etc/nginx/tls/edge.crt"
 
 

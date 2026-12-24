@@ -9,7 +9,7 @@ runbook goes from there to the cause, and repairs what it has found.
 | Uploads get no answer; Oracle: Too many sessions locked | [database-locks.md](database-locks.md) |
 | Files are refused with 503; Oracle: Tablespace usage or utilization is too high | [tablespace-full.md](tablespace-full.md) |
 | A payment does not move; payments or outbox events wait for over 5m; Too many messages in queue `b2.dead-letter` | [stuck-payment.md](stuck-payment.md) |
-| "Certificate has expired"; The edge certificate expires in less than 30 days | [edge-certificate.md](edge-certificate.md) |
+| "Certificate has expired"; The edge certificate ends in less than 21 days, and nothing has renewed it | [edge-certificate.md](edge-certificate.md) |
 | Something fails since a deployment | [bad-release.md](bad-release.md) |
 
 "A payment waits for an operator's review for over 1h" needs an operator, not a runbook: it is in the

@@ -139,8 +139,8 @@ under the public names and verifying the certificate against the lab CA, as a cl
 (`roles/edge_checks`). The Zabbix server cannot do this itself: it would have to resolve the
 public names to the edge, and the edge refuses a TLS handshake for any other name. Three failed
 checks in a row raise a problem, High for bo-web and Average for the back office. The same check
-reports the days left on the edge certificate, with a warning in its last 30 days: the window in
-which `make lab` issues a new one.
+reports the days left on the edge certificate, with a warning in its last 21 days. The lab renews its
+certificates in their last 30, so by then the renewal has failed for more than a week.
 
 An alert that has a [runbook](docs/runbooks) carries its address, in the mail and in Telegram. It is
 the URL of the trigger, which Zabbix puts under every message. The lab's own templates hold it, and
@@ -473,6 +473,12 @@ workflow does not allow.
   release with a typo. Whether it is over is decided by sending what the client sends, not by looking
   for a certain repair, so every repair that works counts. What a drill is about to change is on the
   disk first, because a power cut may come in the middle of one ([docs/drills.md](docs/drills.md)).
+- **Certificates renew themselves.** A timer runs `make certificates` an hour after the lab starts and
+  then every day: the same tasks that issue and install a certificate in `make site`, for those in their
+  last 30 days. It ends by comparing what each edge serves with what the lab has for it. A host that is
+  off gets its certificate from the first run that finds it on, and OKD's route from the next
+  `make okd-up`. Zabbix watches the days that are left and not the timer, because an expired certificate
+  is what clients run into, whatever the reason.
 - **Agents only connect out.** Zabbix agent 2 runs with an empty `Server`, so no host opens a
   port for monitoring, and every agent connection is TLS with a pre-shared key. A new host needs
   no work in Zabbix: autoregistration places it by its metadata. The exception is mon01's agent,

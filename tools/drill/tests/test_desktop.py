@@ -29,6 +29,12 @@ def test_a_long_command_prints_into_its_log(tmp_path: Path, monkeypatch: pytest.
     assert log.read_text(encoding="utf-8").endswith("wrong\nagain\n")
 
 
+def test_a_unit_runs_when_systemd_says_active() -> None:
+    answers = iter(["active\n", "inactive\n", "failed\n"])
+
+    assert [Desktop(lambda *_: next(answers)).runs("x.timer") for _ in range(3)] == [True, False, False]
+
+
 def test_a_lab_host_is_reached_through_podman() -> None:
     seen: list[tuple[list[str], bytes | None]] = []
 

@@ -1,0 +1,100 @@
+# Renews the lab CA's certificates in their last 30 days and installs them. A timer runs this every day
+# (roles/certificate_renewal), and make certificates now. Without anything to renew it changes nothing.
+- name: Renew the certificates that are near their end
+  hosts: controller
+  gather_facts: false
+  roles:
+    - lab_pki
+
+# A host that is off, like log01 beside OKD, gets its certificate from the first run that finds it on.
+- name: Install them on the hosts that are on
+  hosts: lab_hosts
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Read whether the host is on
+      ansible.builtin.command: podman container inspect --format {{ '{{.State.Running}}' }} {{ inventory_hostname }}
+      delegate_to: "{{ groups['controller'] | first }}"
+      become: false
+      register: certificates_host
+      changed_when: false
+
+    - name: Leave out a host that is off
+      ansible.builtin.meta: end_host
+      when: certificates_host.stdout != 'true'
+
+    - name: Install the edge's
+      ansible.builtin.import_role:
+        name: nginx
+        tasks_from: certificate
+      when: inventory_hostname in groups['edge']
+
+    - name: Install Elasticsearch's
+      ansible.builtin.import_role:
+        name: elasticsearch
+        tasks_from: certificate
+      when: inventory_hostname in groups['logging']
+
+    - name: Install Logstash's
+      ansible.builtin.import_role:
+        name: logstash
+        tasks_from: certificate
+      when: inventory_hostname in groups['logging']
+
+    - name: Install the log shipper's
+      ansible.builtin.import_role:
+        name: filebeat
+        tasks_from: certificate
+      when: inventory_hostname in groups['filebeat']
+
+    - name: Let the services read theirs now
+      ansible.builtin.meta: flush_handlers
+
+    # nginx keeps the old certificate when it has something against the new one, and reports no error.
+    - name: Require the edge to serve the certificate that the lab has for it
+      community.crypto.get_certificate:
+        host: 127.0.0.1
+        port: "{{ bo_environments[bo_env].edge_port }}"
+        server_name: "{{ bo_environments[bo_env].web_host }}"
+        ca_cert: "{{ lab_state_dir }}/pki/ca.crt"
+      delegate_to: "{{ groups['controller'] | first }}"
+      become: false
+      register: certificates_served
+      until: >-
+        certificates_served.cert | default('') | trim
+        == lookup('ansible.builtin.file', lab_state_dir ~ '/pki/edge-' ~ bo_env ~ '.crt') | trim
+      retries: 5
+      delay: 2
+      when: inventory_hostname in groups['edge']
+
+- name: Install the desktop's, and say which certificate ends first
+  hosts: controller
+  gather_facts: false
+  tasks:
+    - name: Install the log shipper's
+      ansible.builtin.import_role:
+        name: filebeat_desktop
+        tasks_from: certificate
+
+    - name: Let the shipper read it now  # noqa: no-handler (in the role the restart also waits for the settings and the unit)
+      ansible.builtin.systemd_service:
+        name: "{{ filebeat_desktop_container }}.service"
+        state: restarted
+        scope: user
+      when: filebeat_desktop_tls.changed
+
+    - name: Read when every certificate ends
+      community.crypto.x509_certificate_info:
+        path: "{{ lab_state_dir }}/pki/{{ item }}.crt"
+      loop: "{{ lab_pki_issued.results | map(attribute='item.item.name') }}"
+      register: certificates_ends
+
+    - name: Say what this run has renewed, and what ends first
+      vars:
+        certificates_renewed: "{{ lab_pki_issued.results | selectattr('changed') | map(attribute='item.item.name') | list }}"
+        certificates_first: "{{ certificates_ends.results | sort(attribute='not_after') | first }}"
+        certificates_days: "{{ (certificates_first.not_after | to_datetime('%Y%m%d%H%M%SZ') - now(utc=true)).days }}"
+      ansible.builtin.debug:
+        msg:
+          - "{{ 'Renewed: ' ~ certificates_renewed | join(', ') if certificates_renewed else 'Nothing to renew' }}."
+          - "The first certificate to end is {{ certificates_first.item }}, in {{ certificates_days }} days."

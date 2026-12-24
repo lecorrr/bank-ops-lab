@@ -12,9 +12,9 @@ BO_DRILL := uv run --locked --no-dev --project tools/drill bo-drill
 # The version in the sources, which make build builds.
 APPS_VERSION = $(shell sed -n '0,/<version>/s/.*<version>\(.*\)<\/version>.*/\1/p' apps/pom.xml)
 
-.PHONY: help check lint-ansible build package fetch deploy rollback repair-schema releases site lab middleware hosts \
-	apps logging monitoring telegram smoke sql drill drill-check drill-end drills up down \
-	okd-setup okd-up okd-smoke okd-down okd-image
+.PHONY: help check lint-ansible build package fetch deploy rollback repair-schema releases site lab \
+	certificates middleware hosts apps logging monitoring telegram smoke sql drill drill-check drill-end drills \
+	up down okd-setup okd-up okd-smoke okd-down okd-image
 
 help: ## List the targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-13s %s\n", $$1, $$2}'
@@ -31,7 +31,8 @@ check: ## Everything the pipeline runs (Oracle and RabbitMQ tests skip unless TE
 lint-ansible: ## ansible-lint and a syntax check of every playbook
 	cd infra/ansible && uv run --locked ansible-lint
 	$(PLAYBOOK) --syntax-check playbooks/site.yml playbooks/up.yml playbooks/down.yml \
-		playbooks/okd.yml playbooks/okd-down.yml playbooks/okd-image.yml playbooks/repair-schema.yml
+		playbooks/okd.yml playbooks/okd-down.yml playbooks/okd-image.yml playbooks/repair-schema.yml \
+		playbooks/certificates.yml
 
 build: ## Build the two WARs from the sources
 	cd apps && ./mvnw -B -ntp -DskipITs package
@@ -65,6 +66,9 @@ site: ## The whole lab: desktop, middleware, hosts, applications and monitoring
 
 lab: ## Stage 1: prerequisites, secrets, lab CA, downloads, the Oracle Linux hosts
 	$(PLAYBOOK) playbooks/lab.yml
+
+certificates: ## Renew the certificates that are in their last 30 days; a timer runs this every day
+	$(PLAYBOOK) playbooks/certificates.yml
 
 middleware: ## Stage 2: Oracle, RabbitMQ, Consul and the core banking simulator as Quadlet units
 	$(PLAYBOOK) playbooks/middleware.yml

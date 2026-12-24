@@ -1,4 +1,4 @@
-"""The commands with which a drill reaches into the lab from the desktop: systemd for the B2 services, and
+"""The commands with which a drill reaches into the lab from the desktop: systemd for what runs here, and
 podman for the lab hosts, which are containers here."""
 
 from __future__ import annotations
@@ -42,11 +42,15 @@ class Desktop:
     def __init__(self, run: Run = run) -> None:
         self._run = run
 
-    def stop(self, service: str) -> None:
-        self._run(["systemctl", "--user", "stop", f"{service}.service"], None)
+    def stop(self, unit: str) -> None:
+        self._run(["systemctl", "--user", "stop", unit], None)
 
-    def start(self, service: str) -> None:
-        self._run(["systemctl", "--user", "start", f"{service}.service"], None)
+    def start(self, unit: str) -> None:
+        self._run(["systemctl", "--user", "start", unit], None)
+
+    def runs(self, unit: str) -> bool:
+        state = self._run(["systemctl", "--user", "show", "--property=ActiveState", "--value", unit], None)
+        return state.strip() == "active"
 
     def in_host(self, host: str, argv: Sequence[str], stdin: bytes | None = None) -> str:
         """Runs a command as root in a lab host."""

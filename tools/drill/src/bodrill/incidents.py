@@ -184,7 +184,7 @@ class UnreadableMessage(Incident):
     )
     runbook = "stuck-payment.md"
 
-    _RELAY = "b2-relay-test"
+    _RELAY = "b2-relay-test.service"
     _EVENT = "document.submitted"
 
     def complaint(self, facts: Facts) -> str:
@@ -241,12 +241,14 @@ class ExpiredCertificate(Incident):
     environment = "prod"
     symptom = "Programs and browsers do not connect"
     title = "The certificate of the edge had expired"
-    start = "The edge begins to serve an expired certificate"
+    start = "The renewal is off, and the edge begins to serve an expired certificate"
     cause = (
-        "Nginx on the edge served a certificate that had expired. bo-web and the back office share it, so"
-        " neither the clients nor the operators could connect."
+        "The timer that renews the lab's certificates had stopped, and Nginx on the edge served one that had"
+        " expired. bo-web and the back office share it, so neither clients nor operators could connect."
     )
     runbook = "edge-certificate.md"
+
+    _RENEWAL = "lab-certificates.timer"
 
     def complaint(self, facts: Facts) -> str:
         return (
@@ -256,16 +258,23 @@ class ExpiredCertificate(Incident):
 
     def begin(self, lab: Access, facts: Facts) -> None:
         facts["certificate"] = lab.edge.certificate()
+        lab.desktop.stop(self._RENEWAL)
         lab.edge.let_expire()
 
     def remains(self, lab: Access, facts: Facts) -> list[str]:
         return lab.edge.complaints()
 
     def clean_up(self, lab: Access, facts: Facts) -> list[str]:
-        if "certificate" not in facts or not lab.edge.complaints():
+        if "certificate" not in facts:
             return []
-        lab.edge.install(facts["certificate"])
-        return ["the certificate that the edge had before"]
+        found = []
+        if lab.edge.complaints():
+            lab.edge.install(facts["certificate"])
+            found.append("the certificate that the edge had before")
+        if not lab.desktop.runs(self._RENEWAL):
+            lab.desktop.start(self._RENEWAL)
+            found.append(f"the stop of {self._RENEWAL}, which renews the certificates")
+        return found
 
 
 class FaultyRelease(Incident):

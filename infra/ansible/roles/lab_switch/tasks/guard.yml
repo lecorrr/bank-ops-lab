@@ -18,7 +18,9 @@
 
 - name: Name what should run, without the hosts that stay off beside OKD
   ansible.builtin.set_fact:
-    lab_switch_containers: "{{ lab_switch_units | difference(['lab-hosts.service']) | map('regex_replace', '\\.service$', '') | list }}"
+    lab_switch_containers: >-
+      {{ lab_switch_units | select('match', '.*\.service$') | difference(['lab-hosts.service'])
+         | map('regex_replace', '\.service$', '') | list }}
     lab_switch_hosts: >-
       {{ groups['lab_hosts'] | difference(okd_stopped_hosts if lab_switch_okd.status.ActiveState | default('') in ['active', 'activating'] else []) }}
 

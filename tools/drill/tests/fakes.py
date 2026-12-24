@@ -41,11 +41,15 @@ class Bank:
         self.room = 250
         self.expired = False
         self.list_fails = False
-        self.relay_runs = True
+        self.stopped: set[str] = set()
         self.sent_unread: set[int] = set()
         self.dead_letters = 0
         self.commands: list[list[str]] = []
         self._turn = threading.Lock()
+
+    @property
+    def relay_runs(self) -> bool:
+        return "b2-relay-test.service" not in self.stopped
 
     def web(self, request: httpx.Request) -> httpx.Response:
         with self._turn:
@@ -106,7 +110,10 @@ class Bank:
     def run(self, argv: Sequence[str], stdin: bytes | None) -> str:
         self.commands.append(list(argv))
         if argv[:2] == ["systemctl", "--user"]:
-            self.relay_runs = argv[2] == "start"
+            verb, unit = argv[2], argv[-1]
+            if verb == "show":
+                return "inactive\n" if unit in self.stopped else "active\n"
+            (self.stopped.discard if verb == "start" else self.stopped.add)(unit)
             self.decide()
         return ""
 

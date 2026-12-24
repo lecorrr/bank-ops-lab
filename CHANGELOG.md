@@ -4,10 +4,14 @@
 
 What the postmortems ask for.
 
+- The lab's certificates renew themselves: a timer runs the new `make certificates` every day, which
+  issues what is in its last 30 days, installs it, and requires both edges to serve theirs. Zabbix warns
+  21 days before the end, when the renewal has failed for more than a week.
 - Oracle gets four redo log groups of 100 MB instead of the two of 10 MB that its image has, while it
   runs. With two, a busy moment left none to switch to, and every incident came with that alert.
 - `make smoke` sends its file a second time and wants the same payments back, so a deployment does too.
-  The bad release of the drills has another fault now, `list-fails`.
+  The bad release of the drills has another fault now, `list-fails`, and in `no-connection` the timer
+  is off as well.
 
 ## 0.5.0 - 2026-12-24
 

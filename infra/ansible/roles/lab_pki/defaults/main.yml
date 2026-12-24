@@ -1,5 +1,5 @@
-# A certificate is reissued in its last this many days: for the edges, the window in which
-# Zabbix warns about them ({$BANKOPS.EDGE.CERT.DAYS.WARN} in the template "bank-ops-lab edge checks").
+# A certificate is reissued in its last this many days. Zabbix warns about an edge's that has nine days
+# less: the timer has failed for a while then ({$BANKOPS.EDGE.CERT.DAYS.WARN}, roles/certificate_renewal).
 lab_pki_renew_before_days: 30
 
 # The certificates the lab CA issues: one per environment's edge, for its public names; one for

@@ -16,20 +16,7 @@
     mode: "0750"
 
 - name: Install the host's certificate, its key and the lab CA, which signed every shipper's
-  ansible.builtin.copy:
-    src: "{{ lab_state_dir }}/pki/{{ item.src }}"
-    dest: "{{ logstash_tls_dir }}/{{ item.dest }}"
-    owner: root
-    group: logstash
-    mode: "{{ item.mode }}"
-  loop:
-    - {src: "{{ inventory_hostname }}.key", dest: "{{ inventory_hostname }}.key", mode: "0640"}
-    - {src: "{{ inventory_hostname }}.crt", dest: "{{ inventory_hostname }}.crt", mode: "0644"}
-    - {src: ca.crt, dest: lab-ca.crt, mode: "0644"}
-  loop_control:
-    label: "{{ item.dest }}"
-  diff: false
-  notify: Restart logstash
+  ansible.builtin.import_tasks: certificate.yml
 
 - name: Write Logstash's settings
   ansible.builtin.template:

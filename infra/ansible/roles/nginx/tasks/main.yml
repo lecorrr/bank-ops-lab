@@ -11,19 +11,7 @@
     mode: "0750"
 
 - name: Install the edge certificate
-  ansible.builtin.copy:
-    src: "{{ lab_state_dir }}/pki/edge-{{ bo_env }}.crt"
-    dest: /etc/nginx/tls/edge.crt
-    mode: "0644"
-  notify: Reload nginx
-
-- name: Install the edge key
-  ansible.builtin.copy:
-    src: "{{ lab_state_dir }}/pki/edge-{{ bo_env }}.key"
-    dest: /etc/nginx/tls/edge.key
-    mode: "0600"
-  diff: false
-  notify: Reload nginx
+  ansible.builtin.import_tasks: certificate.yml
 
 - name: Write the main configuration
   ansible.builtin.template:

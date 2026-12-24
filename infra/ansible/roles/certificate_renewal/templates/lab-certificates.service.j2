@@ -1,0 +1,15 @@
+# Managed by Ansible (bank-ops-lab). Renews the lab's certificates that are near their end and installs them.
+# lab-certificates.timer starts it.
+[Unit]
+Description=bank-ops-lab certificate renewal
+Requisite=lab-hosts.service
+After=lab-hosts.service
+
+[Service]
+Type=oneshot
+# The session's own PATH does not have uv.
+Environment=PATH={{ certificate_renewal_uv.stdout | dirname }}:/usr/local/bin:/usr/bin:/bin
+ExecStart=/usr/bin/make --directory={{ lab_repo_root }} --no-print-directory certificates
+TimeoutStartSec=15min
+Nice=10
+SyslogIdentifier=lab-certificates

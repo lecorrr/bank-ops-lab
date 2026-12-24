@@ -1,0 +1,12 @@
+# Managed by Ansible (bank-ops-lab). The desktop is not on at any fixed hour, so the days count from the start
+# of the lab. The first run waits an hour, after which the first make site is over as well.
+[Unit]
+Description=bank-ops-lab certificate renewal, an hour after the lab starts and then every day
+PartOf={{ lab_target }}
+
+[Timer]
+OnActiveSec=1h
+OnUnitActiveSec=1d
+
+[Install]
+WantedBy={{ lab_target }}

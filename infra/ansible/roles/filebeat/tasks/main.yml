@@ -25,20 +25,7 @@
     mode: "0700"
 
 - name: Install the host's client certificate, its key and the lab CA
-  ansible.builtin.copy:
-    src: "{{ lab_state_dir }}/pki/{{ item.src }}"
-    dest: "{{ filebeat_tls_dir }}/{{ item.dest }}"
-    owner: root
-    group: root
-    mode: "{{ item.mode }}"
-  loop:
-    - {src: "filebeat-{{ inventory_hostname }}.key", dest: "{{ inventory_hostname }}.key", mode: "0600"}
-    - {src: "filebeat-{{ inventory_hostname }}.crt", dest: "{{ inventory_hostname }}.crt", mode: "0644"}
-    - {src: ca.crt, dest: lab-ca.crt, mode: "0644"}
-  loop_control:
-    label: "{{ item.dest }}"
-  diff: false
-  notify: Restart filebeat
+  ansible.builtin.import_tasks: certificate.yml
 
 # Filebeat refuses settings that others could change, hence root's alone.
 - name: Write Filebeat's settings

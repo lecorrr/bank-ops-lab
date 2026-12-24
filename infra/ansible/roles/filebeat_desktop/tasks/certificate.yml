@@ -1,0 +1,15 @@
+# Also what the daily renewal runs (playbooks/certificates.yml).
+- name: Install its client certificate, its key and the lab CA
+  ansible.builtin.copy:
+    src: "{{ lab_state_dir }}/pki/{{ item.src }}"
+    dest: "{{ filebeat_desktop_dir }}/tls/{{ item.dest }}"
+    remote_src: true
+    mode: "0600"
+  loop:
+    - {src: "filebeat-{{ filebeat_desktop_host }}.key", dest: client.key}
+    - {src: "filebeat-{{ filebeat_desktop_host }}.crt", dest: client.crt}
+    - {src: ca.crt, dest: lab-ca.crt}
+  loop_control:
+    label: "{{ item.dest }}"
+  diff: false
+  register: filebeat_desktop_tls

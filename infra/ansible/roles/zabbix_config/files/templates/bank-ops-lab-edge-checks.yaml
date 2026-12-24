@@ -48,11 +48,11 @@ zabbix_export:
           triggers:
             - uuid: e22517a0d9c64efeb4ad70562e0846d3
               expression: 'last(/bank-ops-lab edge checks/bankops.edge.cert.days)<{$BANKOPS.EDGE.CERT.DAYS.WARN}'
-              name: 'The edge certificate expires in less than {$BANKOPS.EDGE.CERT.DAYS.WARN} days'
+              name: 'The edge certificate ends in less than {$BANKOPS.EDGE.CERT.DAYS.WARN} days, and nothing has renewed it'
               url_name: Runbook
               url: '{$BANKOPS.RUNBOOKS}/edge-certificate.md'
               priority: WARNING
-              description: 'make lab issues a new edge certificate in the last 30 days of the old one, and make hosts installs it. An expired certificate fails every client''s TLS check.'
+              description: 'A timer on the desktop renews the lab''s certificates in their last 30 days and installs them (make certificates). It has not done so for this one, and an expired certificate keeps every client out.'
               tags:
                 - tag: scope
                   value: notice
@@ -80,5 +80,5 @@ zabbix_export:
                   value: availability
       macros:
         - macro: '{$BANKOPS.EDGE.CERT.DAYS.WARN}'
-          value: '30'
-          description: 'Warn when the edge certificate has fewer days left than this.'
+          value: '21'
+          description: 'Warn when the edge certificate has fewer days left than this. The renewal begins at 30, so it has failed for more than a week by then.'

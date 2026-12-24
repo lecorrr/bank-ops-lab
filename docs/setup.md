@@ -254,8 +254,8 @@ Generated once per machine, never in the repository:
 |---|---|
 | `secrets/` | every password and token, one file each, mode 0600 |
 | `pki/ca.crt` | the lab CA; trust it in the browser to open the edge without warnings |
-| `pki/edge-<env>.crt`, `pki/log01.crt` | the edges' and log01's certificates, valid for 397 days; `make lab` issues a new one in the last 30 days, and `make hosts` and `make logging` install them |
-| `pki/filebeat-<host>.crt` | each environment host's client certificate, which names the host to Logstash; `make logging` installs them |
+| `pki/edge-<env>.crt`, `pki/log01.crt` | the edges' and log01's certificates, valid for 397 days |
+| `pki/filebeat-<host>.crt` | each environment host's client certificate, which names the host to Logstash |
 | `ssh/id_ed25519`, `known_hosts` | Ansible's key for the hosts and their pinned host keys |
 | `downloads/` | WildFly, Tomcat, the Oracle driver, Traefik and CRC, checked against their checksums |
 | `okd/` | the unpacked CRC, and OKD's router CA (`ingress-ca.crt`) |
@@ -346,6 +346,14 @@ report not ready and Traefik keeps them out. The B2 services wait for `oracle-re
 turns active once Oracle answers its health check; `systemctl --user status oracle-ready` shows
 when that was. `make up` waits until all of it answers, and `make smoke` then tells you whether a
 payment goes through.
+
+Certificates of the lab CA renew themselves in their last 30 days, all but the CA's own, which is valid for five
+years. A timer runs `make certificates` an hour after the lab starts and then every day:
+
+```bash
+systemctl --user list-timers lab-certificates.timer                          # when it runs next
+journalctl --user -t lab-certificates -g 'first certificate to end' -n 3     # what each run has found
+```
 
 An ordinary shutdown would end the lab the way a power cut does: Ubuntu gives your user session 5
 seconds (`/usr/lib/systemd/system/user@.service.d/timeout.conf`) and then kills what is left, the

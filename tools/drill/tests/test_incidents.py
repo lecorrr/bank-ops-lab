@@ -144,7 +144,7 @@ def test_the_relay_is_stopped_only_while_the_event_is_taken(access: Access, bank
 
 
 def test_a_start_that_broke_off_leaves_no_relay_stopped(access: Access, bank: Bank) -> None:
-    bank.relay_runs = False
+    bank.stopped.add("b2-relay-test.service")
     UnreadableMessage().clean_up(access, {"relay": "stopped"})
 
     assert bank.relay_runs
@@ -159,21 +159,29 @@ def test_somebody_elses_dead_letters_are_not_touched(access: Access, bank: Bank)
     assert bank.dead_letters == 2
 
 
-def test_the_edge_gets_its_own_certificate_back(access: Access) -> None:
+def test_the_edge_gets_its_own_certificate_back(access: Access, bank: Bank) -> None:
     facts: dict[str, str] = {}
     ExpiredCertificate().begin(access, facts)
 
-    assert ExpiredCertificate().clean_up(access, facts) == ["the certificate that the edge had before"]
+    assert ExpiredCertificate().clean_up(access, facts) == [
+        "the certificate that the edge had before",
+        "the stop of lab-certificates.timer, which renews the certificates",
+    ]
     assert isinstance(access.edge, FakeEdge)
     assert access.edge.installed == ["a good certificate"]
+    assert not bank.stopped
 
 
-def test_a_renewed_certificate_stays(access: Access) -> None:
+def test_a_renewed_certificate_stays_and_the_timer_is_named(access: Access, bank: Bank) -> None:
     facts: dict[str, str] = {}
     ExpiredCertificate().begin(access, facts)
     access.edge.install("the renewed one")
 
-    assert ExpiredCertificate().clean_up(access, facts) == []
+    # The client is served again, and the next certificate would end the same way.
+    assert ExpiredCertificate().remains(access, facts) == []
+    assert ExpiredCertificate().clean_up(access, facts) == [
+        "the stop of lab-certificates.timer, which renews the certificates"
+    ]
     assert isinstance(access.edge, FakeEdge)
     assert access.edge.installed == ["the renewed one"]
 

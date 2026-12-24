@@ -1,0 +1,22 @@
+# A timer that runs make certificates every day, so that no certificate of the lab CA depends on somebody
+# who reads an alert. Zabbix still warns, about one that has not been renewed.
+- name: Find uv, which runs Ansible here
+  ansible.builtin.command: which uv
+  register: certificate_renewal_uv
+  changed_when: false
+
+- name: Install the renewal and its timer
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "{{ lab_systemd_user_dir }}/{{ item }}"
+    mode: "0644"
+  loop: [lab-certificates.service, lab-certificates.timer]
+  register: certificate_renewal_units
+
+- name: Start the timer with the lab
+  ansible.builtin.systemd_service:
+    name: lab-certificates.timer
+    daemon_reload: true
+    enabled: true
+    state: "{{ 'restarted' if certificate_renewal_units.changed else 'started' }}"
+    scope: user
