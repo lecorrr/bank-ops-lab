@@ -35,6 +35,8 @@ class Settings(BaseSettings):
 
     relay_batch_size: int = Field(default=50, ge=1, le=500)
     relay_interval_s: float = Field(default=1.0, gt=0, le=60)
+    #: The worker answers within seconds, and Zabbix reports a payment that has waited for five minutes.
+    relay_reopen_after_s: float = Field(default=180.0, ge=10, le=86_400)
 
     http_port: int = Field(default=8080, ge=1024, le=65535)
 

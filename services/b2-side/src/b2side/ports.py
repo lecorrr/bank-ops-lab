@@ -33,6 +33,11 @@ class Outbox(Protocol):
         """Locks up to limit unpublished events; leaving the block commits the ones marked published."""
         ...
 
+    async def reopen_unanswered(self, after_s: float) -> Sequence[OutboxEvent]:
+        """Makes events pending again whose document has not moved since they were published, and returns
+        them. That is after_s seconds at first, and then twice as long each time."""
+        ...
+
 
 class EventPublisher(Protocol):
     async def publish(self, routing_key: str, body: bytes, message_id: str) -> None:

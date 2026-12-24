@@ -5,8 +5,9 @@ import json
 
 import pytest
 
+from b2side import relay as relay_module
 from b2side.contracts import EventType, OutboxEvent
-from b2side.errors import BrokerUnavailableError
+from b2side.errors import BrokerUnavailableError, StoreUnavailableError
 from b2side.metrics import Metrics
 from b2side.relay import Relay
 from tests.fakes import FakeOutbox, FakePublisher
@@ -64,10 +65,47 @@ async def test_run_keeps_going_after_a_failed_round_and_stops_on_request(metrics
     stop = asyncio.Event()
     relay = Relay(outbox, publisher, "test", batch_size=50, metrics=metrics)
 
-    task = asyncio.create_task(relay.run(interval_s=0.01, stop=stop))
+    task = asyncio.create_task(relay.run(interval_s=0.01, reopen_after_s=180, stop=stop))
     await asyncio.sleep(0.05)
     stop.set()
     await asyncio.wait_for(task, 1)
 
     assert outbox.committed == [1]
     assert metrics.relay_failures.labels(kind="broker")._value.get() == 1
+
+
+async def run_for(relay: Relay, seconds: float) -> None:
+    stop = asyncio.Event()
+    task = asyncio.create_task(relay.run(interval_s=0.01, reopen_after_s=180, stop=stop))
+    await asyncio.sleep(seconds)
+    stop.set()
+    await asyncio.wait_for(task, 1)
+
+
+async def test_the_event_of_a_document_that_does_not_move_is_published_again(
+    metrics: Metrics, caplog: pytest.LogCaptureFixture
+) -> None:
+    outbox = FakeOutbox(unanswered=events(1))
+    publisher = FakePublisher()
+
+    await run_for(Relay(outbox, publisher, "test", batch_size=50, metrics=metrics), 0.05)
+
+    # The same id as the first time, so RabbitMQ's page shows that it is no new event.
+    assert [message_id for _, _, message_id in publisher.sent] == ["bo-test-event-1"]
+    assert "document 101 has not moved since event 1 (document.submitted) was published" in caplog.text
+    assert metrics.outbox_reopened._value.get() == 1
+    # Many rounds in that time, and one look.
+    assert outbox.asked_after_s == [180]
+
+
+async def test_the_relay_looks_again_after_a_while(metrics: Metrics, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(relay_module, "REOPEN_EVERY_S", 0.02)
+    outbox = FakeOutbox(events(1), failures=[StoreUnavailableError("down")])
+    publisher = FakePublisher()
+
+    await run_for(Relay(outbox, publisher, "test", batch_size=50, metrics=metrics), 0.2)
+
+    # A look that failed is a failed round like any other, and the next one makes up for it.
+    assert metrics.relay_failures.labels(kind="database")._value.get() == 1
+    assert len(outbox.asked_after_s) > 2
+    assert outbox.committed == [1]

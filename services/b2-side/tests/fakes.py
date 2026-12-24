@@ -85,6 +85,18 @@ class FakeDelivery:
 class FakeOutbox:
     pending_events: list[OutboxEvent] = field(default_factory=list)
     committed: list[int] = field(default_factory=list)
+    #: Published before, and nothing has come of it.
+    unanswered: list[OutboxEvent] = field(default_factory=list)
+    asked_after_s: list[float] = field(default_factory=list)
+    failures: list[Exception] = field(default_factory=list)
+
+    async def reopen_unanswered(self, after_s: float) -> Sequence[OutboxEvent]:
+        self.asked_after_s.append(after_s)
+        if self.failures:
+            raise self.failures.pop(0)
+        reopened, self.unanswered = self.unanswered, []
+        self.pending_events.extend(reopened)
+        return reopened
 
     @asynccontextmanager
     async def pending(self, limit: int) -> AsyncIterator[_Batch]:

@@ -15,12 +15,17 @@ Environment = Literal["test", "prod"]
 
 
 class EventMessage(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
+    # A sender that is one version ahead may say more than this one knows, and what this one needs is there.
+    model_config = ConfigDict(extra="allow", frozen=True)
 
     event_id: int = Field(gt=0)
     event_type: EventType
     document_id: int = Field(gt=0)
     environment: Environment
+
+    @property
+    def unknown_fields(self) -> list[str]:
+        return sorted(self.model_extra or {})
 
 
 def encode(event: OutboxEvent, environment: Environment) -> bytes:

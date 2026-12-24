@@ -33,7 +33,8 @@ SELECT id, event_type, created_at, published_at FROM bo_owner.document_events WH
 
 - `published_at` is empty: the relay has not sent it.
 - `published_at` has a time: RabbitMQ has the message, and the worker has not dealt with it. Look into the
-  dead-letter queue.
+  dead-letter queue. A time long after `created_at` means that the relay has sent the event again: it does so
+  three minutes after the first time, and then after twice as long each time.
 
 ## The dead-letter queue
 
@@ -58,8 +59,9 @@ them back. The header `x-death` names the queue they come from and the reason.
 
 ## Repair
 
-First the reason, for example a sender and a worker whose versions do not fit together. Then let the relay send
-the event again. It writes a new message from the database, so nothing of the broken one is used:
+First the reason, for example a sender and a worker whose versions do not fit together. The relay then sends the
+event again when its next time has come. Empty `published_at`, and it does so within a second. It writes a new
+message from the database, so nothing of the broken one is used:
 
 ```sql
 UPDATE bo_owner.document_events

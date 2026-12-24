@@ -52,6 +52,20 @@ async def test_a_handled_message_is_acknowledged(metrics: Metrics) -> None:
     assert (handler.calls, delivery.outcome) == ([7], "ack")
 
 
+async def test_a_field_that_a_newer_sender_adds_does_not_stop_a_payment(
+    metrics: Metrics, caplog: pytest.LogCaptureFixture
+) -> None:
+    handler = Script()
+    delivery = FakeDelivery(event()[:-1] + b', "priority": "HIGH"}')
+    run, _ = consumer(handler, metrics)
+
+    await run(delivery)
+
+    assert (handler.calls, delivery.outcome) == ([7], "ack")
+    assert "document 7: the message has fields that this version does not know: priority" in caplog.text
+    assert "HIGH" not in caplog.text
+
+
 @pytest.mark.parametrize(
     "body",
     [b"not json", b'{"event_id": 1}', event(environment="prod"), event(document_id=0), event(event_type="x")],

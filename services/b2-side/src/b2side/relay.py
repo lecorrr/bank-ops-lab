@@ -1,11 +1,13 @@
 """The outbox relay: hands document events written by the database to RabbitMQ. An event is
 marked published only after RabbitMQ confirmed it, so a crash can duplicate a message but never
-lose one; the worker is idempotent for that reason."""
+lose one; the worker is idempotent for that reason. What gets lost behind RabbitMQ shows in the
+database: the document does not move. Its event is then published once more."""
 
 from __future__ import annotations
 
 import asyncio
 import logging
+import time
 
 from b2side import messages
 from b2side.errors import BrokerUnavailableError, StoreUnavailableError
@@ -14,6 +16,9 @@ from b2side.metrics import Metrics
 from b2side.ports import EventPublisher, Outbox
 
 LOG = logging.getLogger(__name__)
+
+#: How often the relay looks for documents that do not move.
+REOPEN_EVERY_S = 30.0
 
 
 class Relay:
@@ -55,11 +60,26 @@ class Relay:
             raise failure
         return published
 
-    async def run(self, interval_s: float, stop: asyncio.Event) -> None:
+    async def reopen_unanswered(self, after_s: float) -> None:
+        """Makes the events of documents pending again that have not moved since."""
+        for event in await self._outbox.reopen_unanswered(after_s):
+            self._metrics.outbox_reopened.inc()
+            LOG.warning(
+                "document %d has not moved since event %d (%s) was published; publishing it again",
+                event.document_id,
+                event.id,
+                event.event_type.value,
+            )
+
+    async def run(self, interval_s: float, reopen_after_s: float, stop: asyncio.Event) -> None:
         LOG.info("relay started: batch %d, idle interval %.1fs", self._batch_size, interval_s)
+        look_at = time.monotonic()
         while not stop.is_set():
             published = 0
             try:
+                if time.monotonic() >= look_at:
+                    await self.reopen_unanswered(reopen_after_s)
+                    look_at = time.monotonic() + REOPEN_EVERY_S
                 published = await self.publish_pending()
             except StoreUnavailableError as e:
                 self._metrics.relay_failures.labels(kind="database").inc()

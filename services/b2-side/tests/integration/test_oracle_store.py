@@ -118,6 +118,67 @@ async def test_claimed_events_are_marked_published_only_when_confirmed(store: Or
         assert event_id not in {event.id for event in batch.events}
 
 
+def published(event_id: int, minutes_ago: int, waited_minutes: int = 0) -> None:
+    """As if RabbitMQ had confirmed the event that long ago, after it had waited in the outbox before."""
+    with owner_connection() as connection, connection.cursor() as cursor:
+        cursor.execute(
+            """
+            UPDATE document_events
+               SET published_at = SYSTIMESTAMP - NUMTODSINTERVAL(:ago, 'MINUTE'),
+                   created_at = SYSTIMESTAMP - NUMTODSINTERVAL(:ago + :waited, 'MINUTE')
+             WHERE id = :id""",
+            ago=minutes_ago,
+            waited=waited_minutes,
+            id=event_id,
+        )
+        connection.commit()
+
+
+async def test_the_event_of_a_document_that_does_not_move_is_pending_again(store: OracleStore) -> None:
+    lost_id, lost = insert_submitted_document()
+    _, recent = insert_submitted_document()
+    decided_id, answered = insert_submitted_document()
+    await store.record_decision(decided_id, Decision(Action.REJECT, "blocked-payees", "x"))
+    published(lost, minutes_ago=4)
+    published(recent, minutes_ago=2)
+    published(answered, minutes_ago=4)
+
+    reopened = {event.id: event for event in await store.reopen_unanswered(180)}
+
+    assert reopened.keys() & {lost, recent, answered} == {lost}
+    assert (reopened[lost].document_id, reopened[lost].event_type) == (lost_id, EventType.SUBMITTED)
+    async with store.pending(500) as batch:
+        assert {event.id for event in batch.events} >= {lost}
+        batch.mark_published(lost)
+    assert lost not in {event.id for event in await store.reopen_unanswered(180)}
+
+
+async def test_each_time_an_event_is_reopened_after_twice_as_long(store: OracleStore) -> None:
+    _, event_id = insert_submitted_document()
+
+    published(event_id, minutes_ago=10, waited_minutes=12)
+    assert event_id not in {event.id for event in await store.reopen_unanswered(180)}
+    published(event_id, minutes_ago=13, waited_minutes=12)
+    assert event_id in {event.id for event in await store.reopen_unanswered(180)}
+
+
+async def test_an_accepted_document_waits_for_its_own_event(store: OracleStore) -> None:
+    document_id, submitted = insert_submitted_document()
+    await store.record_decision(document_id, Decision(Action.ACCEPT, "routine-payments", "x"))
+    async with store.pending(500) as batch:
+        (accepted,) = [
+            event.id
+            for event in batch.events
+            if event.document_id == document_id and event.event_type is EventType.ACCEPTED
+        ]
+    published(submitted, minutes_ago=9)
+    published(accepted, minutes_ago=4)
+
+    reopened = {event.id for event in await store.reopen_unanswered(180)}
+
+    assert reopened & {submitted, accepted} == {accepted}
+
+
 async def test_a_decision_and_a_posting_go_through_the_workflow_package(store: OracleStore) -> None:
     document_id, _ = insert_submitted_document()
 

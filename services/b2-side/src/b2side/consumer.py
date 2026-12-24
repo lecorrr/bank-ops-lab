@@ -58,6 +58,13 @@ class Consumer:
         except MessageError as e:
             await self._dead_letter(delivery, "bad-message", f"{e}; body {messages.preview(delivery.body)}")
             return
+        if message.unknown_fields:
+            LOG.warning(
+                "%s: document %d: the message has fields that this version does not know: %s",
+                self._queue,
+                message.document_id,
+                ", ".join(message.unknown_fields),
+            )
         await self._handle(delivery, message.document_id)
 
     async def _handle(self, delivery: Delivery, document_id: int) -> None:

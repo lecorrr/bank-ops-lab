@@ -7,6 +7,7 @@ import logging
 from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
+from typing import Any
 
 import oracledb
 
@@ -31,6 +32,19 @@ _CLAIM = """
      ORDER BY CASE WHEN published_at IS NULL THEN id END
        FOR UPDATE SKIP LOCKED"""
 _MARK = "UPDATE document_events SET published_at = SYSTIMESTAMP WHERE id = :id"
+# RabbitMQ has confirmed the event, and its document still waits for the answer. The second condition
+# doubles the time after each attempt: while the worker is down, a day adds nine messages for a payment
+# instead of hundreds.
+_UNANSWERED = """
+    SELECT e.id, e.document_id, e.event_type
+      FROM documents d
+      JOIN document_events e ON e.document_id = d.id
+     WHERE d.status IN ('SUBMITTED', 'ACCEPTED')
+       AND e.event_type = DECODE(d.status, 'SUBMITTED', 'document.submitted', 'document.accepted')
+       AND e.published_at < SYSTIMESTAMP - NUMTODSINTERVAL(:after_s, 'SECOND')
+       AND SYSTIMESTAMP - e.published_at > e.published_at - e.created_at
+       FOR UPDATE OF e.published_at SKIP LOCKED"""
+_REOPEN = "UPDATE document_events SET published_at = NULL WHERE id = :id"
 
 _UNKNOWN_DOCUMENT = 20001
 _APPLICATION_ERRORS = range(20000, 21000)
@@ -50,6 +64,10 @@ def _translate(error: oracledb.Error, document_id: int | None = None) -> Excepti
     if code in _APPLICATION_ERRORS:
         return PermanentError(str(error).splitlines()[0])
     return StoreUnavailableError(f"database call failed: {str(error).splitlines()[0]}")
+
+
+def _events(rows: Sequence[tuple[Any, ...]]) -> list[OutboxEvent]:
+    return [OutboxEvent(id=r[0], document_id=r[1], event_type=EventType(r[2])) for r in rows]
 
 
 @dataclass
@@ -142,6 +160,20 @@ class OracleStore:
             except oracledb.Error as e:
                 raise _translate(e, document_id) from e
 
+    async def reopen_unanswered(self, after_s: float) -> Sequence[OutboxEvent]:
+        async with self._connection() as connection:
+            try:
+                cursor = connection.cursor()
+                await cursor.execute(_UNANSWERED, after_s=after_s)
+                events = _events(await cursor.fetchall())
+                if events:
+                    await cursor.executemany(_REOPEN, [{"id": event.id} for event in events])
+                await connection.commit()
+            except oracledb.Error as e:
+                await connection.rollback()
+                raise _translate(e) from e
+        return events
+
     @asynccontextmanager
     async def pending(self, limit: int) -> AsyncIterator[_Claimed]:
         async with self._connection() as connection:
@@ -153,9 +185,7 @@ class OracleStore:
                 rows = await cursor.fetchmany(limit)
             except oracledb.Error as e:
                 raise _translate(e) from e
-            claimed = _Claimed(
-                [OutboxEvent(id=r[0], document_id=r[1], event_type=EventType(r[2])) for r in rows]
-            )
+            claimed = _Claimed(_events(rows))
             try:
                 yield claimed
                 if claimed.published:

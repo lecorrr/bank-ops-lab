@@ -36,7 +36,9 @@ A document's life:
    outbox row. The pain.001 MsgId is the idempotency key: a retried upload returns the first
    result.
 2. b2-relay claims outbox rows with `SKIP LOCKED`, publishes them with publisher confirms and
-   marks them published only after the broker confirmed.
+   marks them published only after the broker confirmed. When a document has not moved three minutes
+   later, its event got lost behind the broker: the relay publishes it again, and then after twice as
+   long each time. The worker skips what is decided or posted already, so an event too many does no harm.
 3. b2-worker applies the rule set: `ACCEPT`, `MANUAL` (review) or `REJECT`. The decision goes
    through the `bo_processing` package, which moves the status and queues `document.accepted`.
 4. Operators decide `MANUAL` documents in the back office through `bo_review`.
@@ -45,7 +47,8 @@ A document's life:
 
 Transient failures (database, broker, simulator unavailable) are retried in place with
 backoff. Malformed or permanently failing messages are rejected; after five deliveries RabbitMQ
-dead-letters them to `b2.dead-letter`.
+dead-letters them to `b2.dead-letter`. A field that the worker does not know is logged and passed over,
+so that a sender one version ahead of it holds up no payment.
 
 ## Monitoring
 

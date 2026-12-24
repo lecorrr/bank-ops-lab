@@ -34,13 +34,18 @@ def test_an_event_survives_a_round_trip() -> None:
     )
 
 
-def test_a_message_with_extra_fields_is_refused() -> None:
-    body = (
-        b'{"event_id":1,"event_type":"document.submitted","document_id":2,"environment":"test","iban":"UA1"}'
-    )
+def test_fields_that_a_newer_sender_adds_are_named_and_passed_over() -> None:
+    known = b'"event_id":1,"event_type":"document.submitted","document_id":2,"environment":"test"'
 
-    with pytest.raises(MessageError, match="iban: Extra inputs are not permitted"):
-        messages.decode(body)
+    assert messages.decode(b"{" + known + b"}").unknown_fields == []
+    newer = messages.decode(b"{" + known + b',"trace":{"id":7},"priority":"HIGH"}')
+    assert newer.document_id == 2
+    assert newer.unknown_fields == ["priority", "trace"]
+
+
+def test_a_message_without_what_the_worker_needs_is_refused() -> None:
+    with pytest.raises(MessageError, match="document_id: Field required"):
+        messages.decode(b'{"event_id":1,"event_type":"document.submitted","environment":"test"}')
 
 
 def test_settings_come_from_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:

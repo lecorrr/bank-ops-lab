@@ -15,6 +15,7 @@ class Metrics:
     cbs_seconds: Histogram
     message_failures: Counter
     outbox_published: Counter
+    outbox_reopened: Counter
     relay_failures: Counter
     rules_version: Gauge
     rules_rejected: Counter
@@ -44,6 +45,11 @@ class Metrics:
             ),
             outbox_published=Counter(
                 "b2_outbox_published_total", "Outbox events confirmed by RabbitMQ", registry=registry
+            ),
+            outbox_reopened=Counter(
+                "b2_outbox_reopened_total",
+                "Events published again because their document had not moved",
+                registry=registry,
             ),
             relay_failures=Counter(
                 "b2_relay_failures_total", "Relay rounds that failed", ["kind"], registry=registry

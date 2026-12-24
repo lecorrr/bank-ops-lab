@@ -64,7 +64,7 @@ async def run_relay(settings: Settings) -> None:
     )
     try:
         relay = Relay(store, broker, settings.environment, settings.relay_batch_size, metrics)
-        await relay.run(settings.relay_interval_s, stop)
+        await relay.run(settings.relay_interval_s, settings.relay_reopen_after_s, stop)
     finally:
         await runner.cleanup()
         await broker.close()
