@@ -18,6 +18,8 @@
   minute counts. The defaults of its template are four sessions and ten minutes.
 - [Postmortems](docs/postmortems) of two incidents of the lab: the desktop that froze when log01 started
   again, and the shutdowns that ended every database like a power cut.
+- b2-relay and b2-worker close their connection to RabbitMQ when they cannot start because an exchange
+  is missing. What the open one left behind made a test in the pipeline fail now and then.
 - The examples with `curl` in the setup guide keep tokens and passwords off the command line.
 
 ## 0.4.0 - 2026-12-24

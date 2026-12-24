@@ -64,11 +64,17 @@ async def test_an_unroutable_message_is_not_confirmed(topology: tuple[str, str, 
         await broker.close()
 
 
-async def test_a_missing_exchange_stops_startup(topology: tuple[str, str, str]) -> None:
+async def test_a_missing_exchange_stops_startup_and_leaves_no_connection(
+    topology: tuple[str, str, str],
+) -> None:
     url, _, _ = topology
+    before = asyncio.all_tasks()
 
     with pytest.raises(aio_pika.exceptions.ChannelNotFoundEntity):
         await RabbitBroker.connect([url], "it.does-not-exist", prefetch=5)
+
+    # An open connection has tasks that read from it and send heartbeats.
+    assert asyncio.all_tasks() - before == set()
 
 
 async def test_an_unreachable_node_is_skipped_for_the_next_one(topology: tuple[str, str, str]) -> None:

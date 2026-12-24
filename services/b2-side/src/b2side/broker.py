@@ -27,6 +27,12 @@ def redact(url: str) -> str:
     return f"{parts.scheme}://{parts.hostname}:{parts.port or 5672}{parts.path or '/'}"
 
 
+async def _close(connection: aio_pika.abc.AbstractRobustConnection) -> None:
+    await connection.close()
+    # aio-pika runs its own close callbacks in a task; let them finish before the loop ends.
+    await asyncio.sleep(0.05)
+
+
 class RabbitBroker:
     def __init__(
         self,
@@ -54,9 +60,13 @@ class RabbitBroker:
                 failures.append(f"{redact(url)}: {e!r}")
                 LOG.warning("rabbitmq node unreachable: %s", failures[-1])
                 continue
-            channel = await connection.channel(publisher_confirms=True, on_return_raises=True)
-            await channel.set_qos(prefetch_count=prefetch)
-            exchange = await channel.get_exchange(exchange_name, ensure=True)
+            try:
+                channel = await connection.channel(publisher_confirms=True, on_return_raises=True)
+                await channel.set_qos(prefetch_count=prefetch)
+                exchange = await channel.get_exchange(exchange_name, ensure=True)
+            except BaseException:
+                await _close(connection)
+                raise
             LOG.info("connected to rabbitmq %s, exchange %s", redact(url), exchange_name)
             return cls(connection, channel, exchange, redact(url))
         raise BrokerUnavailableError("no RabbitMQ node answered: " + "; ".join(failures))
@@ -109,6 +119,4 @@ class RabbitBroker:
     async def close(self) -> None:
         self._connection.close_callbacks.discard(self._on_lost)
         self._connection.reconnect_callbacks.discard(self._on_reconnected)
-        await self._connection.close()
-        # aio-pika runs its own close callbacks in a task; let them finish before the loop ends.
-        await asyncio.sleep(0.05)
+        await _close(self._connection)
