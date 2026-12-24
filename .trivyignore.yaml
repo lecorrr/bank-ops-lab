@@ -1,0 +1,5 @@
+# What tools/scan.sh passes over, and why.
+misconfigurations:
+  - id: DS-0002
+    paths: [infra/images/ol9-host/Containerfile]
+    statement: It stands in for a server. systemd is its first process and starts every service as its own user.

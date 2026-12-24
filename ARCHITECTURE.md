@@ -564,7 +564,8 @@ payments, and the services between them.
 | A compromised service writes arbitrary statuses | Separate database users; status changes only through PL/SQL packages |
 | A service floods or poisons the queues | Least-privilege RabbitMQ user; delivery limit and dead-lettering |
 | A forged rule set | Only the rules token may write the key; the worker validates every version |
-| Secrets leak through the repository or logs | Generated per machine, never committed; `no_log` on every task that handles them |
+| Secrets leak through the repository or logs | Generated per machine, never committed; `no_log` on every task that handles them; the pipeline looks for secrets in every commit |
+| A library or a base image has a known vulnerability | The pipeline checks the lock files, the POMs and the images on every push and once a week; a serious one that has a fix fails it, until it is updated or has an exception with a last day |
 | A rogue agent registers a host or sends false data | Agents need the pre-shared key; autoregistration accepts PSK connections only |
 | Monitoring opens a way into the hosts | Agents listen on no port, mon01's only on its own loopback, and agent 2 refuses `system.run` by default; the JMX user is read-only in Tomcat and in WildFly's Monitor role; RabbitMQ's monitoring user cannot declare, publish or consume; Zabbix's Consul token only reads; Oracle's monitoring user reads the catalog, the performance views and the workflow's counts and ages, never a payment; the edge checks are fixed commands that take nothing from the server; Filebeat's and Logstash's counters are on loopback only, except the desktop shipper's, which only report |
 | Monitoring credentials leak from Zabbix | Passwords are secret macros, which the API and the frontend never show; Oracle's monitoring password is only in mon01's agent configuration (mode 0640, group zabbix) |

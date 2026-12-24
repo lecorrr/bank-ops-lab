@@ -1,11 +1,14 @@
 name: ci
 
-# Every branch; a release runs the same checks for its tag (release.yml).
+# Every branch; a release runs the same checks for its tag (release.yml). And once a week, because what the
+# lab builds on changes without a push: base images, and what is known about old versions.
 on:
   push:
     branches: ["**"]
   pull_request:
   workflow_call:
+  schedule:
+    - cron: "23 4 * * 1"
 
 permissions:
   contents: read
@@ -284,3 +287,19 @@ jobs:
           version: ${{ env.UV_VERSION }}
       - name: ansible-lint and syntax check
         run: make lint-ansible
+
+  scan:
+    name: Secrets and known vulnerabilities
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      # With the whole history: a secret stays readable in an old commit.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+      - name: Scan the history, the workflows, the libraries and the images
+        run: tools/scan.sh

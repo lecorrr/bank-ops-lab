@@ -1,0 +1,2 @@
+# setup.md showed a curl call that reads the password from the directory of secrets. No password is in it.
+6a761a37b78bd142fb758e29a2aba396267d5832:docs/setup.md:curl-auth-user:116

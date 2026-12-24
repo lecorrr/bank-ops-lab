@@ -12,14 +12,14 @@ BO_DRILL := uv run --locked --no-dev --project tools/drill bo-drill
 # The version in the sources, which make build builds.
 APPS_VERSION = $(shell sed -n '0,/<version>/s/.*<version>\(.*\)<\/version>.*/\1/p' apps/pom.xml)
 
-.PHONY: help check lint-ansible build package fetch deploy rollback repair-schema releases site lab \
+.PHONY: help check scan lint-ansible build package fetch deploy rollback repair-schema releases site lab \
 	certificates middleware hosts apps logging monitoring telegram smoke sql drill drill-check drill-end drills \
 	up down okd-setup okd-up okd-smoke okd-down okd-image
 
 help: ## List the targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-13s %s\n", $$1, $$2}'
 
-check: ## Everything the pipeline runs (Oracle and RabbitMQ tests skip unless TEST_* is set)
+check: ## What the pipeline tests (Oracle and RabbitMQ tests skip unless TEST_* is set)
 	cd apps && ./mvnw -B -ntp verify
 	$(MAKE) -C services/b2-side check
 	$(MAKE) -C services/cbs-sim check
@@ -27,6 +27,9 @@ check: ## Everything the pipeline runs (Oracle and RabbitMQ tests skip unless TE
 	$(MAKE) -C tools/release check
 	$(MAKE) -C tools/drill check
 	$(MAKE) lint-ansible
+
+scan: ## Secrets in the history and known vulnerabilities, as the pipeline looks for them; downloads its data
+	tools/scan.sh
 
 lint-ansible: ## ansible-lint and a syntax check of every playbook
 	cd infra/ansible && uv run --locked ansible-lint

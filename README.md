@@ -81,6 +81,9 @@ with the production profile. In CI the Python suites also run against real Rabbi
 `make okd-image` builds bo-web's image for OKD and starts it under OKD's restrictions: a UID the
 image does not know, no capabilities, a read-only root file system.
 
+`make scan` looks for secrets in every commit and for known vulnerabilities in the libraries and images. The
+pipeline does that on every push, and all of it again once a week, when nothing has been pushed.
+
 ## Roadmap
 
 - What is still open in the [postmortems](docs/postmortems)

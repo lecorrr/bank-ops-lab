@@ -9,6 +9,8 @@ COPY src ./src
 RUN uv sync --locked --no-dev --no-editable
 
 FROM docker.io/library/python:3.13-slim-trixie
+# Nothing is installed here any more, and pip brings old copies of other libraries.
+RUN pip uninstall --yes --quiet --root-user-action ignore pip
 # OKD starts containers with an arbitrary UID in group 0, so the files belong to group 0.
 RUN useradd --uid 10001 --gid 0 --no-create-home --shell /usr/sbin/nologin b2
 COPY --from=build --chown=10001:0 /app/.venv /app/.venv
