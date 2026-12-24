@@ -185,16 +185,16 @@ no GeoIP downloads, telemetry or news feed. Zabbix reads the cluster's health an
 zabbix, a user that may only monitor the cluster, and Kibana's status page, which without
 credentials shows only whether Kibana's core works.
 
-Filebeat on every environment host ships what the services write: the Nginx and Apache access
-logs, one JSON object per request, and from the journal Traefik (its access log and its own
-messages), WildFly, Tomcat with the back office, and the Consul agent. It connects to Logstash
-over mutual TLS with a client certificate from the lab CA. Logstash takes the host's name from
-that certificate and its environment from the inventory, so a host cannot log under another
-name or into the other environment. It maps each source to ECS fields and writes the result as
-logstash_writer, a user that may only add documents, to the data streams
-`logs-bankops.<service>-<environment>`. A persistent queue keeps what Elasticsearch has not
-taken yet across restarts, and a changed pipeline goes into service only after Logstash has
-compiled it.
+Filebeat on every environment host ships what the services write: the Nginx and Apache access logs,
+one JSON object per request, and from the journal Traefik (its access log and its own messages),
+WildFly, Tomcat with the back office, and the Consul agent. On the hosts themselves logrotate keeps
+the last week of the two access logs, whose names the packages' own rules do not cover. Filebeat
+connects to Logstash over mutual TLS with a client certificate from the lab CA. Logstash takes the
+host's name from that certificate and its environment from the inventory, so a host cannot log under
+another name or into the other environment. It maps each source to ECS fields and writes the result
+as logstash_writer, a user that may only add documents, to the data streams
+`logs-bankops.<service>-<environment>`. A persistent queue keeps what Elasticsearch has not taken
+yet across restarts, and a changed pipeline goes into service only after Logstash has compiled it.
 
 The services on the desktop write to your journal, where podman puts what each Quadlet container
 prints: B2's relays and workers, RabbitMQ and the Consul servers one JSON object per record, the
@@ -574,27 +574,24 @@ payments, and the services between them.
 | A release is replaced on its way, or built from something else | A package is accepted only with the signature of this repository's release workflow for that version's tag, from the commit its manifest names, and with every file as the manifest describes it |
 | The VM reads your files | No directory is shared into the VM; libvirt's QEMU user may only pass through your home and CRC's directories |
 
-**Known gaps, accepted for a lab:** hops inside the Podman networks are plain HTTP, AMQP and
-Oracle Net (Consul gossip is encrypted); the Traefik dashboard has no login, so it is published
-on loopback only; downloads are checked against their publishers' SHA-256 files over TLS, not
-against signatures; the Podman secret driver stores secrets unencrypted under the user's home;
-the lab CA key lives on the desktop; the Zabbix frontend is plain HTTP, published on loopback
-only, and all agents share one pre-shared key; JMX is authenticated but not encrypted; the
-Oracle monitoring user has SELECT_CATALOG_ROLE, which reads the whole data dictionary, as
-Zabbix's template needs; Kibana is plain HTTP, published on loopback only, and Zabbix does not
-verify Elasticsearch's certificate; Grafana is plain HTTP like the Zabbix frontend it shares a
-port with; Kibana's keystore and the file that gives Logstash its password are protected by file
-permissions only; the JSON access logs on the edge and back office hosts fall outside the
-packages' rotation rules, so they only grow; the desktop's shipper could read all of your
-journal, not only the lab's services; Oracle's alert log stays in its container and Mailpit's
-log in the journal, unshipped. For OKD: crc setup leaves a setuid-root helper in `~/.crc/bin` that
-edits /etc/hosts, and the capability to open ports below 1024 on the crc binary; the router's
-ports listen on every interface for up to two seconds while the VM boots; the node itself and
-host-network pods can still reach CRC's daemon API; a new pod can reach Oracle's listener until
-the policy covers it, for up to a second; WildFly's image is pulled by tag, not by digest, and
-its signature is not checked; Secrets are stored unencrypted in the VM; the CRC download is
-checked against a SHA-256 pinned in the repository, and the OKD bundle against its signature by
-CRC itself.
+**Known gaps, accepted for a lab:** hops inside the Podman networks are plain HTTP, AMQP and Oracle
+Net (Consul gossip is encrypted); the Traefik dashboard has no login, so it is published on loopback
+only; downloads are checked against their publishers' SHA-256 files over TLS, not against
+signatures; the Podman secret driver stores secrets unencrypted under the user's home; the lab CA
+key lives on the desktop; the Zabbix frontend is plain HTTP, published on loopback only, and all
+agents share one pre-shared key; JMX is authenticated but not encrypted; the Oracle monitoring user
+has SELECT_CATALOG_ROLE, which reads the whole data dictionary, as Zabbix's template needs; Kibana
+is plain HTTP, published on loopback only, and Zabbix does not verify Elasticsearch's certificate;
+Grafana is plain HTTP like the Zabbix frontend it shares a port with; Kibana's keystore and the file
+that gives Logstash its password are protected by file permissions only; the desktop's shipper could
+read all of your journal, not only the lab's services; Oracle's alert log stays in its container and
+Mailpit's log in the journal, unshipped. For OKD: crc setup leaves a setuid-root helper in
+`~/.crc/bin` that edits /etc/hosts, and the capability to open ports below 1024 on the crc binary;
+the router's ports listen on every interface for up to two seconds while the VM boots; the node
+itself and host-network pods can still reach CRC's daemon API; a new pod can reach Oracle's listener
+until the policy covers it, for up to a second; WildFly's image is pulled by tag, not by digest, and
+its signature is not checked; Secrets are stored unencrypted in the VM; the CRC download is checked
+against a SHA-256 pinned in the repository, and the OKD bundle against its signature by CRC itself.
 
 **Did we do a good job?** The Oracle integration test checks the grants (`ORA-41900`, a missing
 privilege, for what a user must not do, and that the attempt changed nothing; the monitoring role

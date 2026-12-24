@@ -1,0 +1,29 @@
+# Rotates a log file that its package's own rule does not cover. The role that writes the log names it:
+# log_rotation_name for the rule, log_rotation_path, and log_rotation_reopen, the command that makes the
+# service go on in a new file.
+- name: Install logrotate
+  ansible.builtin.import_role:
+    name: packages
+  vars:
+    packages_names: [logrotate]
+
+- name: Write the rule for {{ log_rotation_path }}
+  ansible.builtin.template:
+    src: logrotate.j2
+    dest: /etc/logrotate.d/bankops-{{ log_rotation_name }}
+    owner: root
+    group: root
+    mode: "0644"
+
+# logrotate passes over a rule with a mistake and goes on, so a run that only pretends asks for it here.
+- name: Check the rule
+  ansible.builtin.command: logrotate --debug /etc/logrotate.d/bankops-{{ log_rotation_name }}
+  register: log_rotation_check
+  changed_when: false
+  failed_when: log_rotation_check.rc != 0 or 'error:' in log_rotation_check.stderr
+
+- name: Rotate every day
+  ansible.builtin.systemd_service:
+    name: logrotate.timer
+    enabled: true
+    state: started

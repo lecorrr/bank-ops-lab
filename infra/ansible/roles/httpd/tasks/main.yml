@@ -62,3 +62,11 @@
     name: httpd
     enabled: true
     state: started
+
+- name: Rotate the access log
+  ansible.builtin.import_role:
+    name: log_rotation
+  vars:
+    log_rotation_name: httpd
+    log_rotation_path: /var/log/httpd/backoffice_access.json
+    log_rotation_reopen: /usr/bin/systemctl reload httpd.service

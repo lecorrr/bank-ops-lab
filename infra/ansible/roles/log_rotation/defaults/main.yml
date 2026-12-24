@@ -1,0 +1,2 @@
+# Older files to keep beside the current one. Elasticsearch has the same lines for a week.
+log_rotation_keep: 7

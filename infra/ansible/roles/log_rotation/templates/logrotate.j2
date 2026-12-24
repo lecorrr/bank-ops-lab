@@ -1,0 +1,13 @@
+# Managed by Ansible (bank-ops-lab). The package's own rule covers its *.log files only.
+{{ log_rotation_path }} {
+    daily
+    rotate {{ log_rotation_keep }}
+    compress
+    delaycompress
+    create
+    missingok
+    notifempty
+    postrotate
+        {{ log_rotation_reopen }}
+    endscript
+}

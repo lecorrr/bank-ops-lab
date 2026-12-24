@@ -43,3 +43,11 @@
     name: nginx
     enabled: true
     state: started
+
+- name: Rotate the access log
+  ansible.builtin.import_role:
+    name: log_rotation
+  vars:
+    log_rotation_name: nginx
+    log_rotation_path: /var/log/nginx/bankops_access.json
+    log_rotation_reopen: /usr/bin/systemctl kill --kill-who=main --signal=USR1 nginx.service
