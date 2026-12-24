@@ -83,7 +83,7 @@ public final class JdbcSubmissions implements Submissions {
         String sql = "SELECT iban FROM accounts WHERE client_id = ? AND status = 'ACTIVE' AND iban IN ("
                 + placeholders + ")";
         Set<String> found = new HashSet<>();
-        try (PreparedStatement statement = connection.prepareStatement(sql)) {
+        try (PreparedStatement statement = Statements.prepare(connection, sql)) {
             statement.setLong(1, clientId);
             for (int i = 0; i < payers.size(); i++) {
                 statement.setString(i + 2, payers.get(i).value());
@@ -103,7 +103,7 @@ public final class JdbcSubmissions implements Submissions {
 
     private static long insertSubmission(Connection connection, long clientId, String msgId, byte[] requestSha256)
             throws SQLException {
-        try (PreparedStatement statement = connection.prepareStatement(INSERT_SUBMISSION, GENERATED_ID)) {
+        try (PreparedStatement statement = Statements.prepareReturning(connection, INSERT_SUBMISSION, GENERATED_ID)) {
             statement.setLong(1, clientId);
             statement.setString(2, msgId);
             statement.setBytes(3, requestSha256);
@@ -115,7 +115,7 @@ public final class JdbcSubmissions implements Submissions {
     private static List<SubmittedDocument> insertDocuments(
             Connection connection, long submissionId, long clientId, PaymentBatch batch) throws SQLException {
         List<SubmittedDocument> documents = new ArrayList<>(batch.orders().size());
-        try (PreparedStatement statement = connection.prepareStatement(INSERT_DOCUMENT, GENERATED_ID)) {
+        try (PreparedStatement statement = Statements.prepareReturning(connection, INSERT_DOCUMENT, GENERATED_ID)) {
             for (PaymentOrder order : batch.orders()) {
                 statement.setLong(1, submissionId);
                 statement.setLong(2, clientId);
@@ -131,8 +131,8 @@ public final class JdbcSubmissions implements Submissions {
                 documents.add(new SubmittedDocument(generatedId(statement), order.endToEndId(), DocumentStatus.SUBMITTED));
             }
         }
-        try (PreparedStatement history = connection.prepareStatement(INSERT_HISTORY);
-                PreparedStatement events = connection.prepareStatement(INSERT_EVENT)) {
+        try (PreparedStatement history = Statements.prepare(connection, INSERT_HISTORY);
+                PreparedStatement events = Statements.prepare(connection, INSERT_EVENT)) {
             String actor = "client:" + clientId;
             for (SubmittedDocument document : documents) {
                 history.setLong(1, document.id());
@@ -150,7 +150,7 @@ public final class JdbcSubmissions implements Submissions {
     private static SubmissionResult replay(Connection connection, long clientId, String msgId, byte[] requestSha256)
             throws SQLException {
         long submissionId;
-        try (PreparedStatement statement = connection.prepareStatement(FIND_SUBMISSION)) {
+        try (PreparedStatement statement = Statements.prepare(connection, FIND_SUBMISSION)) {
             statement.setLong(1, clientId);
             statement.setString(2, msgId);
             try (ResultSet row = statement.executeQuery()) {
@@ -164,7 +164,7 @@ public final class JdbcSubmissions implements Submissions {
             }
         }
         List<SubmittedDocument> documents = new ArrayList<>();
-        try (PreparedStatement statement = connection.prepareStatement(DOCUMENTS_OF_SUBMISSION)) {
+        try (PreparedStatement statement = Statements.prepare(connection, DOCUMENTS_OF_SUBMISSION)) {
             statement.setLong(1, submissionId);
             try (ResultSet rows = statement.executeQuery()) {
                 while (rows.next()) {

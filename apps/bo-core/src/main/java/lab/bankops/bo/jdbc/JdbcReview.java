@@ -37,7 +37,7 @@ public final class JdbcReview implements Review {
 
     private ReviewOutcome call(String sql, long documentId, String operator, String reason) {
         try (Connection connection = dataSource.getConnection();
-                CallableStatement statement = connection.prepareCall(sql)) {
+                CallableStatement statement = Statements.prepareCall(connection, sql)) {
             statement.registerOutParameter(1, Types.INTEGER);
             statement.setLong(2, documentId);
             statement.setString(3, operator);

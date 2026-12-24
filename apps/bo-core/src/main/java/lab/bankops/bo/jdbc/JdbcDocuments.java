@@ -68,7 +68,7 @@ public final class JdbcDocuments implements Documents {
     @Override
     public List<HistoryEntry> history(long documentId) {
         try (Connection connection = dataSource.getConnection();
-                PreparedStatement statement = connection.prepareStatement(HISTORY)) {
+                PreparedStatement statement = Statements.prepare(connection, HISTORY)) {
             statement.setLong(1, documentId);
             List<HistoryEntry> entries = new ArrayList<>();
             try (ResultSet rows = statement.executeQuery()) {
@@ -90,7 +90,7 @@ public final class JdbcDocuments implements Documents {
 
     private List<DocumentView> queryDocuments(String sql, long... parameters) {
         try (Connection connection = dataSource.getConnection();
-                PreparedStatement statement = connection.prepareStatement(sql)) {
+                PreparedStatement statement = Statements.prepare(connection, sql)) {
             for (int i = 0; i < parameters.length; i++) {
                 statement.setLong(i + 1, parameters[i]);
             }

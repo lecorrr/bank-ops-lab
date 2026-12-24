@@ -70,6 +70,8 @@ class OracleStoreIT {
     private static GenericContainer<?> oracle;
     /** ORA-01031 before Oracle 23ai; since then a missing object privilege is ORA-41900. */
     private static final List<Integer> MISSING_PRIVILEGE = List.of(1031, 41900);
+    /** ORA-01013, which a statement ends with when its time is over. */
+    private static final int CANCELLED = 1013;
     /** A table the user holds no privilege on is one it cannot see. */
     private static final int NOT_VISIBLE = 942;
 
@@ -149,6 +151,28 @@ class OracleStoreIT {
         assertThat(retry.replayed()).isTrue();
         assertThat(retry.documents()).isEqualTo(first.documents());
         assertThatThrownBy(() -> submit("MSG-RETRY", "E2E-1", "11.00")).isInstanceOf(DuplicateMessageException.class);
+    }
+
+    @Test
+    void anUploadThatWaitsForALockGivesUpAndLeavesNothingBehind() throws Exception {
+        long earlier = submit("MSG-BEFORE-LOCK", "E2E-1", "1.00").documents().get(0).id();
+        try (Connection report = owner.getConnection(); Statement statement = report.createStatement()) {
+            report.setAutoCommit(false);
+            statement.execute("LOCK TABLE documents IN EXCLUSIVE MODE");
+
+            long start = System.nanoTime();
+            StoreException refused = assertThrows(StoreException.class, () -> submit("MSG-LOCKED", "E2E-1", "1.00"));
+            Duration waited = Duration.ofNanos(System.nanoTime() - start);
+
+            assertThat(refused.getCause()).isInstanceOf(SQLException.class);
+            assertThat(((SQLException) refused.getCause()).getErrorCode()).isEqualTo(CANCELLED);
+            assertThat(waited).isBetween(Duration.ofSeconds(4), Duration.ofSeconds(20));
+            // Whoever only asks for a payment does not wait for the lock.
+            assertThat(new JdbcDocuments(web).findForClient(clientId, earlier)).isPresent();
+            report.rollback();
+        }
+
+        assertThat(submit("MSG-LOCKED", "E2E-1", "1.00").replayed()).isFalse();
     }
 
     @Test

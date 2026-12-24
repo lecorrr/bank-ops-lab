@@ -7,6 +7,8 @@ import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
 import lab.bankops.bo.domain.PaymentBatch;
 import lab.bankops.bo.domain.Pain001Parser;
@@ -31,21 +33,36 @@ public final class DocumentsApiServlet extends HttpServlet {
     static final int MAX_BODY_BYTES = 256 * 1024;
     static final int DEFAULT_LIMIT = 20;
     static final int MAX_LIMIT = 100;
+    /**
+     * Uploads that may be at the database at the same time, on each node. Its pool has 20 connections
+     * (roles/wildfly): when uploads wait for a lock, the rest of them still serve everybody who asks for
+     * a payment, and the readiness check.
+     */
+    static final int MAX_UPLOADS = 12;
+    /** A burst passes in this time. After it an upload is turned away, and the client sends it again. */
+    static final long UPLOAD_TURN_MILLIS = 2_000;
 
     private static final long serialVersionUID = 1L;
     private static final System.Logger LOG = System.getLogger(DocumentsApiServlet.class.getName());
     private static final Pattern ID = Pattern.compile("/([1-9]\\d{0,17})");
 
+    private final transient Semaphore uploads;
+    private final long uploadTurnMillis;
     private transient Submissions submissions;
     private transient Documents documents;
     private transient Pain001Parser parser;
 
-    public DocumentsApiServlet() {}
+    public DocumentsApiServlet() {
+        this(null, null, null, MAX_UPLOADS, UPLOAD_TURN_MILLIS);
+    }
 
-    DocumentsApiServlet(Submissions submissions, Documents documents, Pain001Parser parser) {
+    DocumentsApiServlet(Submissions submissions, Documents documents, Pain001Parser parser, int maxUploads,
+            long uploadTurnMillis) {
         this.submissions = submissions;
         this.documents = documents;
         this.parser = parser;
+        this.uploads = new Semaphore(maxUploads, true);
+        this.uploadTurnMillis = uploadTurnMillis;
     }
 
     @Override
@@ -78,7 +95,7 @@ public final class DocumentsApiServlet extends HttpServlet {
         Client client = ApiAuthFilter.client(request);
         try {
             PaymentBatch batch = parser.parse(body);
-            SubmissionResult result = submissions.submit(client.id(), batch, Hashes.sha256(body));
+            SubmissionResult result = submitInTurn(client, batch, body);
             LOG.log(System.Logger.Level.INFO, "upload stored: client={0} msg_id={1} documents={2} replayed={3}",
                     client.code(), batch.msgId(), result.documents().size(), result.replayed());
             ApiResponses.json(response, result.replayed() ? 200 : 201, ApiResponses.submission(result));
@@ -123,6 +140,22 @@ public final class DocumentsApiServlet extends HttpServlet {
             ApiResponses.json(response, 200, ApiResponses.document(document.get()));
         } catch (StoreException e) {
             unavailable(response, e);
+        }
+    }
+
+    private SubmissionResult submitInTurn(Client client, PaymentBatch batch, byte[] body) {
+        try {
+            if (!uploads.tryAcquire(uploadTurnMillis, TimeUnit.MILLISECONDS)) {
+                throw new StoreException("too many uploads wait for the database already", null);
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new StoreException("interrupted before the upload had its turn", e);
+        }
+        try {
+            return submissions.submit(client.id(), batch, Hashes.sha256(body));
+        } finally {
+            uploads.release();
         }
     }
 

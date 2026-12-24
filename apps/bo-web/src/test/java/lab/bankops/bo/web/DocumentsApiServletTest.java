@@ -7,6 +7,11 @@ import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import lab.bankops.bo.domain.DocumentStatus;
 import lab.bankops.bo.domain.Iban;
 import lab.bankops.bo.domain.PaymentBatch;
@@ -68,9 +73,17 @@ class DocumentsApiServletTest {
         }
     };
 
-    private final DocumentsApiServlet servlet = new DocumentsApiServlet(submissions, documents, new Pain001Parser());
+    private final DocumentsApiServlet servlet = servlet(submissions);
+
+    private DocumentsApiServlet servlet(Submissions submissions) {
+        return new DocumentsApiServlet(submissions, documents, new Pain001Parser(), 2, 50);
+    }
 
     private FakeHttp.Response post(String contentType, byte[] body) throws Exception {
+        return post(servlet, contentType, body);
+    }
+
+    private static FakeHttp.Response post(DocumentsApiServlet servlet, String contentType, byte[] body) throws Exception {
         FakeHttp.Request request = new FakeHttp.Request();
         request.method = "POST";
         request.contentType = contentType;
@@ -166,6 +179,54 @@ class DocumentsApiServletTest {
         submitFailure = new StoreException("down", new SQLException("ORA-12541"));
 
         assertThat(post("application/xml", Fixtures.pain001("MSG-1", "1.00")).status).isEqualTo(503);
+    }
+
+    @Test
+    void uploadsThatWaitLeaveConnectionsForEverythingElse() throws Exception {
+        CountDownLatch waiting = new CountDownLatch(2);
+        CountDownLatch unlocked = new CountDownLatch(1);
+        DocumentsApiServlet busy = servlet((clientId, batch, sha256) -> {
+            waiting.countDown();
+            await(unlocked);
+            return new SubmissionResult(11, false, List.of());
+        });
+        try (ExecutorService clients = Executors.newFixedThreadPool(2)) {
+            List<Future<FakeHttp.Response>> uploads = new ArrayList<>();
+            for (String msgId : List.of("MSG-1", "MSG-2")) {
+                uploads.add(clients.submit(() -> post(busy, "application/xml", Fixtures.pain001(msgId, "1.00"))));
+            }
+            await(waiting);
+
+            // Two of them are the limit here. The third one does not wait for a connection.
+            FakeHttp.Response turnedAway = post(busy, "application/xml", Fixtures.pain001("MSG-3", "1.00"));
+            unlocked.countDown();
+
+            assertThat(turnedAway.status).isEqualTo(503);
+            for (Future<FakeHttp.Response> upload : uploads) {
+                assertThat(upload.get(10, TimeUnit.SECONDS).status).isEqualTo(201);
+            }
+        }
+        // Each one has given its turn back.
+        assertThat(post(busy, "application/xml", Fixtures.pain001("MSG-3", "1.00")).status).isEqualTo(201);
+    }
+
+    private static void await(CountDownLatch latch) {
+        try {
+            assertThat(latch.await(10, TimeUnit.SECONDS)).isTrue();
+        } catch (InterruptedException e) {
+            throw new AssertionError(e);
+        }
+    }
+
+    @Test
+    void anUploadThatFailsGivesItsTurnBack() throws Exception {
+        submitFailure = new StoreException("down", new SQLException("ORA-12541"));
+        for (int i = 0; i < 3; i++) {
+            post("application/xml", Fixtures.pain001("MSG-1", "1.00"));
+        }
+        submitFailure = null;
+
+        assertThat(post("application/xml", Fixtures.pain001("MSG-1", "1.00")).status).isEqualTo(201);
     }
 
     @Test
