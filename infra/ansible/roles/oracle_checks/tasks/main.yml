@@ -84,7 +84,7 @@
     oracle_checks_incomplete: >-
       {%- set incomplete = [] -%}
       {%- for result in oracle_checks_test.results if 'workflow_backlog' in result.item -%}
-      {%-   if result.stdout | regex_findall('STAGE"[^"]*"([A-Z]+)"') | sort != oracle_checks_stages -%}
+      {%-   if oracle_checks_stages | difference(result.stdout | regex_findall('STAGE"[^"]*"([A-Z]+)"')) -%}
       {%-     set _ = incomplete.append(result.stdout) -%}
       {%-   endif -%}
       {%- endfor -%}

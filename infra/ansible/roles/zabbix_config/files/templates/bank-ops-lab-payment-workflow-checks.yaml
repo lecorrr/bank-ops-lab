@@ -7,7 +7,7 @@ zabbix_export:
     - uuid: 4b44007bcbb543a0a3589664dbadc23a
       template: 'bank-ops-lab payment workflow checks'
       name: 'bank-ops-lab payment workflow checks'
-      description: 'What waits at each stage of the payment flow, and for how long: documents for B2''s rules, for an operator''s review and for core banking, and outbox events for the B2 relay. Counts and ages only, read from one environment''s pluggable database through mon01''s agent; see roles/oracle_checks and db/migrations/V4__workflow_backlog.sql.'
+      description: 'What waits at each stage of the payment flow, and for how long: documents for B2''s rules, for an operator''s review and for core banking, outbox events for the B2 relay, and days without a statement. Counts and ages only, read from one environment''s pluggable database through mon01''s agent; see roles/oracle_checks and the view workflow_backlog in db/migrations.'
       groups:
         - name: Templates/bank-ops-lab
       items:
@@ -174,6 +174,34 @@ zabbix_export:
               name: 'Zabbix gets no payment workflow figures'
               priority: AVERAGE
               description: 'The workflow query has returned nothing for 10 minutes, so the other workflow triggers cannot fire. The error of the item "Payment workflow: backlog per stage" names the cause; make monitoring runs the query itself and says what fails.'
+              tags:
+                - tag: scope
+                  value: availability
+        - uuid: 6db839b5edda42c88aa01dcb4a80079c
+          name: 'Payment workflow: statements missing'
+          type: DEPENDENT
+          key: 'bankops.workflow.waiting[STATEMENT]'
+          delay: '0'
+          description: 'Days that are over and of which an account has no statement yet. Releases before 1.0.0 make none, and then it is 0.'
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - '$[?(@.STAGE == "STATEMENT")].WAITING.first()'
+              error_handler: CUSTOM_VALUE
+              error_handler_params: '0'
+          master_item:
+            key: 'oracle.custom.query["{$BANKOPS.ORACLE.SESSION}","","","",workflow_backlog]'
+          tags:
+            - tag: component
+              value: workflow
+          triggers:
+            - uuid: fb8b225f6e0a425ca1ad089ac4ba7ecd
+              expression: 'min(/bank-ops-lab payment workflow checks/bankops.workflow.waiting[STATEMENT],30m)>0 and count(/bank-ops-lab payment workflow checks/bankops.workflow.waiting[STATEMENT],30m)>25'
+              name: 'Statements have been missing for over 30m'
+              url_name: Runbook
+              url: '{$BANKOPS.RUNBOOKS}/missing-statement.md'
+              priority: AVERAGE
+              description: 'B2 fetches the statements of a day from core banking within ten minutes after midnight, or after the lab has been switched on, and asks again every ten minutes for what it could not get.'
               tags:
                 - tag: scope
                   value: availability

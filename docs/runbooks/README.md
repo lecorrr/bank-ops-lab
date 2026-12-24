@@ -9,6 +9,7 @@ runbook goes from there to the cause, and repairs what it has found.
 | Uploads fail after some seconds; Oracle: Tables of Business Online are locked | [database-locks.md](database-locks.md) |
 | Files are refused with 503; Oracle: A data file of Business Online may not grow; Oracle: Tablespace usage or utilization is too high | [tablespace-full.md](tablespace-full.md) |
 | A payment does not move; payments or outbox events wait for over 5m; RabbitMQ: B2 has given a message up, free disk space alarm, memory alarm | [stuck-payment.md](stuck-payment.md) |
+| A client has no statement of a day that is over; Statements have been missing for over 30m | [missing-statement.md](missing-statement.md) |
 | "Certificate has expired"; The edge certificate ends in less than 21 days, and nothing has renewed it | [edge-certificate.md](edge-certificate.md) |
 | Oracle: It had not been shut down and had to recover | [unclean-end.md](unclean-end.md) |
 | Something fails since a deployment; Clients get errors | [bad-release.md](bad-release.md) |

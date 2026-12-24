@@ -289,6 +289,13 @@ curl --cacert $S/pki/ca.crt -H @<(echo "Authorization: Bearer $(cat $S/secrets/p
      https://bo.localhost:8443/bo-web/api/v1/documents
 ```
 
+And download yesterday's statement of one of its accounts:
+
+```bash
+curl --cacert $S/pki/ca.crt -H @<(echo "Authorization: Bearer $(cat $S/secrets/prod-client-40000001)") \
+     https://bo.localhost:8443/bo-web/api/v1/accounts/UA593999990000000002600100001/statements/$(date -d yesterday +%F)
+```
+
 ## 7. Day to day
 
 When you need the memory for something else:

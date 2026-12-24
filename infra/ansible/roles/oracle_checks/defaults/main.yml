@@ -27,5 +27,6 @@ oracle_checks_tests: >-
   {%-   set _ = keys.append('oracle.custom.query["' ~ session ~ '","","","",workflow_backlog]') -%}
   {%- endfor -%}
   {{ keys }}
-# The stages the workflow query returns, every one of them on every run.
+# The stages that the workflow query returns with every release, all of them on every run. Since release 1.0.0
+# there is STATEMENT too.
 oracle_checks_stages: [ACCEPTED, MANUAL, OUTBOX, SUBMITTED]

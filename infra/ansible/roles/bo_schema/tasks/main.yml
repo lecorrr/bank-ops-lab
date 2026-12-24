@@ -18,6 +18,14 @@
   register: bo_schema_info
   changed_when: false
 
+# A release may bring a user or a role that its migrations grant to. This checkout's script creates them.
+- name: Bring the users and roles of the databases up to date before a schema changes
+  ansible.builtin.include_role:
+    name: oracle_schema
+  when: >-
+    bo_schema_info.results | map(attribute='stdout') | map('from_json') | map(attribute='migrations') | flatten
+    | selectattr('state', 'equalto', 'Pending') | list | length > 0
+
 - name: Back a schema up before it changes, unless it is still empty
   vars:
     bo_env: "{{ bo_schema_found.item }}"

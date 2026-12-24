@@ -3,7 +3,8 @@
 A corporate internet banking system and the operations around it, small enough to run on one
 Linux desktop and real enough to break and repair. Clients upload payment orders (ISO 20022
 pain.001) to a REST API, rules decide what is processed automatically, operators review the
-rest in a back office, and accepted payments are posted to a core banking simulator.
+rest in a back office, and accepted payments are posted to a core banking simulator. Every account gets
+a statement of each day (camt.053).
 
 The point is the operations side: two environments installed by Ansible on Oracle Linux hosts,
 a WildFly pair behind Traefik and Nginx, Tomcat behind Apache, an Oracle schema with least
@@ -18,7 +19,7 @@ every host, Filebeat, Logstash, Elasticsearch and Kibana for the logs, and Grafa
 | Edge: Nginx (TLS, rate limit) and Traefik (routes from Consul) | edge01 | test01 |
 | bo-web, the client API (Jakarta EE on WildFly 42) | app01, app02 | test01 |
 | Back office (Apache httpd with basic auth, AJP to Tomcat 10.1) | bo01 | test01 |
-| B2 relay and worker (Python: outbox to RabbitMQ, rules, postings) | Podman | Podman |
+| B2 relay and worker (Python: outbox to RabbitMQ, rules, postings, statements) | Podman | Podman |
 | cbs-sim, the core banking simulator (FastAPI, SQLite ledger) | Podman | Podman |
 | Oracle Database Free 23.26 | PDB BOPROD | PDB BOTEST |
 | RabbitMQ 4.4, quorum queues and a dead-letter queue | 3 nodes | 1 node |

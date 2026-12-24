@@ -50,6 +50,13 @@ backoff. Malformed or permanently failing messages are rejected; after five deli
 dead-letters them to `b2.dead-letter`. A field that the worker does not know is logged and passed over,
 so that a sender one version ahead of it holds up no payment.
 
+Statements come the other way. Once one of the bank's days is over, at midnight in Kyiv, b2-worker asks
+cbs-sim what it has booked on each account that day, and stores it as a camt.053 document, which the client
+downloads from bo-web. It comes from core banking because the payments here are not the whole story: others
+pay to the account as well. The view `missing_statements` has every day that is over and has no statement
+yet, so the days on which the lab was off follow later, and a day that two workers have fetched is stored
+once.
+
 ## Monitoring
 
 ```
@@ -135,15 +142,15 @@ alert log only, so after a power cut or a kill nobody would know. It reads that 
 a start, and the warning ends with the hour.
 
 The bank's own checks come through the same agent. Each pluggable database has a view,
-`workflow_backlog`, with a row per stage: documents waiting for B2's rules (SUBMITTED), for an
-operator (MANUAL) and for core banking (ACCEPTED), and outbox events waiting for the relay, each
-with a count and the age of the oldest. There the monitoring user may read this view and nothing
-else (`bo_monitor_role`). Each environment is a Zabbix host, `Payment workflow prod`, fed by one
-query. A payment or an event that waits five minutes raises a High problem, since B2 moves both on
-within seconds; a payment that waits an hour for review raises a Warning. A stuck relay also holds
-payments in SUBMITTED, so those triggers depend on the outbox one and only the cause is reported.
-If the query returns nothing for ten minutes, an Average problem says so, as the other triggers
-cannot fire without it.
+`workflow_backlog`, with a row per stage: documents waiting for B2's rules (SUBMITTED), for an operator
+(MANUAL) and for core banking (ACCEPTED), outbox events waiting for the relay, and days without a
+statement (STATEMENT), each with a count and the age of the oldest. There the monitoring user may read
+this view and nothing else (`bo_monitor_role`). Each environment is a Zabbix host, `Payment workflow
+prod`, fed by one query. A payment or an event that waits five minutes raises a High problem, since B2
+moves both on within seconds; a payment that waits an hour for review raises a Warning, and statements
+that are missing for half an hour an Average problem. A stuck relay also holds payments in SUBMITTED, so
+those triggers depend on the outbox one and only the cause is reported. If the query returns nothing for
+ten minutes, an Average problem says so, as the other triggers cannot fire without it.
 
 Each edge host's agent asks its own Nginx for the readiness of bo-web and of the back office, under
 the public names and verifying the certificate against the lab CA, as a client would
@@ -415,13 +422,15 @@ published on the desktop's loopback only.
 | OKD's router | bo-web's pods on 8080 |
 | bo-web's pods on OKD | Oracle as `bo_web`, at 192.168.127.254:1521 |
 | other pods in OKD | not the desktop: the node's nftables rule and an AdminNetworkPolicy deny them 192.168.127.254 |
+| You, with `make sql` | Oracle as `bo_support`; `make dba` opens it as SYSDBA |
 | Ansible | everything, through SSH, the management APIs and `podman exec`; OKD as system:admin |
 
-The database grants mirror this: `bo_web` reads clients and accounts and inserts submissions,
-`bo_backoffice` reads documents and executes `bo_review`, `bo_b2` executes `bo_processing` and
-may only set `published_at` on outbox rows, and `bo_monitor_role` reads `workflow_backlog` only.
-Workflow rules live in PL/SQL with definer rights, so no application can write a status the
-workflow does not allow.
+The database grants mirror this: `bo_web` reads clients, accounts and statements and inserts
+submissions, `bo_backoffice` reads documents and executes `bo_review`, `bo_b2` executes `bo_processing`
+and `bo_statements` and may only set `published_at` on outbox rows, and `bo_monitor_role` reads
+`workflow_backlog` only. `bo_support` reads everything but the clients' tokens and changes nothing.
+Workflow rules live in PL/SQL with definer rights, so no application can write a status the workflow
+does not allow.
 
 ## Decisions
 
@@ -501,6 +510,10 @@ workflow does not allow.
   payment. A query timeout of JDBC looked simpler and did nothing: it sends a break, and Oracle's image
   is set up so that the server does not notice one while it waits for a lock (`DISABLE_OOB` and
   `BREAK_POLL_SKIP` in its sqlnet.ora).
+- **Looking is not repairing.** `make sql` opens the database as `bo_support`, who can change no payment and lock
+  no table. What it copies lies in a tablespace of its own that ends at 1 GB, because a copy beside the
+  payments has already taken their room once. The repairs of the runbooks need `make dba`, and with that a
+  decision.
 - **A route stays when its last instance goes.** The catalog drops the route of a service that has no
   instance ready, and Traefik then says 404: there is no such thing. A client that asks for a payment
   must not hear that. So the edge has the same routes once more, in a file, with the lowest priority
@@ -558,7 +571,7 @@ payments, and the services between them.
 | Threat | Control |
 |---|---|
 | A client pays from an account that is not theirs | Token identifies the client; payer accounts are checked in the transaction and by a composite foreign key |
-| A client reads another client's documents | Every query is scoped to the authenticated client; others' documents answer 404 |
+| A client reads another client's documents or statements | Every query is scoped to the authenticated client; what belongs to others answers 404 |
 | A retried upload pays twice | MsgId unique per client; the CBS posting carries an idempotency key |
 | An operator is tricked into approving | Basic auth at Apache, CSRF token on every decision, operator name recorded in the history |
 | A compromised service writes arbitrary statuses | Separate database users; status changes only through PL/SQL packages |
@@ -598,10 +611,10 @@ its signature is not checked; Secrets are stored unencrypted in the VM; the CRC 
 against a SHA-256 pinned in the repository, and the OKD bundle against its signature by CRC itself.
 
 **Did we do a good job?** The Oracle integration test checks the grants (`ORA-41900`, a missing
-privilege, for what a user must not do, and that the attempt changed nothing; the monitoring role
-reads the backlog and cannot see a document), the API tests
-cover 401, 403 and 404 for foreign documents and accounts, and `make smoke` exercises the whole
-path. A review by someone else is still owed.
+privilege, for what a user must not do, and that the attempt changed nothing; the monitoring role reads
+the backlog and cannot see a document, the support reads documents and cannot see a token), the API
+tests cover 401, 403 and 404 for foreign documents, accounts and statements, and `make smoke` exercises
+the whole path. A review by someone else is still owed.
 
 ## Resource budget
 

@@ -62,7 +62,9 @@ would also have broken off the 40 uploads, which now went through.
 - [x] A client gets 503 while no node is ready. 404 reads like "there is no such payment", and that invites
       somebody to send it again.
 - [x] The alert about locks names the session in front and what it holds.
-- [ ] The statement job reads in a read-only transaction. That gives it a consistent picture without any lock.
+- [x] The statement job reads in a read-only transaction. That gives it a consistent picture without any lock.
+      Business Online 1.0.0 went further: B2 makes the statements from what core banking has booked, and does
+      not read the payments table at all.
 - [x] Oracle gets a third and a fourth redo log group, and 100 MB for each. That alert came in the middle of the incident and had
       nothing to do with it: the image has two groups of 10 MB, one is always being written, and the other is not
       free until the checkpoint has passed it.
