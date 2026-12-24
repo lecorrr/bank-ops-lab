@@ -105,7 +105,7 @@ zabbix_config_service_templates:
     macros:
       - {macro: "{$WILDFLY.USER}", value: "{{ zabbix_jmx_user }}"}
   - name: bank-ops-lab RabbitMQ cluster
-    link: [RabbitMQ cluster by HTTP]
+    link: [RabbitMQ cluster by HTTP, bank-ops-lab RabbitMQ checks]
     macros:
       - {macro: "{$RABBITMQ.API.USER}", value: "{{ zabbix_rabbitmq_user }}"}
       # The lab's own exchanges, not RabbitMQ's amq.* defaults.
@@ -116,8 +116,10 @@ zabbix_config_service_templates:
     macros:
       - {macro: "{$RABBITMQ.API.USER}", value: "{{ zabbix_rabbitmq_user }}"}
       # B2 drains every queue of the lab within seconds, so a queue that holds messages for five
-      # minutes means B2 is stuck, and a message in the dead-letter queue waits for a person.
+      # minutes means B2 is stuck. For dead letters that is too long: the lab's own check of the
+      # cluster reports the first one at once, and this one says nothing more about them.
       - {macro: "{$RABBITMQ.MESSAGES.MAX.WARN}", value: "0"}
+      - {macro: '{$RABBITMQ.MESSAGES.MAX.WARN:"b2.dead-letter"}', value: "1000000"}
     probe: rabbitmq.get_nodes
   - name: bank-ops-lab Consul cluster
     link: [HashiCorp Consul Cluster by HTTP, bank-ops-lab Consul checks]
@@ -131,7 +133,7 @@ zabbix_config_service_templates:
       - {macro: "{$HTTP.TLS.VERIFY}", value: none}
     probe: consul.version
   - name: bank-ops-lab Oracle
-    link: [Oracle by Zabbix agent 2]
+    link: [Oracle by Zabbix agent 2, bank-ops-lab Oracle checks]
     macros:
       # The keys name the session of mon01's agent, which holds the user, the password and the
       # service; the template's other connection macros stay empty.
@@ -147,10 +149,6 @@ zabbix_config_service_templates:
       # none is. Of its four groups (db/admin/redo_logs.sql) one is always being written, so the
       # default of three would warn whenever another one waits for its checkpoint.
       - {macro: "{$ORACLE.REDO.MIN.WARN}", value: "1"}
-      # Nothing in the lab holds a lock for longer than a moment, so one session that waits for a
-      # minute is an incident already. Zabbix's defaults are four sessions and ten minutes.
-      - {macro: "{$ORACLE.SESSION.LOCK.MAX.TIME}", value: "60"}
-      - {macro: "{$ORACLE.SESSION.LONG.LOCK.MAX.WARN}", value: "0"}
     probe: oracle.instance_status
   - name: bank-ops-lab payment workflow
     link: [bank-ops-lab payment workflow checks]

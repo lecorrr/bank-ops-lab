@@ -1,14 +1,15 @@
 #!/usr/bin/python3
 """What a client gets from this host's TLS edge, for Zabbix agent 2 (bank-ops-lab).
 
-    edge-check status NAME PATH   HTTP status of GET https://NAME/PATH, or 0 when the
-                                  connection or the certificate check fails
+    edge-check get NAME PATH      GET https://NAME/PATH, as JSON: its HTTP status, or 0 when there is none,
+                                  and the reason why it is not 200, in a client's words
     edge-check cert-days NAME     whole days left on the certificate served for NAME
 
 Both connect to Nginx on 127.0.0.1:443 under NAME, as a client of that name reaches this host,
 and verify the certificate against the lab CA.
 """
 
+import json
 import socket
 import ssl
 import sys
@@ -26,16 +27,23 @@ def connect(name: str) -> ssl.SSLSocket:
     return context.wrap_socket(sock, server_hostname=name)
 
 
-def http_status(name: str, path: str) -> int:
+def get(name: str, path: str) -> dict:
     request = f"GET {path} HTTP/1.1\r\nHost: {name}\r\nConnection: close\r\n\r\n"
     try:
         with connect(name) as tls:
             tls.sendall(request.encode("ascii"))
             status_line = tls.makefile("rb").readline(256).decode("latin-1")
-    except OSError:  # refused, timed out, or the certificate failed (ssl.SSLError is an OSError)
-        return 0
+    except ssl.SSLCertVerificationError as error:
+        return {"status": 0, "reason": error.verify_message}
+    except socket.timeout:
+        return {"status": 0, "reason": f"no answer within {TIMEOUT_S} seconds"}
+    except OSError as error:  # refused, or TLS that failed otherwise
+        return {"status": 0, "reason": error.strerror or str(error)}
     parts = status_line.split(" ")
-    return int(parts[1]) if len(parts) > 1 and parts[1].isdigit() else 0
+    status = int(parts[1]) if len(parts) > 1 and parts[1].isdigit() else 0
+    if status == 200:
+        return {"status": 200, "reason": ""}
+    return {"status": status, "reason": f"HTTP status {status}" if status else "no HTTP answer"}
 
 
 def cert_days(name: str) -> int:
@@ -45,8 +53,8 @@ def cert_days(name: str) -> int:
 
 
 def main(argv: list) -> int:
-    if len(argv) == 4 and argv[1] == "status":
-        print(http_status(argv[2], argv[3]))
+    if len(argv) == 4 and argv[1] == "get":
+        print(json.dumps(get(argv[2], argv[3])))
         return 0
     if len(argv) == 3 and argv[1] == "cert-days":
         try:

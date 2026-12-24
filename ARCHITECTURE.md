@@ -87,9 +87,10 @@ cannot declare, publish or consume. Each cluster is a Zabbix host (`RabbitMQ pro
 its first node because the lab has no load balancer in front of the API, and so is each node
 (`rabbit1`). Zabbix's node template watches a queue on the node that leads it, so a queue's items
 move when its leader does. The lab sets the threshold for messages in a queue to 0: B2 drains its
-queues within seconds, so a queue that holds messages for five minutes means B2 is stuck, and a
-message in the dead-letter queue waits for a person. RabbitMQ 4 removed classic queue mirroring
-and its health check; the template still asks for that check and shows Error for it, which
+queues within seconds, so a queue that holds messages for five minutes means B2 is stuck. For the
+dead-letter queue the lab has a check of its own, on the cluster's host. It raises a problem with the
+first message, since nothing takes one out again but a person. RabbitMQ 4 removed classic queue
+mirroring and its health check; the template still asks for that check and shows Error for it, which
 raises nothing.
 
 Consul's servers are read the same way, with a token whose policy reads agents, nodes and
@@ -116,12 +117,15 @@ environments' groups. Zabbix reads it as `C##ZABBIX_MON`, a common user with the
 Zabbix's README; its CONTAINER_DATA attribute lets it see the rows of every pluggable database,
 which the tablespace discovery needs. `make monitoring` runs the template's version and
 tablespace checks through the agent, and fails unless every pluggable database's tablespaces come
-back. Three thresholds differ from the template: the datafiles grow on their own, so used against
-allocated space does not alert; the redo log warning waits until no group is free to switch into;
-and one session that has waited a minute for a lock is worth an alert, since nothing in the lab
-holds one for longer than a moment. Some of the template's queries read the active session history,
-part of the Diagnostics Pack: included in Oracle Database Free, licensed separately on Enterprise
-Edition.
+back. Two thresholds differ from the template: the datafiles grow on their own, so used against
+allocated space does not alert, and the redo log warning waits until no group is free to switch into.
+Some of the template's queries read the active session history, part of the Diagnostics Pack: included
+in Oracle Database Free, licensed separately on Enterprise Edition.
+
+Two queries of the lab's own answer what the template leaves open. `lock_waits` finds the session in
+front of every queue for a lock, with what it runs and what it holds, so the alert names the one to
+look at instead of counting those behind it. `fixed_data_files` finds data files of the application
+that may not grow any more, long before their room is used up.
 
 The bank's own checks come through the same agent. Each pluggable database has a view,
 `workflow_backlog`, with a row per stage: documents waiting for B2's rules (SUBMITTED), for an
@@ -134,13 +138,17 @@ payments in SUBMITTED, so those triggers depend on the outbox one and only the c
 If the query returns nothing for ten minutes, an Average problem says so, as the other triggers
 cannot fire without it.
 
-Each edge host's agent asks its own Nginx for the readiness of bo-web and of the back office,
-under the public names and verifying the certificate against the lab CA, as a client would
-(`roles/edge_checks`). The Zabbix server cannot do this itself: it would have to resolve the
-public names to the edge, and the edge refuses a TLS handshake for any other name. Three failed
-checks in a row raise a problem, High for bo-web and Average for the back office. The same check
-reports the days left on the edge certificate, with a warning in its last 21 days. The lab renews its
-certificates in their last 30, so by then the renewal has failed for more than a week.
+Each edge host's agent asks its own Nginx for the readiness of bo-web and of the back office, under
+the public names and verifying the certificate against the lab CA, as a client would
+(`roles/edge_checks`). The Zabbix server cannot do this itself: it would have to resolve the public
+names to the edge, and the edge refuses a TLS handshake for any other name. Three failed checks in a
+row raise a problem, High for bo-web and Average for the back office, which ends with the reason
+that a client's program would show: certificate has expired, Connection refused, HTTP status 503. An
+application can answer that it is ready and still fail its clients, so the agent also reads
+Traefik's count of requests: when more than 5% of the last five minutes ended with a 5xx, and at
+least five did, that is a problem of its own. The days that are left on the edge certificate are an
+item as well, with a warning in the last 21. The lab renews its certificates in their last 30, so by
+then the renewal has failed for more than a week.
 
 An alert that has a [runbook](docs/runbooks) carries its address, in the mail and in Telegram. It is
 the URL of the trigger, which Zabbix puts under every message. The lab's own templates hold it, and

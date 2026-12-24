@@ -41,6 +41,7 @@ class Bank:
         self.room = 250
         self.expired = False
         self.list_fails = False
+        self.errors = 0
         self.stopped: set[str] = set()
         self.sent_unread: set[int] = set()
         self.dead_letters = 0
@@ -53,13 +54,18 @@ class Bank:
 
     def web(self, request: httpx.Request) -> httpx.Response:
         with self._turn:
-            if self.expired:
-                raise httpx.ConnectError("certificate verify failed: certificate has expired (_ssl.c:1081)")
-            if self.waiting >= CONNECTIONS:
-                return httpx.Response(503, json={"error": "unavailable"})
-            if request.method == "GET":
-                return self._show(request.url.path.rpartition("/")[2])
-            return self._take(request.content)
+            answer = self._answer(request)
+            self.errors += answer.is_server_error
+            return answer
+
+    def _answer(self, request: httpx.Request) -> httpx.Response:
+        if self.expired:
+            raise httpx.ConnectError("certificate verify failed: certificate has expired (_ssl.c:1081)")
+        if self.waiting >= CONNECTIONS:
+            return httpx.Response(503, json={"error": "unavailable"})
+        if request.method == "GET":
+            return self._show(request.url.path.rpartition("/")[2])
+        return self._take(request.content)
 
     def _show(self, what: str) -> httpx.Response:
         if what != "documents":

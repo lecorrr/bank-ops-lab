@@ -6,6 +6,7 @@ import re
 import time
 import uuid
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import oracledb
@@ -18,6 +19,7 @@ from bodrill.oracle import COPY, JOB, Database
 from .conftest import required_env
 
 PAYER = "UA323999990000000002600100002"
+ZABBIX_QUERIES = REPO / "infra/ansible/roles/oracle_checks/files"
 RUNBOOKS = [path for path in sorted((REPO / "docs/runbooks").glob("*.md")) if "```sql" in path.read_text()]
 RESOURCE_BUSY = 54
 NO_ROOM_FOR_TABLE, NO_ROOM_FOR_INDEX = 1653, 1654
@@ -99,6 +101,37 @@ class Dba:
         return int(row[0])
 
 
+class Zabbix:
+    """The lab's own checks, asked as the monitoring user in the root container, where Zabbix asks them."""
+
+    def __init__(self, address: str, password: str) -> None:
+        self._dsn = f"{address}/FREE"
+        self._password = password
+
+    def ask(self, query: str) -> dict[str, object]:
+        text = (ZABBIX_QUERIES / f"{query}.sql").read_text(encoding="utf-8")
+        with (
+            oracledb.connect(user="c##zabbix_mon", password=self._password, dsn=self._dsn) as connection,
+            connection.cursor() as cursor,
+        ):
+            cursor.execute(text)
+            names = [column.name for column in cursor.description or ()]
+            (row,) = cursor.fetchall()
+            return dict(zip(names, row, strict=True))
+
+    def ask_until(self, query: str, column: str, wanted: object, within_s: float = 60) -> dict[str, object]:
+        deadline = time.monotonic() + within_s
+        while (answer := self.ask(query))[column] != wanted and time.monotonic() < deadline:
+            time.sleep(1)
+        return answer
+
+
+@pytest.fixture(scope="module")
+def zabbix() -> Zabbix:
+    address, _, _ = required_env("TEST_ORACLE_DSN").partition("/")
+    return Zabbix(address, required_env("TEST_ORACLE_ZABBIX_PASSWORD"))
+
+
 @pytest.fixture(scope="module")
 def dba() -> Dba:
     return Dba(required_env("TEST_ORACLE_DSN"), required_env("TEST_ORACLE_SYSTEM_PASSWORD"))
@@ -134,15 +167,40 @@ def test_a_job_keeps_the_documents_until_it_is_ended(database: Database, dba: Db
     assert database.release_documents() == []
 
 
+def test_zabbix_names_the_job_that_everybody_waits_for(database: Database, dba: Dba, zabbix: Zabbix) -> None:
+    nobody = {"WAITING": 0, "LONGEST_SECONDS": 0, "IN_FRONT": "nobody"}
+    dba.submit(1)  # from here on the client and its account are there, and two uploads do not both add them
+    assert zabbix.ask("lock_waits") == nobody
+
+    database.hold_documents(within_s=600)
+    with ThreadPoolExecutor() as clients:
+        uploads = [clients.submit(dba.submit, 1) for _ in range(2)]
+        try:
+            waits = zabbix.ask_until("lock_waits", "WAITING", len(uploads))
+        finally:
+            database.release_documents()
+        assert all(upload.result(timeout=60) for upload in uploads)
+    assert waits["WAITING"] == len(uploads)
+    assert re.fullmatch(
+        rf"2 in BOTEST behind the job {JOB} \(session \d+,\d+\), which holds DOCUMENTS exclusively",
+        str(waits["IN_FRONT"]),
+    )
+    assert zabbix.ask_until("lock_waits", "WAITING", 0) == nobody
+
+
 def test_a_full_tablespace_takes_no_payments_until_it_has_room(
-    database: Database, dba: Dba, facts: dict[str, str]
+    database: Database, dba: Dba, facts: dict[str, str], zabbix: Zabbix
 ) -> None:
     before = dba.growth()
     dba.submit(1)
     assert database.free_share() > 0.1
+    assert zabbix.ask("fixed_data_files") == {"FILES": 0, "NAMES": "none"}
 
     database.fill(facts)
     assert database.free_share() < 0.05
+    fixed = zabbix.ask("fixed_data_files")
+    assert fixed["FILES"] == 1
+    assert re.fullmatch(rf"BOTEST USERS, file {facts['file_id']} with \d+ MB", str(fixed["NAMES"]))
     refused = 0
     for _ in range(100):
         try:

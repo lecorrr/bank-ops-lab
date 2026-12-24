@@ -16,6 +16,11 @@ api:
 ping:
   entryPoint: traefik
 
+# Requests by their answer, which Zabbix reads through the host's agent.
+metrics:
+  prometheus:
+    entryPoint: traefik
+
 providers:
   consulCatalog:
     exposedByDefault: false

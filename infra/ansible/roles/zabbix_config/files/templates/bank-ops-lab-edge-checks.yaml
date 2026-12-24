@@ -7,17 +7,53 @@ zabbix_export:
     - uuid: be234932ba4f4e908c55110b9067809c
       template: 'bank-ops-lab edge checks'
       name: 'bank-ops-lab edge checks'
-      description: 'What a client gets through the lab''s TLS edge: the readiness of bo-web and of the back office, and the days left on the edge certificate. The edge host''s agent runs the checks; see roles/edge_checks.'
+      description: 'What a client gets through the lab''s TLS edge: the readiness of bo-web and of the back office, the share of requests that end with an error, and the days left on the edge certificate. The edge host''s agent runs the checks; see roles/edge_checks.'
       groups:
         - name: Templates/bank-ops-lab
       items:
+        - uuid: 2c1a32560a5b41fcbc2e2dafaefdbb24
+          name: 'Edge: answer of back office'
+          type: ZABBIX_ACTIVE
+          key: bankops.edge.backoffice
+          history: '0'
+          value_type: TEXT
+          trends: '0'
+          description: 'GET https://<back office host>/backoffice/health/ready through this edge''s Nginx and Traefik, under the public name and with the certificate verified against the lab CA: the status and why it is not 200. Run by roles/edge_checks.'
+          timeout: 15s
+          tags:
+            - tag: component
+              value: edge
+        - uuid: 40d84c51b4784e6889ec16a49337966c
+          name: 'Edge: back office, why it is not ready'
+          type: DEPENDENT
+          key: bankops.edge.backoffice.reason
+          delay: '0'
+          history: 7d
+          value_type: CHAR
+          trends: '0'
+          description: 'Why the check did not get a 200, in a client''s words: an HTTP status, "certificate has expired", "Connection refused", no answer in time. Empty while it does.'
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.reason
+          master_item:
+            key: bankops.edge.backoffice
+          tags:
+            - tag: component
+              value: edge
         - uuid: 7dfb433a59454b83bf455bbd4f5152c3
           name: 'Edge: back office readiness (HTTP status)'
-          type: ZABBIX_ACTIVE
+          type: DEPENDENT
           key: bankops.edge.backoffice.status
+          delay: '0'
           history: 7d
-          description: 'HTTP status of GET https://<back office host>/backoffice/health/ready through this edge''s Nginx and Traefik, under the public name and with the certificate verified against the lab CA; 0 when the connection or the certificate check fails. Run by roles/edge_checks.'
-          timeout: 15s
+          description: 'HTTP status of the readiness check through this edge''s Nginx and Traefik; 0 when the connection or the certificate check fails.'
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.status
+          master_item:
+            key: bankops.edge.backoffice
           tags:
             - tag: component
               value: edge
@@ -25,11 +61,11 @@ zabbix_export:
             - uuid: b4ab662f2d7f42fc9942415152e0ac27
               expression: 'count(/bank-ops-lab edge checks/bankops.edge.backoffice.status,#3,"ne","200")=3'
               name: 'The back office does not answer through the edge'
-              event_name: 'The back office does not answer through the edge (status {ITEM.LASTVALUE})'
+              event_name: 'The back office does not answer through the edge: {?last(//bankops.edge.backoffice.reason)}'
               url_name: Runbook
               url: '{$BANKOPS.RUNBOOKS}/bo-web-down.md'
               priority: AVERAGE
-              description: 'The last three checks, a minute apart, got no 200 from the back office''s readiness through the edge. Status 0 means no connection or a certificate that failed to verify.'
+              description: 'The last three checks, a minute apart, got no 200 from the readiness of the back office through the edge. A 503 means that Traefik has no node that is ready, and anything else that is no HTTP status concerns the way to it: Nginx, its certificate, Traefik.'
               tags:
                 - tag: scope
                   value: availability
@@ -56,13 +92,93 @@ zabbix_export:
               tags:
                 - tag: scope
                   value: notice
+        - uuid: 4785328bb4c24614bc82149de6e73ae8
+          name: 'Edge: requests'
+          type: DEPENDENT
+          key: bankops.edge.requests
+          delay: '0'
+          description: 'Requests that Traefik has answered since the check before, whatever the answer.'
+          preprocessing:
+            - type: PROMETHEUS_PATTERN
+              parameters:
+                - 'traefik_entrypoint_requests_total{entrypoint="web"}'
+                - function
+                - sum
+              error_handler: CUSTOM_VALUE
+              error_handler_params: '0'
+            - type: SIMPLE_CHANGE
+              parameters:
+                - ''
+          master_item:
+            key: 'web.page.get[127.0.0.1,/metrics,9000]'
+          tags:
+            - tag: component
+              value: edge
+        - uuid: 019f7ed8c2454628b84462aebc875db6
+          name: 'Edge: requests that ended with a 5xx'
+          type: DEPENDENT
+          key: bankops.edge.requests.failed
+          delay: '0'
+          description: 'Requests since the check before that ended with an error of the bank''s side, from an application or from Traefik itself.'
+          preprocessing:
+            - type: PROMETHEUS_PATTERN
+              parameters:
+                - 'traefik_entrypoint_requests_total{entrypoint="web",code=~"5.."}'
+                - function
+                - sum
+              error_handler: CUSTOM_VALUE
+              error_handler_params: '0'
+            - type: SIMPLE_CHANGE
+              parameters:
+                - ''
+          master_item:
+            key: 'web.page.get[127.0.0.1,/metrics,9000]'
+          tags:
+            - tag: component
+              value: edge
+        - uuid: 1ec876aba0af4cb4ac817d4b85a22f6e
+          name: 'Edge: answer of bo-web'
+          type: ZABBIX_ACTIVE
+          key: bankops.edge.web
+          history: '0'
+          value_type: TEXT
+          trends: '0'
+          description: 'GET https://<web host>/bo-web/health/ready through this edge''s Nginx and Traefik, under the public name and with the certificate verified against the lab CA: the status and why it is not 200. Run by roles/edge_checks.'
+          timeout: 15s
+          tags:
+            - tag: component
+              value: edge
+        - uuid: d6f8f36ee94f4b9aa1fa0f4f3157fc6d
+          name: 'Edge: bo-web, why it is not ready'
+          type: DEPENDENT
+          key: bankops.edge.web.reason
+          delay: '0'
+          history: 7d
+          value_type: CHAR
+          trends: '0'
+          description: 'Why the check did not get a 200, in a client''s words: an HTTP status, "certificate has expired", "Connection refused", no answer in time. Empty while it does.'
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.reason
+          master_item:
+            key: bankops.edge.web
+          tags:
+            - tag: component
+              value: edge
         - uuid: d9128a9efdca4bf1942ad05b7faa7064
           name: 'Edge: bo-web readiness (HTTP status)'
-          type: ZABBIX_ACTIVE
+          type: DEPENDENT
           key: bankops.edge.web.status
+          delay: '0'
           history: 7d
-          description: 'HTTP status of GET https://<web host>/bo-web/health/ready through this edge''s Nginx and Traefik, under the public name and with the certificate verified against the lab CA; 0 when the connection or the certificate check fails. Run by roles/edge_checks.'
-          timeout: 15s
+          description: 'HTTP status of the readiness check through this edge''s Nginx and Traefik; 0 when the connection or the certificate check fails.'
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.status
+          master_item:
+            key: bankops.edge.web
           tags:
             - tag: component
               value: edge
@@ -70,15 +186,55 @@ zabbix_export:
             - uuid: ad9eb0c8c51d40c6912edd95bffd8adf
               expression: 'count(/bank-ops-lab edge checks/bankops.edge.web.status,#3,"ne","200")=3'
               name: 'bo-web does not answer through the edge'
-              event_name: 'bo-web does not answer through the edge (status {ITEM.LASTVALUE})'
+              event_name: 'bo-web does not answer through the edge: {?last(//bankops.edge.web.reason)}'
               url_name: Runbook
               url: '{$BANKOPS.RUNBOOKS}/bo-web-down.md'
               priority: HIGH
-              description: 'The last three checks, a minute apart, got no 200 from bo-web''s readiness through the edge. Status 0 means no connection or a certificate that failed to verify.'
+              description: 'The last three checks, a minute apart, got no 200 from the readiness of bo-web through the edge. A 503 means that Traefik has no node that is ready, and anything else that is no HTTP status concerns the way to it: Nginx, its certificate, Traefik.'
               tags:
                 - tag: scope
                   value: availability
+        - uuid: 136ab1ca90bf4d85aed0ea6b950b56a0
+          name: 'Edge: metrics of Traefik'
+          type: ZABBIX_ACTIVE
+          key: 'web.page.get[127.0.0.1,/metrics,9000]'
+          history: '0'
+          value_type: TEXT
+          trends: '0'
+          description: 'What Traefik counts, in the format of Prometheus (roles/traefik).'
+          preprocessing:
+            - type: REGEX
+              parameters:
+                - '\r?\n\r?\n([\s\S]*)'
+                - \1
+          timeout: 15s
+          tags:
+            - tag: component
+              value: edge
       macros:
         - macro: '{$BANKOPS.EDGE.CERT.DAYS.WARN}'
           value: '21'
           description: 'Warn when the edge certificate has fewer days left than this. The renewal begins at 30, so it has failed for more than a week by then.'
+        - macro: '{$BANKOPS.EDGE.ERRORS.MIN}'
+          value: '5'
+          description: 'Fewer errors than this in five minutes raise no problem, whatever their share.'
+        - macro: '{$BANKOPS.EDGE.ERRORS.PCT.MAX}'
+          value: '5'
+          description: 'The share of requests, in percent, that may end with a 5xx.'
+  triggers:
+    - uuid: bd652cdd45a74039971d36cd4e53fb1f
+      expression: 'sum(/bank-ops-lab edge checks/bankops.edge.requests.failed,5m)>={$BANKOPS.EDGE.ERRORS.MIN} and sum(/bank-ops-lab edge checks/bankops.edge.requests.failed,5m)*100>{$BANKOPS.EDGE.ERRORS.PCT.MAX}*sum(/bank-ops-lab edge checks/bankops.edge.requests,5m)'
+      name: 'Clients get errors'
+      event_name: 'Clients get errors: {?sum(//bankops.edge.requests.failed,5m)} of {?sum(//bankops.edge.requests,5m)} requests in 5 minutes'
+      url_name: Runbook
+      url: '{$BANKOPS.RUNBOOKS}/bad-release.md'
+      priority: HIGH
+      description: 'More than {$BANKOPS.EDGE.ERRORS.PCT.MAX}% of the requests of the last five minutes ended with a 5xx, although bo-web and the back office answer that they are ready. Kibana has the requests by their path, and the log of the application has the reason.'
+      dependencies:
+        - name: 'bo-web does not answer through the edge'
+          expression: 'count(/bank-ops-lab edge checks/bankops.edge.web.status,#3,"ne","200")=3'
+        - name: 'The back office does not answer through the edge'
+          expression: 'count(/bank-ops-lab edge checks/bankops.edge.backoffice.status,#3,"ne","200")=3'
+      tags:
+        - tag: scope
+          value: availability

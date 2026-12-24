@@ -1,0 +1,49 @@
+zabbix_export:
+  version: '7.0'
+  template_groups:
+    - uuid: 278558a655954118a1440be22169c91a
+      name: Templates/bank-ops-lab
+  templates:
+    - uuid: 85ced0f7c7d8476e867cb834b7471305
+      template: 'bank-ops-lab RabbitMQ checks'
+      name: 'bank-ops-lab RabbitMQ checks'
+      description: 'The dead-letter queue of B2, read through the management API of the cluster. A message there is one that B2 could not read or process, and nothing takes it out by itself, so the first one is a problem already. The macros {$RABBITMQ.API.*} are those of Zabbix''s RabbitMQ templates.'
+      groups:
+        - name: Templates/bank-ops-lab
+      items:
+        - uuid: 9baff39e6ed14725bb810a3d64283822
+          name: 'RabbitMQ: messages in the dead-letter queue'
+          type: HTTP_AGENT
+          key: bankops.rabbitmq.dead_letters
+          delay: 30s
+          authtype: BASIC
+          username: '{$RABBITMQ.API.USER}'
+          password: '{$RABBITMQ.API.PASSWORD}'
+          description: 'Messages that lie in {$BANKOPS.RABBITMQ.DEAD_LETTERS}, whether anybody has looked at them or not.'
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.messages
+          url: '{$RABBITMQ.API.SCHEME}://{$RABBITMQ.API.CLUSTER_HOST}:{$RABBITMQ.API.PORT}/api/queues/{$BANKOPS.RABBITMQ.VHOST}/{$BANKOPS.RABBITMQ.DEAD_LETTERS}'
+          tags:
+            - tag: component
+              value: queue
+          triggers:
+            - uuid: 89d9960b9ae9480998d4da79418fed10
+              expression: 'last(/bank-ops-lab RabbitMQ checks/bankops.rabbitmq.dead_letters)>0'
+              name: 'RabbitMQ: B2 has given a message up'
+              event_name: 'RabbitMQ: B2 has given a message up, {ITEM.LASTVALUE} in {$BANKOPS.RABBITMQ.DEAD_LETTERS}'
+              url_name: Runbook
+              url: '{$BANKOPS.RUNBOOKS}/stuck-payment.md'
+              priority: HIGH
+              description: 'B2 could not read the message, or failed on it time after time, and its payment does not move on by itself. The log of the environment''s b2-worker says which payment and why.'
+              tags:
+                - tag: scope
+                  value: availability
+      macros:
+        - macro: '{$BANKOPS.RABBITMQ.DEAD_LETTERS}'
+          value: b2.dead-letter
+          description: 'The queue in which RabbitMQ keeps what B2 has given up.'
+        - macro: '{$BANKOPS.RABBITMQ.VHOST}'
+          value: bo
+          description: 'The virtual host of the lab''s queues.'

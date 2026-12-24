@@ -1,0 +1,145 @@
+zabbix_export:
+  version: '7.0'
+  template_groups:
+    - uuid: 278558a655954118a1440be22169c91a
+      name: Templates/bank-ops-lab
+  templates:
+    - uuid: c81e728ec824468ead43e7a9cb47dc71
+      template: 'bank-ops-lab Oracle checks'
+      name: 'bank-ops-lab Oracle checks'
+      description: 'What Zabbix''s own Oracle template leaves open: who is in front when sessions wait for a lock, and whether the data files behind the application may grow. Two queries that mon01''s agent runs; see roles/oracle_checks.'
+      groups:
+        - name: Templates/bank-ops-lab
+      items:
+        - uuid: 06d4df59ac6f468f8c077cf60df341ef
+          name: 'Oracle: data files of Business Online that may not grow'
+          type: DEPENDENT
+          key: bankops.oracle.files.fixed
+          delay: '0'
+          description: 'How many of the data files behind the application''s tables have AUTOEXTEND off or have reached their maximum.'
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - '$[0].FILES'
+          master_item:
+            key: 'oracle.custom.query["{$ORACLE.CONNSTRING}","","","",fixed_data_files]'
+          tags:
+            - tag: component
+              value: tablespace
+          triggers:
+            - uuid: ca9743be9ccc4c908fb3101eb5eb83fd
+              expression: 'last(/bank-ops-lab Oracle checks/bankops.oracle.files.fixed)>0'
+              name: 'Oracle: A data file of Business Online may not grow'
+              event_name: 'Oracle: A data file of Business Online may not grow: {?last(//bankops.oracle.files.fixed.names)}'
+              url_name: Runbook
+              url: '{$BANKOPS.RUNBOOKS}/tablespace-full.md'
+              priority: AVERAGE
+              description: 'AUTOEXTEND is off for the file, or it is as large as it may get. Uploads are refused as soon as the room in it is used up.'
+              tags:
+                - tag: scope
+                  value: capacity
+        - uuid: 4fff3ad598e3437285492d07d1a02f71
+          name: 'Oracle: data files that may not grow, by name'
+          type: DEPENDENT
+          key: bankops.oracle.files.fixed.names
+          delay: '0'
+          value_type: CHAR
+          trends: '0'
+          description: 'Their database, tablespace, number and size.'
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - '$[0].NAMES'
+          master_item:
+            key: 'oracle.custom.query["{$ORACLE.CONNSTRING}","","","",fixed_data_files]'
+          tags:
+            - tag: component
+              value: tablespace
+        - uuid: 236c300f90d24590bb20d4bedf6f6ca4
+          name: 'Oracle: who is in front of the sessions that wait for a lock'
+          type: DEPENDENT
+          key: bankops.oracle.locks.in_front
+          delay: '0'
+          value_type: CHAR
+          trends: '0'
+          description: 'For each queue its length, the database, and the session in front with what it runs and holds.'
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - '$[0].IN_FRONT'
+          master_item:
+            key: 'oracle.custom.query["{$ORACLE.CONNSTRING}","","","",lock_waits]'
+          tags:
+            - tag: component
+              value: locks
+        - uuid: 4f4777a588914024bda0c79336b357ec
+          name: 'Oracle: longest wait for a lock'
+          type: DEPENDENT
+          key: bankops.oracle.locks.longest
+          delay: '0'
+          units: s
+          description: 'How long the session that has waited longest for a lock has done so; 0 when none waits.'
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - '$[0].LONGEST_SECONDS'
+          master_item:
+            key: 'oracle.custom.query["{$ORACLE.CONNSTRING}","","","",lock_waits]'
+          tags:
+            - tag: component
+              value: locks
+          triggers:
+            - uuid: 66865eb989034b87b6c01b02b6b4da35
+              expression: 'last(/bank-ops-lab Oracle checks/bankops.oracle.locks.longest)>{$BANKOPS.LOCK.WAIT.MAX}'
+              name: 'Oracle: Sessions wait for a lock for over {$BANKOPS.LOCK.WAIT.MAX}'
+              event_name: 'Oracle: Sessions wait for a lock, {?last(//bankops.oracle.locks.in_front)}'
+              url_name: Runbook
+              url: '{$BANKOPS.RUNBOOKS}/database-locks.md'
+              priority: HIGH
+              description: 'Nothing in the lab holds a lock for longer than a moment. An upload that waits keeps its database connection, and 20 of them take a node of bo-web out. The problem names the session in front, which is the one to look at.'
+              tags:
+                - tag: scope
+                  value: availability
+        - uuid: af4950f79cea4c6da15c6abd9e8809af
+          name: 'Oracle: sessions that wait for a lock'
+          type: DEPENDENT
+          key: bankops.oracle.locks.waiting
+          delay: '0'
+          description: 'Sessions whose current wait is for a lock of another session.'
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - '$[0].WAITING'
+          master_item:
+            key: 'oracle.custom.query["{$ORACLE.CONNSTRING}","","","",lock_waits]'
+          tags:
+            - tag: component
+              value: locks
+        - uuid: ee530ea5ac1e4cf09cf1b8f4d957a624
+          name: 'Oracle: data files that may not grow'
+          key: 'oracle.custom.query["{$ORACLE.CONNSTRING}","","","",fixed_data_files]'
+          delay: 5m
+          history: '0'
+          value_type: TEXT
+          trends: '0'
+          description: 'One row with FILES and NAMES. Read by mon01''s agent in the root container (roles/oracle_checks).'
+          timeout: 30s
+          tags:
+            - tag: component
+              value: tablespace
+        - uuid: 8c072c6b48e04d7bb0b53f4089d97d67
+          name: 'Oracle: waits for locks'
+          key: 'oracle.custom.query["{$ORACLE.CONNSTRING}","","","",lock_waits]'
+          delay: 30s
+          history: '0'
+          value_type: TEXT
+          trends: '0'
+          description: 'One row with WAITING, LONGEST_SECONDS and IN_FRONT. Read by mon01''s agent in the root container (roles/oracle_checks).'
+          timeout: 30s
+          tags:
+            - tag: component
+              value: locks
+      macros:
+        - macro: '{$BANKOPS.LOCK.WAIT.MAX}'
+          value: 30s
+          description: 'A session that waits for a lock for longer than this is an incident.'

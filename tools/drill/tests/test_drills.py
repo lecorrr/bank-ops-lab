@@ -119,6 +119,12 @@ def test_the_clients_file_comes_with_the_ticket(desk: Desk, bank: Bank) -> None:
         desk.access.client.upload(file.read_bytes())
 
 
+def test_the_client_has_tried_several_times_before_there_is_a_ticket(desk: Desk, bank: Bank) -> None:
+    desk.drills.start("list-fails")
+
+    assert bank.errors >= 5
+
+
 def test_the_check_waits_for_the_load_balancer(desk: Desk, monkeypatch: pytest.MonkeyPatch) -> None:
     desk.drills.start("list-fails")
     desk.access.releases.roll_back(desk.access.log)

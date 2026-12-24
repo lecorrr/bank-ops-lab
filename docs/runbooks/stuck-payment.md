@@ -9,8 +9,9 @@ A payment passes four stages, and each has one part of the lab that moves it on:
 | `MANUAL` | an operator in the back office | none, this is normal |
 | `ACCEPTED` | the worker again, which posts it to core banking | the same worker, and `cbs-sim-prod` |
 
-Zabbix alerts when the oldest one of a stage has waited for more than five minutes. It also alerts when a
-queue has held messages for that long, which for `b2.dead-letter` means that one waits for a person.
+Zabbix alerts when the oldest one of a stage has waited for more than five minutes, and when a queue has held
+messages for that long. The first message in `b2.dead-letter` raises an alert at once, "B2 has given a message up",
+because nothing takes it out again but a person.
 
 ## Is it one payment or all of them
 

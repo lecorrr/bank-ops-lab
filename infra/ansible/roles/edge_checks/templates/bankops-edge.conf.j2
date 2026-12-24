@@ -1,5 +1,5 @@
 # Managed by Ansible (bank-ops-lab): what a client of the {{ bo_env }} environment gets from this
 # edge, for the template "bank-ops-lab edge checks".
-UserParameter=bankops.edge.web.status,{{ edge_checks_script }} status {{ edge_checks_web_host }} /bo-web/health/ready
-UserParameter=bankops.edge.backoffice.status,{{ edge_checks_script }} status {{ edge_checks_backoffice_host }} /backoffice/health/ready
+UserParameter=bankops.edge.web,{{ edge_checks_script }} get {{ edge_checks_web_host }} /bo-web/health/ready
+UserParameter=bankops.edge.backoffice,{{ edge_checks_script }} get {{ edge_checks_backoffice_host }} /backoffice/health/ready
 UserParameter=bankops.edge.cert.days,{{ edge_checks_script }} cert-days {{ edge_checks_web_host }}

@@ -2,28 +2,28 @@
 
 Zabbix asks each edge once a minute for the readiness of bo-web and of the back office, under the public
 name and with the certificate verified, as a client would. After three answers other than 200 it alerts,
-and the alert ends with the last status.
+and the alert ends with the reason.
 
-## What the status says
+## What the reason says
 
-| Status | Where to look |
+| Reason | Where to look |
 |---|---|
-| 0 | no connection, or no answer within five seconds: Nginx is down, or its certificate does not verify |
-| 404, 503 | Nginx and Traefik work, and Traefik has no node that is ready |
-| 502, 504 | a node counts as ready and does not answer: look at its WildFly |
+| certificate has expired, or anything else about a certificate | [edge-certificate.md](edge-certificate.md) |
+| Connection refused, no answer within 5 seconds | Nginx is down or hangs |
+| HTTP status 404 or 503 | Nginx and Traefik work, and Traefik has no node that is ready |
+| HTTP status 502 or 504 | a node counts as ready and does not answer: look at its WildFly |
 
 A client can get two more. 429 means more than 20 requests a second from one address, and 504 for an upload
 means that it waited longer than 30 seconds, most likely for a lock in the database.
 
-## Status 0
+## Nginx does not answer
 
 ```bash
 curl -v --cacert ~/.local/share/bank-ops-lab/pki/ca.crt https://bo.localhost:8443/bo-web/health/ready
 podman exec edge01 systemctl status nginx
 ```
 
-A certificate that does not verify: [edge-certificate.md](edge-certificate.md). An Nginx that does not
-start says why in `podman exec edge01 nginx -t`.
+An Nginx that does not start says why in `podman exec edge01 nginx -t`.
 
 ## No node is ready
 

@@ -12,6 +12,11 @@ What the postmortems ask for.
 - `make smoke` sends its file a second time and wants the same payments back, so a deployment does too.
   The bad release of the drills has another fault now, `list-fails`, and in `no-connection` the timer
   is off as well.
+- Alerts name the cause. "bo-web does not answer through the edge" ends with the reason that a client's
+  program shows, such as certificate has expired. "Oracle: Sessions wait for a lock" names the session in
+  front, what it runs and what it holds, within a minute instead of five.
+- New alerts for what only a client noticed before: a share of requests that end with an error, a data
+  file of the application that may not grow any more, and the first message in `b2.dead-letter`.
 
 ## 0.5.0 - 2026-12-24
 

@@ -3,6 +3,10 @@
 A release passes when both applications answer, a payment goes through, and its file, sent a second time, brings
 the same payment back. Everything else in it can still be broken, and then a client finds out first.
 
+Zabbix: "Clients get errors" counts the answers of 500 and above at the edge, and comes when they are more than 5%
+of the last five minutes while bo-web and the back office are ready. It can have other reasons than a release, and
+the log of the application has the right one.
+
 ## Is it the release
 
 ```bash

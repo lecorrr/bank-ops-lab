@@ -15,10 +15,13 @@ oracle_checks_sessions: >-
 oracle_checks_pdbs: "{{ bo_environments.values() | map(attribute='oracle_pdb') | list }}"
 # What a run asks the agent before Zabbix does: two of Zabbix's Oracle template checks, with the
 # same parameters as its keys (the session's name, then an empty user, password and service,
-# which the plugin takes from the session), and the workflow query in each pluggable database.
+# which the plugin takes from the session), the lab's queries of the root, and the workflow query in
+# each pluggable database.
 oracle_checks_tests: >-
   {%- set keys = ['oracle.version["' ~ zabbix_oracle_session ~ '","","",""]',
-                  'oracle.ts.discovery["' ~ zabbix_oracle_session ~ '","","",""]'] -%}
+                  'oracle.ts.discovery["' ~ zabbix_oracle_session ~ '","","",""]',
+                  'oracle.custom.query["' ~ zabbix_oracle_session ~ '","","","",lock_waits]',
+                  'oracle.custom.query["' ~ zabbix_oracle_session ~ '","","","",fixed_data_files]'] -%}
   {%- for session in zabbix_oracle_pdb_sessions.values() -%}
   {%-   set _ = keys.append('oracle.custom.query["' ~ session ~ '","","","",workflow_backlog]') -%}
   {%- endfor -%}

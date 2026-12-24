@@ -21,13 +21,14 @@
     mode: "0755"
 
 # The plugin reads its queries when the agent starts.
-- name: Give the agent the payment workflow query
+- name: Give the agent the lab's queries
   ansible.builtin.copy:
-    src: workflow_backlog.sql
-    dest: "{{ oracle_checks_queries_dir }}/workflow_backlog.sql"
+    src: "{{ item }}.sql"
+    dest: "{{ oracle_checks_queries_dir }}/{{ item }}.sql"
     owner: root
     group: root
     mode: "0644"
+  loop: [workflow_backlog, lock_waits, fixed_data_files]
   notify: Restart zabbix-agent2
 
 - name: Give the agent its sessions for the database
@@ -82,7 +83,7 @@
   vars:
     oracle_checks_incomplete: >-
       {%- set incomplete = [] -%}
-      {%- for result in oracle_checks_test.results if result.item.startswith('oracle.custom.query') -%}
+      {%- for result in oracle_checks_test.results if 'workflow_backlog' in result.item -%}
       {%-   if result.stdout | regex_findall('STAGE"[^"]*"([A-Z]+)"') | sort != oracle_checks_stages -%}
       {%-     set _ = incomplete.append(result.stdout) -%}
       {%-   endif -%}

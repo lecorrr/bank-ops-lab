@@ -3,7 +3,9 @@
 bo-web refuses files with 503 and "retry later", while everything that only reads still works. Its log
 ([how to read it](README.md#ways-in)) has ORA-01653 or ORA-01654: Oracle cannot extend a table or an index.
 
-Zabbix: "Tablespace utilization is too high" compares the size of the data files with the size they may grow
+Zabbix: "A data file of Business Online may not grow" comes within five minutes after somebody has stopped it from
+growing, and names the file. Clients notice nothing until the room in it is used up, so this is the alert that
+leaves time. "Tablespace utilization is too high" compares the size of the data files with the size they may grow
 to. The alerts with "from MAX" compare what is stored in them. When nothing at all is free, these can read 0%:
 Zabbix then finds no free extent to subtract.
 

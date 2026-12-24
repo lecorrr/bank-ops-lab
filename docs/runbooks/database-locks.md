@@ -5,12 +5,13 @@ database connection. Once all 20 connections of a node wait, its readiness check
 Traefik takes the node out. bo-web's log then says `IJ000453: Unable to get managed connection`, which is the
 effect and not the cause.
 
-Zabbix: "Oracle: Too many sessions locked", about five minutes after the first session began to wait. "bo-web
-does not answer through the edge", with status 404, comes two or three minutes before it.
+Zabbix: "Oracle: Sessions wait for a lock", about a minute after the first session began to wait. The alert names
+the session in front, what it is and what it holds, for example "40 in BOPROD behind the job BO_DAILY_STATEMENT
+(session 214,60233), which holds DOCUMENTS exclusively". With that in hand, go on to [Repair](#repair).
 
 ## Who waits, and for whom
 
-In the database (`make sql ENV=prod`, or `ENV=test`):
+Without the alert, or to see each session that waits, ask the database (`make sql ENV=prod`, or `ENV=test`):
 
 ```sql
 SELECT sid, username, event, seconds_in_wait, blocking_session, final_blocking_session

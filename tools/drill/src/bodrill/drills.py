@@ -20,6 +20,8 @@ from bodrill.records import Drill, Records, SavedFacts, State
 
 #: A fault shows at once, or something is not as the drill expects.
 _SHOWS_WITHIN_S = 60
+#: A client's program does not give up after one error, and Zabbix looks at how many there are.
+_TRIES = 5
 #: After a repair, Consul and Traefik take up to half a minute to send clients to a node again.
 _SERVES_WITHIN_S = 45
 _PAUSE_S = 5
@@ -60,6 +62,8 @@ class Drills:
             incident.begin(lab, facts)
             if not self._shows(incident, lab, facts):
                 raise DrillError("the fault does not show from the outside")
+            for _ in range(_TRIES):
+                _trouble(incident, lab, facts)
         except BaseException as failure:
             self.say("The incident did not come about. Putting everything back.")
             try:

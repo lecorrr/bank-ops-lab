@@ -61,5 +61,5 @@ refused it again.
       up no payments.
 - [ ] The relay sends an event again when its payment has waited for five minutes. The worker skips what is
       decided, so a second message does no harm, and a lost one repairs itself.
-- [ ] The alert for `b2.dead-letter` comes with the first message. Nothing leaves that queue by itself, so there is
+- [x] The alert for `b2.dead-letter` comes with the first message. Nothing leaves that queue by itself, so there is
       no reason to wait five minutes.

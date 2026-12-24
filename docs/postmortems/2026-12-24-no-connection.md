@@ -47,7 +47,7 @@ one would again depend on somebody's memory. Nginx reloaded and did not restart,
 
 ## What changes
 
-- [ ] The alert says why the edge does not answer. The check sees "certificate has expired" and passes on status
+- [x] The alert says why the edge does not answer. The check saw "certificate has expired" and passed on status
       0, the same as for a refused connection or a timeout.
 - [x] Certificates renew from a timer. Zabbix warned 30 days before the end, and then somebody had to read it and
       run two commands. Now it warns when the timer has not done it.
