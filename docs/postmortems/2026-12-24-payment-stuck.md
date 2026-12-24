@@ -57,9 +57,9 @@ refused it again.
 ## What changes
 
 - [x] The runbook looks into the queues and purges one from the terminal.
-- [ ] The worker ignores a field that it does not know, and logs it. A sender that is one version ahead then holds
+- [x] The worker ignores a field that it does not know, and logs it. A sender that is one version ahead then holds
       up no payments.
-- [ ] The relay sends an event again when its payment has waited for five minutes. The worker skips what is
+- [x] The relay sends an event again when its payment has not moved for three minutes. The worker skips what is
       decided, so a second message does no harm, and a lost one repairs itself.
 - [x] The alert for `b2.dead-letter` comes with the first message. Nothing leaves that queue by itself, so there is
       no reason to wait five minutes.

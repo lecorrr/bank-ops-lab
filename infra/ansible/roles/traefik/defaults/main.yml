@@ -1,3 +1,7 @@
 # Transports for servers behind TLS, whose certificates come from the lab CA: name -> server_name,
 # the name in the certificate. Consul's tags can name a transport but not define one.
 traefik_transports: {}
+# Routes that exist whether or not the catalog has an instance for them at the moment: name -> rule.
+# Without one, their clients get 503 and know that they can try again. 404 would say that what they
+# ask for is not there.
+traefik_known_routes: "{{ bo_routes }}"

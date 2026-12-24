@@ -37,8 +37,10 @@ The clock of the database is UTC, also in what it says about sessions and tables
 is two hours later, three in summer. Kibana has the logs of every part in one place. Its address and those of the
 other web interfaces are in [setup.md](../setup.md), section 6, with their logins.
 
-bo-web answers 503 for every error of the database and leaves the reason to its log. In prod it runs on app01 and
-app02, in test on test01. This prints what the database and the pool of connections have said, and how often:
+A 503 has two senders. `no available server` is what Traefik says while no node is ready:
+[bo-web-down.md](bo-web-down.md). An answer in JSON comes from bo-web, which says "unavailable" for every error of
+the database and leaves the reason to its log. In prod it runs on app01 and app02, in test on test01. This prints
+what the database and the pool of connections have said, and how often:
 
 ```bash
 podman exec app01 journalctl -u wildfly --since '-5 min' --no-pager -o cat |

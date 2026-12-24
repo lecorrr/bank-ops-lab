@@ -67,6 +67,12 @@ bo_environments:
 
 bo_env_names: "{{ bo_environments.keys() | list }}"
 
+# What clients and operators ask the edge of bo_env for, as Traefik's rules say it. The catalog has
+# these routes while an instance is ready, and the edge itself answers them while none is.
+bo_routes:
+  bo-web: "Host(`{{ bo_environments[bo_env].web_host }}`) && PathPrefix(`/bo-web/`)"
+  bo-backoffice: "Host(`{{ bo_environments[bo_env].backoffice_host }}`)"
+
 # Consul KV key that holds the B2 rule set, in each environment's own Consul cluster.
 consul_rules_key: bankops/b2/rules
 rabbitmq_vhost: bo

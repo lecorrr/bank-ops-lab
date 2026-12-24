@@ -1,0 +1,26 @@
+# Managed by Ansible (bank-ops-lab). What Consul's catalog cannot say.
+http:
+{% if traefik_transports %}
+  # The transports that its tags name as NAME@file.
+  serversTransports:
+{% for name, transport in traefik_transports.items() %}
+    {{ name }}:
+      serverName: {{ transport.server_name }}
+      rootCAs: [/etc/traefik/lab-ca.crt]
+{% endfor %}
+
+{% endif %}
+  # Every route of the catalog comes before these. A service has none there while no instance of it is
+  # ready, and a request then ends here: 503, no available server.
+  routers:
+{% for name, rule in traefik_known_routes.items() %}
+    {{ name }}-unavailable:
+      rule: "{{ rule }}"
+      entryPoints: [web]
+      priority: 1
+      service: unavailable
+{% endfor %}
+  services:
+    unavailable:
+      loadBalancer:
+        servers: []

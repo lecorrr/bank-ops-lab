@@ -42,25 +42,28 @@
   diff: false
   notify: Restart traefik
 
-# Traefik watches the file, so a change to it needs no restart.
-- name: Write the transports to servers behind TLS
+- name: Give Traefik the lab CA to verify servers behind TLS against
   when: traefik_transports | length > 0
-  block:
-    - name: Give Traefik the lab CA to verify them against
-      ansible.builtin.copy:
-        src: "{{ lab_state_dir }}/pki/ca.crt"
-        dest: /etc/traefik/lab-ca.crt
-        owner: root
-        group: traefik
-        mode: "0640"
+  ansible.builtin.copy:
+    src: "{{ lab_state_dir }}/pki/ca.crt"
+    dest: /etc/traefik/lab-ca.crt
+    owner: root
+    group: traefik
+    mode: "0640"
 
-    - name: Write the transports
-      ansible.builtin.template:
-        src: transports.yml.j2
-        dest: /etc/traefik/transports.yml
-        owner: root
-        group: traefik
-        mode: "0640"
+# Traefik watches the file, so a change to it needs no restart.
+- name: Write what the catalog cannot say
+  ansible.builtin.template:
+    src: dynamic.yml.j2
+    dest: /etc/traefik/dynamic.yml
+    owner: root
+    group: traefik
+    mode: "0640"
+
+- name: Remove the file that had the transports alone
+  ansible.builtin.file:
+    path: /etc/traefik/transports.yml
+    state: absent
 
 - name: Install the service unit
   ansible.builtin.template:

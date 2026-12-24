@@ -6,7 +6,7 @@ service {
   tags = [
     "bankops.env={{ bo_env }}",
     "traefik.enable=true",
-    "traefik.http.routers.bo-web-{{ bo_env }}.rule=Host(`{{ bo_environments[bo_env].web_host }}`) && PathPrefix(`/bo-web/`)",
+    "traefik.http.routers.bo-web-{{ bo_env }}.rule={{ bo_routes['bo-web'] }}",
     "traefik.http.routers.bo-web-{{ bo_env }}.entrypoints=web",
   ]
   meta = {

@@ -57,9 +57,9 @@ would also have broken off the 40 uploads, which now went through.
 
 ## What changes
 
-- [ ] An upload gives up after some seconds of waiting for the database and returns its connection. A lock then
+- [x] An upload gives up after some seconds of waiting for the database and returns its connection. A lock then
       stops the uploads and leaves the rest of bo-web alone.
-- [ ] A client gets 503 while no node is ready. 404 reads like "there is no such payment", and that invites
+- [x] A client gets 503 while no node is ready. 404 reads like "there is no such payment", and that invites
       somebody to send it again.
 - [x] The alert about locks names the session in front and what it holds.
 - [ ] The statement job reads in a read-only transaction. That gives it a consistent picture without any lock.

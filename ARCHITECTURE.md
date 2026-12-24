@@ -490,6 +490,10 @@ workflow does not allow.
   off gets its certificate from the first run that finds it on, and OKD's route from the next
   `make okd-up`. Zabbix watches the days that are left and not the timer, because an expired certificate
   is what clients run into, whatever the reason.
+- **A route stays when its last instance goes.** The catalog drops the route of a service that has no
+  instance ready, and Traefik then says 404: there is no such thing. A client that asks for a payment
+  must not hear that. So the edge has the same routes once more, in a file, with the lowest priority
+  and nobody behind them, and answers 503.
 - **Agents only connect out.** Zabbix agent 2 runs with an empty `Server`, so no host opens a
   port for monitoring, and every agent connection is TLS with a pre-shared key. A new host needs
   no work in Zabbix: autoregistration places it by its metadata. The exception is mon01's agent,

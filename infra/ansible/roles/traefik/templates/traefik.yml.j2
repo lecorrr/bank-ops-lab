@@ -30,10 +30,8 @@ providers:
     endpoint:
       address: "127.0.0.1:8500"
       token: "{{ lookup('ansible.builtin.file', lab_secret_prefix ~ bo_env ~ '-consul-traefik-secret') }}"
-{% if traefik_transports %}
   file:
-    filename: /etc/traefik/transports.yml
-{% endif %}
+    filename: /etc/traefik/dynamic.yml
 
 log:
   format: json

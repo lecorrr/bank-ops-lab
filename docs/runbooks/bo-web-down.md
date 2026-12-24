@@ -10,7 +10,7 @@ and the alert ends with the reason.
 |---|---|
 | certificate has expired, or anything else about a certificate | [edge-certificate.md](edge-certificate.md) |
 | Connection refused, no answer within 5 seconds | Nginx is down or hangs |
-| HTTP status 404 or 503 | Nginx and Traefik work, and Traefik has no node that is ready |
+| HTTP status 503 | Nginx and Traefik work, and Traefik has no node that is ready |
 | HTTP status 502 or 504 | a node counts as ready and does not answer: look at its WildFly |
 
 A client can get two more. 429 means more than 20 requests a second from one address, and 504 for an upload
