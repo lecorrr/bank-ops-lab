@@ -123,14 +123,26 @@ class Deployer:
                 raise ReleaseError(f"{failed}\n{before.name} is back on {environment}") from e
             return self._finish(started)
 
-    def rollback(self, environment: str) -> Deployment:
-        """Puts the release before the current one back."""
+    def rollback(self, environment: str, to: str | None = None) -> Deployment:
+        """Puts the release before the current one back. Right after another rollback that would be one step
+        further than the first one meant, so it has to be named."""
         with self._alone():
             current = self._require_current(environment)
             before = self._replaced_by(environment, current)
             if before is None:
                 raise ReleaseError(
                     f"{environment} started with {current.name}; there is no release before it"
+                )
+            last = self._environments.deployments(environment)[-1]
+            if to is None and last.action == "rollback":
+                raise ReleaseError(
+                    f"{environment} went back to {current.name} already, on"
+                    f" {last.started_at.astimezone():%Y-%m-%d %H:%M}. One more step back is"
+                    f" make rollback ENV={environment} RELEASE={before.name}"
+                )
+            if to not in (None, before.name):
+                raise ReleaseError(
+                    f"the release before {current.name} on {environment} is {before.name}, not {to}"
                 )
             return self._put_back(environment, before, current)
 

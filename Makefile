@@ -51,7 +51,7 @@ deploy: ## Install a release: make deploy ENV=test RELEASE=0.2.0, and once it pa
 
 rollback: ## Put the release before back: make rollback ENV=prod
 	$(named_env)
-	$(BO_RELEASE) rollback "$(ENV)"
+	$(BO_RELEASE) rollback "$(ENV)" $${RELEASE:+"$$RELEASE"}
 
 repair-schema: ## Let migrations go on after a failed one, whose changes you have undone: ENV=test
 	$(named_env)

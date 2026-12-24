@@ -18,6 +18,8 @@
   minute counts. The defaults of its template are four sessions and ten minutes.
 - [Postmortems](docs/postmortems) of two incidents of the lab: the desktop that froze when log01 started
   again, and the shutdowns that ended every database like a power cut.
+- `make rollback` right after another rollback does not go back further. One more step back needs the
+  name of the release, so that repeating the command by mistake takes no good release away.
 - b2-relay and b2-worker close their connection to RabbitMQ when they cannot start because an exchange
   is missing. What the open one left behind made a test in the pipeline fail now and then.
 - The examples with `curl` in the setup guide keep tokens and passwords off the command line.

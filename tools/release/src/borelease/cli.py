@@ -89,7 +89,7 @@ def _deploy(args: argparse.Namespace) -> None:
 
 
 def _rollback(args: argparse.Namespace) -> None:
-    done = _deployer().rollback(args.environment)
+    done = _deployer().rollback(args.environment, args.release)
     print(f"{args.environment} runs {done.release} again, instead of {done.replaces}")
 
 
@@ -151,6 +151,7 @@ def main(argv: list[str] | None = None) -> int:
 
     command = commands.add_parser("rollback", help="put the release before back")
     command.add_argument("environment", choices=ENVIRONMENTS)
+    command.add_argument("release", nargs="?", help="which one that is; needed right after another rollback")
     command.set_defaults(run=_rollback)
 
     command = commands.add_parser("status", help="what each environment runs, and the last deployments")

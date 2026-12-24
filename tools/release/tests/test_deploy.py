@@ -313,6 +313,48 @@ def test_an_interrupted_deployment_can_be_repeated_or_taken_back(
     ]
 
 
+def test_a_second_rollback_has_to_name_the_release(
+    deployer: Deployer, environments: Environments, store: Store, releases: Releases, new: Package
+) -> None:
+    deployer.deploy("test", new)
+    releases.build("0.3.0")
+    deployer.deploy("test", store.fetch("0.3.0"))
+    deployer.rollback("test")
+
+    # The same command again would take a good release away.
+    with pytest.raises(
+        ReleaseError,
+        match=r"test went back to 0\.2\.0 already, on 2026-12-28 \d\d:\d\d\. "
+        r"One more step back is make rollback ENV=test RELEASE=0\.1\.0$",
+    ):
+        deployer.rollback("test")
+    with pytest.raises(ReleaseError, match=r"the release before 0\.2\.0 on test is 0\.1\.0, not 0\.3\.0"):
+        deployer.rollback("test", "0.3.0")
+    assert runs(environments) == "0.2.0"
+
+    deployer.rollback("test", "0.1.0")
+    assert runs(environments) == "0.1.0"
+
+
+def test_a_deployment_that_was_taken_back_by_itself_is_not_taken_back_twice(
+    deployer: Deployer,
+    environments: Environments,
+    lab: FakeLab,
+    store: Store,
+    releases: Releases,
+    new: Package,
+) -> None:
+    deployer.deploy("test", new)
+    releases.build("0.3.0")
+    lab.failing = {"payment through 0.3.0 0.3.0 on test"}
+    with pytest.raises(ReleaseError, match=r"0\.2\.0 is back on test"):
+        deployer.deploy("test", store.fetch("0.3.0"))
+
+    with pytest.raises(ReleaseError, match=r"test went back to 0\.2\.0 already"):
+        deployer.rollback("test")
+    assert runs(environments) == "0.2.0"
+
+
 def test_a_rollback_that_is_interrupted_says_so(
     deployer: Deployer, environments: Environments, lab: FakeLab, new: Package
 ) -> None:

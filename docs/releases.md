@@ -91,6 +91,9 @@ stays as it is. That works because of one rule for migrations: **they only add**
 default, and nothing is renamed, retyped or dropped while the release before still uses it; that waits
 for a later release. The database tests check that the inserts of the release before still work.
 
+The same command again does not go back further. Whoever repeats it by mistake would take a good release away, so
+one more step back needs its name: `make rollback ENV=prod RELEASE=0.1.0`.
+
 A release that was taken back on test needs a new deployment there before prod accepts it again.
 
 ### When a migration fails
