@@ -87,4 +87,5 @@ pipeline does that on every push, and all of it again once a week, when nothing 
 
 ## Roadmap
 
-- What is still open in the [postmortems](docs/postmortems)
+- Backups of Oracle, and a restore of one every week that proves them
+- The lab rebuilt from this repository and a backup, with the time it takes

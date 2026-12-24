@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased
+
+Daily statements, and what the postmortems still asked for.
+
+- Business Online 1.0.0 gives every account a statement of each day
+  ([apps/CHANGELOG.md](apps/CHANGELOG.md)). The core banking simulator keeps the entries for it, and answers
+  for any day that is over.
+- `make sql` opens the database as `bo_support`, who can look at everything but the clients' tokens and change
+  nothing. What that user copies lies in a tablespace of its own that ends at 1 GB. The repairs of the runbooks
+  take `make dba`.
+- The pipeline looks for secrets in every commit, and for dangerous settings and known vulnerabilities in what
+  the lab is built from, on every push and once a week. `make scan` does the same here.
+- New alerts, each with its runbook: Oracle had not been shut down and had to recover, and statements have been
+  missing for half an hour.
+- When no node is ready, the edge's 503 tells a client when to ask again (`Retry-After`).
+- The two access logs on the hosts that only grew are rotated, and the last week stays.
+
 ## 0.6.0 - 2026-12-24
 
 What the postmortems ask for: a small cause stops less, an alert names the cause, and certificates and lost
