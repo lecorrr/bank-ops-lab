@@ -6,7 +6,7 @@ table that another session has locked waits for five seconds and gives up: bo-we
 in the back office wait as long as it takes, so payments stay as they are until the lock is gone.
 
 Zabbix: "Oracle: Tables of Business Online are locked", within a minute, whether or not somebody waits. The alert
-says what is locked and by whom, for example "DOCUMENTS exclusively by the job BO_DAILY_STATEMENT (session
+says what is locked and by whom, for example "DOCUMENTS exclusively by the job BO_MONTHLY_TOTALS (session
 214,60233) in BOPROD, and 3 wait". With that in hand, go on to [Repair](#repair).
 
 ## Who holds it
@@ -37,7 +37,8 @@ repair.
 
 ## Repair
 
-What the session is decides how to end it. Everything it has not committed is rolled back.
+What the session is decides how to end it. That takes the DBA (`make dba ENV=prod`), and everything the session
+has not committed is rolled back.
 
 - **A job** (`module` is `DBMS_SCHEDULER`, `action` its name; `username` is only who created it). What does it
   do, and does it come back?

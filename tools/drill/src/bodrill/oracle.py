@@ -16,9 +16,9 @@ import oracledb
 
 from bodrill.errors import DrillError, OracleError
 
-JOB = "BO_DAILY_STATEMENT"
+JOB = "BO_MONTHLY_TOTALS"
 COPY = "DOCUMENTS_COPY"
-#: The statement job keeps its lock this long, so a drill that nobody ends is over by itself.
+#: The job keeps its lock this long, so a drill that nobody ends is over by itself.
 _HOLD_MIN = 6 * 60
 
 # In the schema of the application, where a report on its tables belongs.
@@ -29,7 +29,7 @@ BEGIN
     job_type   => 'PLSQL_BLOCK',
     job_action => 'BEGIN LOCK TABLE bo_owner.documents IN EXCLUSIVE MODE; '
                   || 'FOR i IN 1 .. {_HOLD_MIN} LOOP DBMS_SESSION.SLEEP(60); END LOOP; END;',
-    comments   => 'Daily statement for the accounting department',
+    comments   => 'Totals of the month for the accounting department',
     enabled    => TRUE);
 END;"""
 _JOBS = "SELECT COUNT(*) FROM dba_scheduler_jobs WHERE owner = 'BO_OWNER' AND job_name = :job"
@@ -119,8 +119,8 @@ class Database:
     # The table that nobody else gets
 
     def hold_documents(self, within_s: float = 120) -> None:
-        """Starts the statement job and waits until it has the table. The lab's image lets one job run at a
-        time (JOB_QUEUE_PROCESSES=1), so one of Oracle's own may have to finish first."""
+        """Starts the job and waits until it has the table. The lab's image lets one job run at a time
+        (JOB_QUEUE_PROCESSES=1), so one of Oracle's own may have to finish first."""
         self._run(_START_JOB)
         deadline = time.monotonic() + within_s
         while not self.documents_are_held():

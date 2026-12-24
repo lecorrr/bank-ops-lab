@@ -29,10 +29,14 @@ back office's queue.
 ## Ways in
 
 ```bash
-make sql ENV=prod                                 # SQL*Plus in the environment's database
+make sql ENV=prod                                 # SQL*Plus in the environment's database, to look
+make dba ENV=prod                                 # the same as its DBA, for a repair
 podman exec -it app01 journalctl -u wildfly -f    # a service on a host
 journalctl --user -u b2-worker-prod -f            # a service on the desktop
 ```
+
+`make sql` reads the tables of Business Online and the dictionary, and changes nothing. A copy that you make there
+(`CREATE TABLE my_copy AS SELECT ...`) lies in a tablespace of its own, apart from the clients' tables.
 
 The clock of the database is UTC, also in what it says about sessions and tables. The logs have Kyiv time, which
 is two hours later, three in summer. Kibana has the logs of every part in one place. Its address and those of the

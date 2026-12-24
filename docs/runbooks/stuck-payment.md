@@ -93,8 +93,8 @@ them back. The header `x-death` names the queue they come from and the reason.
 ## Repair
 
 First the reason, for example a sender and a worker whose versions do not fit together. The relay then sends the
-event again when its next time has come. Empty `published_at`, and it does so within a second. It writes a new
-message from the database, so nothing of the broken one is used:
+event again when its next time has come. Empty `published_at` as the DBA (`make dba ENV=prod`), and it does so
+within a second. It writes a new message from the database, so nothing of the broken one is used:
 
 ```sql
 UPDATE bo_owner.document_events

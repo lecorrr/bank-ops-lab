@@ -1,5 +1,5 @@
--- What make sql runs first. The queries of the runbooks then print one row per line and moments with their
--- time, and the prompt says which database this is.
+-- What make sql and make dba run first. The queries of the runbooks then print one row per line and moments
+-- with their time, and the prompt says which database this is, and whether one is its DBA.
 SET LINESIZE 200 PAGESIZE 100 TAB OFF
 ALTER SESSION SET NLS_DATE_FORMAT = 'YYYY-MM-DD HH24:MI:SS';
 ALTER SESSION SET NLS_TIMESTAMP_TZ_FORMAT = 'YYYY-MM-DD HH24:MI:SS TZH:TZM';
@@ -25,7 +25,7 @@ COLUMN updated_at FORMAT A26
 COLUMN published_at FORMAT A26
 
 SET TERMOUT OFF
-COLUMN con_name NEW_VALUE console_of
-SELECT SYS_CONTEXT('USERENV', 'CON_NAME') AS con_name FROM dual;
+COLUMN console_of NEW_VALUE console_of
+SELECT SYS_CONTEXT('USERENV', 'CON_NAME') || DECODE(USER, 'SYS', ' as DBA') AS console_of FROM dual;
 SET TERMOUT ON
 SET SQLPROMPT "&console_of> "

@@ -28,15 +28,16 @@ NO_ROOM_FOR_TABLE, NO_ROOM_FOR_INDEX = 1653, 1654
 ORACLE = "oracle"
 
 
-class Dba:
-    """A second session, to look at what the drill has done."""
+class Session:
+    """One statement at a time, each as this user and in a transaction of its own that ends in a rollback."""
 
-    def __init__(self, dsn: str, password: str) -> None:
+    def __init__(self, dsn: str, user: str, password: str) -> None:
         self._dsn = dsn
+        self._user = user
         self._password = password
 
     def connect(self) -> oracledb.Connection:
-        connection = oracledb.connect(user="system", password=self._password, dsn=self._dsn)
+        connection = oracledb.connect(user=self._user, password=self._password, dsn=self._dsn)
         connection.current_schema = "BO_OWNER"
         return connection
 
@@ -48,6 +49,13 @@ class Dba:
             except oracledb.DatabaseError as e:
                 return int(e.args[0].code)
             return 0
+
+
+class Dba(Session):
+    """A second session, to look at what the drill has done."""
+
+    def __init__(self, dsn: str, password: str) -> None:
+        super().__init__(dsn, "system", password)
 
     def growth(self) -> list[tuple[object, ...]]:
         with self.connect() as connection, connection.cursor() as cursor:
@@ -146,6 +154,14 @@ def dba() -> Dba:
     return Dba(required_env("TEST_ORACLE_DSN"), required_env("TEST_ORACLE_SYSTEM_PASSWORD"))
 
 
+@pytest.fixture(scope="module")
+def support() -> Session:
+    """Who make sql opens a session as."""
+    return Session(
+        required_env("TEST_ORACLE_DSN"), "bo_support", required_env("TEST_ORACLE_SUPPORT_PASSWORD")
+    )
+
+
 @pytest.fixture
 def facts() -> dict[str, str]:
     return {}
@@ -240,14 +256,16 @@ def test_a_full_tablespace_takes_no_payments_until_it_has_room(
 
 
 @pytest.mark.parametrize("runbook", RUNBOOKS, ids=lambda path: path.stem)
-def test_what_a_runbook_asks_the_database_is_sql(dba: Dba, runbook: Path) -> None:
+def test_the_support_may_ask_what_a_runbook_asks(dba: Dba, support: Session, runbook: Path) -> None:
     blocks = re.findall(r"^ *```sql\n(.*?)^ *```", runbook.read_text(encoding="utf-8"), re.M | re.S)
     statements = [text.strip() for block in blocks for text in block.split(";")]
-    # The others end sessions or change data files, and need a number that only an incident has.
-    harmless = [text for text in statements if re.match(r"(SELECT|UPDATE)\b", text)]
+    questions = [text for text in statements if text.startswith("SELECT ")]
+    # The other repairs end sessions or change data files, and need a number that only an incident has.
+    updates = [text for text in statements if text.startswith("UPDATE ")]
 
-    assert harmless
-    assert {text: dba.refusal(text) for text in harmless} == dict.fromkeys(harmless, 0)
+    assert questions
+    assert {text: support.refusal(text) for text in questions} == dict.fromkeys(questions, 0)
+    assert {text: dba.refusal(text) for text in updates} == dict.fromkeys(updates, 0)
 
 
 def _start_oracle(within_s: float = 300) -> None:

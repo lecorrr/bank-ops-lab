@@ -44,7 +44,7 @@ def test_the_draft_has_the_facts_in_their_order() -> None:
     assert "> Nothing works." in text
     timeline = text.partition("## Timeline\n\n")[2].partition("\n\n")[0]
     assert timeline.splitlines() == [
-        "- 14:02 The job BO_DAILY_STATEMENT starts and locks the documents table.",
+        "- 14:02 The job BO_MONTHLY_TOTALS starts and locks the documents table.",
         "- 14:03 The client reports it (INC-0003).",
         "- 14:06 Zabbix, High: bo-web does not answer through the edge (status 503) (edge01).",
         "- 14:31 The client is served again.",

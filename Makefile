@@ -13,7 +13,7 @@ BO_DRILL := uv run --locked --no-dev --project tools/drill bo-drill
 APPS_VERSION = $(shell sed -n '0,/<version>/s/.*<version>\(.*\)<\/version>.*/\1/p' apps/pom.xml)
 
 .PHONY: help check scan lint-ansible build package fetch deploy rollback repair-schema releases site lab \
-	certificates middleware hosts apps logging monitoring telegram smoke sql drill drill-check drill-end drills \
+	certificates middleware hosts apps logging monitoring telegram smoke sql dba drill drill-check drill-end drills \
 	up down okd-setup okd-up okd-smoke okd-down okd-image
 
 help: ## List the targets
@@ -94,10 +94,13 @@ telegram: ## Connect Zabbix alerts to a Telegram bot (asks for its token), then 
 smoke: ## A payment end to end through the edge: make smoke ENV=prod|test
 	uv run tools/smoke.py --env $(ENV)
 
-sql: ## SQL*Plus in an environment's database, as its DBA: make sql ENV=test
+sql: ## SQL*Plus in an environment's database, to look and not to change: make sql ENV=test
 	$(named_env)
-	podman exec -i oracle sh -c 'cat > /tmp/console.sql' < db/admin/console.sql
-	env=$(ENV); podman exec -it -e ORACLE_PDB_SID="BO$${env^^}" oracle sqlplus / as sysdba @/tmp/console.sql
+	tools/console.sh "$(ENV)"
+
+dba: ## SQL*Plus as the DBA, for a repair that a runbook gives: make dba ENV=test
+	$(named_env)
+	tools/console.sh "$(ENV)" --dba
 
 drill: ## Break something and print what a client reports; DRILL=uploads-hang picks the incident
 	$(BO_DRILL) start $(DRILL)

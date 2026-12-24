@@ -11,7 +11,7 @@ Zabbix then finds no free extent to subtract.
 
 ## How full is it, and may it grow
 
-In the database (`make sql ENV=prod`, or `ENV=test`), which stays open for the repair:
+In the database (`make sql ENV=prod`, or `ENV=test`):
 
 ```sql
 SELECT f.file_id, f.file_name, ROUND(f.bytes / 1048576) AS mb, f.autoextensible,
@@ -38,12 +38,13 @@ SELECT object_name, created
 ```
 
 The tables of the application are in [db/migrations](../../db/migrations), and `flyway_schema_history` belongs to
-Flyway. Any other table was made by hand. Did it appear when the trouble began?
+Flyway. Any other table was made by hand, and by a DBA: whoever has come in with `make sql` can fill nothing but
+the tablespace `BO_SUPPORT`. Did it appear when the trouble began?
 
 ## Repair
 
-Give the clients room first. It is one statement and takes nothing away. Look at the disk before, in another
-terminal: `podman exec oracle df -h /opt/oracle/oradata`.
+Give the clients room first, as the DBA (`make dba ENV=prod`). It is one statement and takes nothing away. Look
+at the disk before, in another terminal: `podman exec oracle df -h /opt/oracle/oradata`.
 
 ```sql
 ALTER DATABASE DATAFILE 12 AUTOEXTEND ON NEXT 10M MAXSIZE 4G;

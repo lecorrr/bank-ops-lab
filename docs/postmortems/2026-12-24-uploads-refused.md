@@ -62,5 +62,6 @@ grow. It could also have been somebody's only copy of something. It had no rows,
 - [x] The runbooks say at their first query how to open the console, and `make sql` opens it in one step.
 - [x] An alert when a data file of the application may not grow. The one for utilization waits until the room is
       nearly gone.
-- [ ] Copies and exports go into a tablespace of their own, where they cannot take the room of the payments.
+- [x] Copies and exports go into a tablespace of their own, where they cannot take the room of the payments.
+      `make sql` opens the database as a user who can write nowhere else, and no longer as its DBA.
 - [x] More redo log groups for Oracle, as in INC-0003. The same alert came again and pointed nowhere.
