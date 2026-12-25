@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+- mon01 alone watches the memory, the swap, the processors and the disks, for the desktop that every host runs on.
+  One shortage there was seven alerts.
+- Zabbix made a second host out of every Consul node, with a check that fails for good, and told nobody. The
+  lab's own hosts watch the nodes already. An alert about a node's health score ends now when the node is well
+  again: Consul had forgotten the score before Zabbix read it often enough.
+- In Kibana, the line of a request to Nginx, Traefik or Apache is its method, path and status, no longer JSON.
+- `make traffic` sends the payments of an ordinary day from both clients, and an operator decides the large ones.
+  Without it the dashboards are nearly empty.
+- `make screenshots` hides what covered some of the pictures.
+- The pipeline checks the scripts of `tools/` with ruff, mypy and shellcheck as well.
+- A new lab starts with Business Online 1.0.0.
+
 ## 0.7.0 - 2026-12-25
 
 Daily statements, backups that have been restored, and what the postmortems still asked for.
