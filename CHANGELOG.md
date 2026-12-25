@@ -13,6 +13,10 @@
 - `make screenshots` hides what covered some of the pictures.
 - The pipeline checks the scripts of `tools/` with ruff, mypy and shellcheck as well.
 - A new lab starts with Business Online 1.0.0.
+- Fixed: 0.7.0 could not be installed on a new desktop. Where logrotate had never run, its missing state file
+  passed for a mistake in the new rule, and `make site` ended there.
+- Fixed: on a new lab `make logging` looked for Kibana's indices with a replica while Kibana was still creating
+  them, so it could fail, or leave the cluster yellow until its next run.
 
 ## 0.7.0 - 2026-12-25
 
