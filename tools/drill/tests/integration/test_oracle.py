@@ -142,7 +142,9 @@ def test_a_full_tablespace_takes_no_payments_until_it_has_room(
     assert zabbix.ask("fixed_data_files") == {"FILES": 0, "NAMES": "none"}
 
     database.fill(facts)
-    assert database.free_share() < 0.05
+    # Up to a megabyte is left, which is less than the next extent of a large table. For the drill a repair
+    # begins at a tenth.
+    assert database.free_share() < 0.1
     # Oracle answers a query on a CDB view from its cache for 30 seconds.
     fixed = zabbix.ask_until("fixed_data_files", lambda row: row["FILES"] == 1)
     assert re.fullmatch(rf"BOTEST USERS, file {facts['file_id']} with \d+ MB", str(fixed["NAMES"]))

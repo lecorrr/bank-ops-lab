@@ -82,13 +82,16 @@ SELECT (files.growth + NVL(gaps.bytes, 0)) / files.most
 _CREATE_COPY = f"CREATE TABLE bo_owner.{COPY} AS SELECT * FROM bo_owner.documents WHERE 1 = 0"
 _DROP_COPY = f"DROP TABLE bo_owner.{COPY} PURGE"
 # Extents of three sizes, the large ones first, until not even the smallest fits. A new table has no
-# segment yet, and Oracle has an error of its own for the first extent of one.
+# segment yet, and Oracle has two errors of its own for that: no room for the first extent, and none for what
+# the first ALLOCATE EXTENT wants on top of it.
 _TAKE_THE_ROOM = f"""
 DECLARE
-  no_room_for_more  EXCEPTION;
-  no_room_for_first EXCEPTION;
+  no_room_for_more    EXCEPTION;
+  no_room_for_first   EXCEPTION;
+  no_room_for_segment EXCEPTION;
   PRAGMA EXCEPTION_INIT(no_room_for_more, -1653);
   PRAGMA EXCEPTION_INIT(no_room_for_first, -1658);
+  PRAGMA EXCEPTION_INIT(no_room_for_segment, -1652);
 BEGIN
   FOR piece IN (SELECT column_value AS amount FROM TABLE(sys.odcivarchar2list('8M', '1M', '64K'))) LOOP
     BEGIN
@@ -96,7 +99,7 @@ BEGIN
         EXECUTE IMMEDIATE 'ALTER TABLE bo_owner.{COPY} ALLOCATE EXTENT (SIZE ' || piece.amount || ')';
       END LOOP;
     EXCEPTION
-      WHEN no_room_for_more OR no_room_for_first THEN NULL;
+      WHEN no_room_for_more OR no_room_for_first OR no_room_for_segment THEN NULL;
     END;
   END LOOP;
 END;"""
