@@ -12,7 +12,6 @@ type for the on-call user.
     uv run tools/telegram_setup.py
 """
 
-# ruff: noqa: T201 (a command-line tool: printing is its output)
 from __future__ import annotations
 
 import argparse
@@ -63,9 +62,7 @@ class TelegramBot:
 def read_token() -> str:
     token = getpass.getpass("Bot token from @BotFather (input is hidden): ").strip()
     if not TOKEN_FORMAT.fullmatch(token):
-        raise SetupError(
-            "that is not a bot token: digits, a colon, then 30 or more letters, digits, - or _"
-        )
+        raise SetupError("that is not a bot token: digits, a colon, then 30 or more letters, digits, - or _")
     return token
 
 
@@ -81,9 +78,7 @@ def wait_for_chat(bot: TelegramBot) -> tuple[int, str]:
             return int(chat["id"]), str(chat.get("first_name") or chat.get("title") or "")
         # Confirm what was read, or the next call returns the same updates at once.
         offset = max([offset - 1, *(update["update_id"] for update in updates)]) + 1
-    raise SetupError(
-        f"no message reached the bot within {WAIT_FOR_MESSAGE_S} s; send one and run this again"
-    )
+    raise SetupError(f"no message reached the bot within {WAIT_FOR_MESSAGE_S} s; send one and run this again")
 
 
 def write_secret(path: Path, value: str) -> None:
@@ -106,10 +101,7 @@ def set_up(api: str) -> str:
     bot.call("sendMessage", chat_id=chat_id, text="bank-ops-lab will send its Zabbix alerts here.")
     write_secret(SECRETS_DIR / TOKEN_FILE, token)
     write_secret(SECRETS_DIR / CHAT_FILE, str(chat_id))
-    return (
-        f"Saved the token and chat {chat_id} ({name}). "
-        "Run make monitoring to turn on Telegram alerts."
-    )
+    return f"Saved the token and chat {chat_id} ({name}). Run make monitoring to turn on Telegram alerts."
 
 
 def main() -> int:

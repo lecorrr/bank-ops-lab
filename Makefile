@@ -13,7 +13,7 @@ BO_BACKUP := uv run --locked --no-dev --project tools/backup bo-backup
 # The version in the sources, which make build builds.
 APPS_VERSION = $(shell sed -n '0,/<version>/s/.*<version>\(.*\)<\/version>.*/\1/p' apps/pom.xml)
 
-.PHONY: help check scan lint-ansible build package fetch deploy rollback repair-schema releases site lab \
+.PHONY: help check scan lint-ansible lint-scripts build package fetch deploy rollback repair-schema releases site lab \
 	certificates middleware hosts apps logging monitoring telegram smoke sql dba backup backups trial-restore \
 	copy copy-sql copy-rows copy-end restore export drill drill-check drill-end drills traffic screenshots \
 	up down remove okd-setup okd-up okd-smoke okd-down okd-image
@@ -30,6 +30,7 @@ check: ## What the pipeline tests (Oracle and RabbitMQ tests skip unless TEST_* 
 	$(MAKE) -C tools/drill check
 	$(MAKE) -C tools/backup check
 	$(MAKE) lint-ansible
+	$(MAKE) lint-scripts
 
 scan: ## Secrets in the history and known vulnerabilities, as the pipeline looks for them; downloads its data
 	tools/scan.sh
@@ -39,6 +40,14 @@ lint-ansible: ## ansible-lint and a syntax check of every playbook
 	$(PLAYBOOK) --syntax-check playbooks/site.yml playbooks/up.yml playbooks/down.yml \
 		playbooks/okd.yml playbooks/okd-down.yml playbooks/okd-image.yml playbooks/repair-schema.yml \
 		playbooks/certificates.yml
+
+# The ruff and mypy of a package, as the scripts have no lock file of their own.
+lint-scripts: ## ruff, mypy and shellcheck over the scripts that belong to no package
+	uv run --locked --project tools/okd ruff format --check tools/*.py
+	uv run --locked --project tools/okd ruff check tools/*.py
+	uv run --locked --project tools/okd --with httpx==0.29.0 --with playwright==1.66.0 --with types-PyYAML==6.0.12.20261223 \
+		python -m mypy --strict tools/*.py
+	uvx --from shellcheck-py==0.12.0.1 shellcheck $$(git ls-files '*.sh')
 
 build: ## Build the two WARs from the sources
 	cd apps && ./mvnw -B -ntp -DskipITs package

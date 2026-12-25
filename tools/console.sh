@@ -13,7 +13,7 @@ case "${1:-} ${2:-}" in
 esac
 pdb=BO${1^^}
 oracle=oracle
-[ "${2:-}" = --copy ] && oracle=oracle-restored
+[ "${2:-}" = --copy ] && oracle="oracle-restored"
 secret=${XDG_DATA_HOME:-$HOME/.local/share}/bank-ops-lab/secrets/$1-db-support
 exec=(podman exec -i)
 [ -t 0 ] && exec+=(-t)

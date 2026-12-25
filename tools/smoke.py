@@ -176,9 +176,7 @@ def expect(response: httpx.Response, status: int, step: str) -> httpx.Response:
     return response
 
 
-def wait_for_status(
-    api: httpx.Client, document_id: int, wanted: set[str], deadline: float
-) -> Document:
+def wait_for_status(api: httpx.Client, document_id: int, wanted: set[str], deadline: float) -> Document:
     while True:
         response = expect(api.get(f"/bo-web/api/v1/documents/{document_id}"), 200, "read document")
         document: Document = response.json()
@@ -186,31 +184,23 @@ def wait_for_status(
             return document
         if time.monotonic() > deadline:
             status = document["status"]
-            raise SmokeError(
-                f"document {document_id} is still {status}, expected one of {sorted(wanted)}"
-            )
+            raise SmokeError(f"document {document_id} is still {status}, expected one of {sorted(wanted)}")
         time.sleep(1)
 
 
 def upload(api: httpx.Client, file: bytes, status: int, step: str) -> dict[str, int]:
     """Sends a payment file and returns the bank's number of each payment, by its end-to-end id."""
-    response = api.post(
-        "/bo-web/api/v1/documents", content=file, headers={"Content-Type": "application/xml"}
-    )
+    response = api.post("/bo-web/api/v1/documents", content=file, headers={"Content-Type": "application/xml"})
     documents = expect(response, status, step).json()["documents"]
     return {document["end_to_end_id"]: document["id"] for document in documents}
 
 
 def approve(backoffice: httpx.Client, document_id: int) -> None:
-    page = expect(
-        backoffice.get(f"/backoffice/documents/{document_id}"), 200, "open document in back office"
-    )
+    page = expect(backoffice.get(f"/backoffice/documents/{document_id}"), 200, "open document in back office")
     match = CSRF_FIELD.search(page.text)
     if match is None:
         raise SmokeError(f"document {document_id} has no approve form; is it still in MANUAL?")
-    response = backoffice.post(
-        f"/backoffice/documents/{document_id}/approve", data={"csrf": match.group(1)}
-    )
+    response = backoffice.post(f"/backoffice/documents/{document_id}/approve", data={"csrf": match.group(1)})
     expect(response, 303, "approve in back office")
 
 
@@ -250,9 +240,7 @@ def run(env: Environment, timeout_s: float, release: str | None, payment: bool) 
             f"bo-web {web} answers through {env.web_way}, the back office {office} through Nginx and Traefik"
         )
         if release is not None and (web, office) != (release, release):
-            raise SmokeError(
-                f"expected version {release}, but bo-web is {web} and the back office {office}"
-            )
+            raise SmokeError(f"expected version {release}, but bo-web is {web} and the back office {office}")
         if not payment:
             return report
 
@@ -263,9 +251,7 @@ def run(env: Environment, timeout_s: float, release: str | None, payment: bool) 
             msg_id,
             "Smoke test",
             [
-                Transfer(
-                    routine_id, ROUTINE_AMOUNT, env.payee, f"Smoke test {routine_id}", urgent=True
-                ),
+                Transfer(routine_id, ROUTINE_AMOUNT, env.payee, f"Smoke test {routine_id}", urgent=True),
                 Transfer(blocked_id, BLOCKED_AMOUNT, env.blocked_payee, f"Smoke test {blocked_id}"),
             ],
         )
@@ -274,9 +260,7 @@ def run(env: Environment, timeout_s: float, release: str | None, payment: bool) 
 
         blocked = wait_for_status(api, ids[blocked_id], TERMINAL, deadline)
         if blocked["status"] != "REJECTED":
-            raise SmokeError(
-                f"the payment to the blocked payee ended {blocked['status']}, not REJECTED"
-            )
+            raise SmokeError(f"the payment to the blocked payee ended {blocked['status']}, not REJECTED")
         report.append(f"blocked payee: REJECTED by {blocked['decided_by']}")
 
         routine = wait_for_status(api, ids[routine_id], TERMINAL | {"MANUAL"}, deadline)
@@ -285,17 +269,11 @@ def run(env: Environment, timeout_s: float, release: str | None, payment: bool) 
             raise SmokeError(f"the urgent payment is stored as {routine['priority']}")
         if routine["status"] == "MANUAL":
             approve(backoffice, routine["id"])
-            report.append(
-                f"routine payment: MANUAL ({routine['status_reason']}), approved as operator1"
-            )
+            report.append(f"routine payment: MANUAL ({routine['status_reason']}), approved as operator1")
             routine = wait_for_status(api, routine["id"], TERMINAL, deadline)
         if routine["status"] != "POSTED":
-            raise SmokeError(
-                f"the routine payment ended {routine['status']}: {routine['status_reason']}"
-            )
-        report.append(
-            f"routine payment: POSTED in the core banking simulator as {routine['cbs_reference']}"
-        )
+            raise SmokeError(f"the routine payment ended {routine['status']}: {routine['status_reason']}")
+        report.append(f"routine payment: POSTED in the core banking simulator as {routine['cbs_reference']}")
 
         again = upload(api, file, 200, "the same file again")
         if again != ids:
@@ -312,21 +290,15 @@ def main(argv: list[str] | None = None) -> int:
         "--okd", action="store_true", help="the environment on OKD, bo-web through OKD's router"
     )
     parser.add_argument("--release", help="the version that both applications must have")
-    parser.add_argument(
-        "--ready", action="store_true", help="only ask whether both applications answer"
-    )
-    parser.add_argument(
-        "--timeout", type=float, default=120, help="seconds to wait for the documents"
-    )
+    parser.add_argument("--ready", action="store_true", help="only ask whether both applications answer")
+    parser.add_argument("--timeout", type=float, default=120, help="seconds to wait for the documents")
     args = parser.parse_args(argv)
     name = args.env
     if args.okd:
         name = yaml.safe_load(OKD_VARS.read_text(encoding="utf-8"))["okd_bo_env"]
     label = f"{name} on OKD" if args.okd else name
     try:
-        report = run(
-            load_environment(name, args.okd), args.timeout, args.release, payment=not args.ready
-        )
+        report = run(load_environment(name, args.okd), args.timeout, args.release, payment=not args.ready)
     except (SmokeError, httpx.HTTPError) as e:
         print(f"FAIL [{label}] {e}", file=sys.stderr)
         return 1
