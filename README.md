@@ -68,7 +68,7 @@ config/          Lab clients and accounts, B2 rule sets per environment
 infra/ansible/   Inventory, roles and playbooks for the whole lab
 infra/images/    The Oracle Linux 9 host image
 infra/systemd/   The system service that stops the lab before a shutdown, installed by hand
-tools/           smoke.py, the end-to-end check
+tools/           smoke.py, the end-to-end check; screenshots.py; remove.sh, which deletes the lab
 tools/release/   Builds the applications' release packages, installs them and takes them back
 tools/drill/     Causes incidents to practise on, checks the repair and drafts the postmortem
 tools/backup/    Backs Oracle up, restores the backup to prove it, and brings lost data back
@@ -81,7 +81,8 @@ tools/okd/       Python helpers for the desktop: OKD's ports kept on loopback, m
 Testcontainers, ruff, strict mypy and pytest for the Python services and tools, and ansible-lint
 with the production profile. In CI the Python suites also run against real RabbitMQ and Oracle, and
 `make okd-image` builds bo-web's image for OKD and starts it under OKD's restrictions: a UID the
-image does not know, no capabilities, a read-only root file system.
+image does not know, no capabilities, a read-only root file system. The backups are restored on every
+push: into a copy beside the database, in its place after its files are gone, and in a new lab.
 
 `make scan` looks for secrets in every commit and for known vulnerabilities in the libraries and images. The
 pipeline does that on every push, and all of it again once a week, when nothing has been pushed.

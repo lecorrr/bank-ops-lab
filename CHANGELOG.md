@@ -17,13 +17,16 @@ Daily statements, backups that have been restored, and what the postmortems stil
   nothing. What that user copies lies in a tablespace of its own that ends at 1 GB. The repairs of the runbooks
   take `make dba`.
 - The pipeline looks for secrets in every commit, and for dangerous settings and known vulnerabilities in what
-  the lab is built from, on every push and once a week. `make scan` does the same here.
+  the lab is built from, on every push and once a week. `make scan` does the same here. Its first find was pip
+  in the images of B2 and of the core banking simulator, with old copies of other libraries. It is gone.
 - New alerts, each with its runbook: Oracle had not been shut down and had to recover, and statements have been
   missing for half an hour.
 - systemd-oomd ends one program when the desktop runs out of memory, instead of a freeze. Ubuntu sets it up, and
   every `systemctl --user daemon-reload` took the session off its list again. The lab puts a stop to that.
 - When no node is ready, the edge's 503 tells a client when to ask again (`Retry-After`).
 - The two access logs on the hosts that only grew are rotated, and the last week stays.
+- `make remove` deletes the lab from the desktop, after a question. It was a page of commands to copy.
+- `make screenshots` takes pictures of the lab's consoles for the documentation.
 
 ## 0.6.0 - 2026-12-24
 

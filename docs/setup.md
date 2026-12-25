@@ -488,31 +488,32 @@ limit in place.
 
 ## 8. Starting over
 
-Whatever is not in git goes with the lab, the payments and their backups among it. To have them again later, begin
-with `make export` (section 7).
-
-Switch everything off with `make down`, and remove the shutdown service if you installed it (section
-7). Then remove OKD first, as the last step below removes `crc`
-with the rest. `crc cleanup` undoes what `crc setup` changed and asks for your password:
-
 ```bash
-~/.local/share/bank-ops-lab/bin/crc delete
-~/.local/share/bank-ops-lab/bin/crc cleanup
-rm ~/.config/systemd/user/{okd,okd-ports}.service ~/.config/systemd/user/crc-daemon.service.wants/okd-ports.service
+make remove
 ```
 
-Then the lab:
+It asks first, then switches everything off and deletes the containers, their volumes, the images built for them, the
+passwords, and the units that start the lab. Whatever is not in git goes with it, the payments and their backups
+among it. To have them again later, begin with `make export` (section 7).
+
+The images from the internet stay, several GB of them, because other projects may use them too.
+`podman image prune --all` removes every image that no container needs. Your browser goes on trusting the CA of the
+lab that is gone, until you remove it there as well:
 
 ```bash
-podman rm -f edge01 app01 app02 bo01 test01 mon01 log01
-rm -f ~/.config/containers/systemd/{oracle,mailpit,filebeat-desktop,rabbit*,consul*,cbs-sim-*,b2-*,okd-router-*}.container
-rm -rf ~/.config/systemd/user/{bank-ops-lab.target,bank-ops-lab.target.wants,lab-hosts.service,oracle-ready.service,okd-router.socket,okd-router.service}
-rm -f ~/.config/systemd/user/-.slice.d/50-bank-ops-lab.conf ~/.config/systemd/user/lab-{certificates,backup,trial-restore}.{service,timer}
-systemctl --user daemon-reload
-podman volume ls -q | grep '^bankops-' | xargs -r podman volume rm
-podman secret ls --format '{{.Name}}' | grep '^bankops-' | xargs -r podman secret rm
-podman network rm bankops-prod bankops-test
-rm -rf ~/.local/share/bank-ops-lab
+certutil -d sql:$HOME/.pki/nssdb -D -n bank-ops-lab
+```
+
+The small system service that stops the lab before a shutdown may stay for the next lab. Section 7 has the commands
+that remove it.
+
+OKD's VM stays, and `make okd-setup` in a new lab takes it over. If it is to go as well, do that first, while there
+is still a `crc`. `crc cleanup` undoes what `crc setup` changed, and asks for your password:
+
+```bash
+make okd-down
+~/.local/share/bank-ops-lab/bin/crc delete
+~/.local/share/bank-ops-lab/bin/crc cleanup
 ```
 
 ## Troubleshooting

@@ -16,7 +16,7 @@ APPS_VERSION = $(shell sed -n '0,/<version>/s/.*<version>\(.*\)<\/version>.*/\1/
 .PHONY: help check scan lint-ansible build package fetch deploy rollback repair-schema releases site lab \
 	certificates middleware hosts apps logging monitoring telegram smoke sql dba backup backups trial-restore \
 	copy copy-sql copy-rows copy-end restore export drill drill-check drill-end drills screenshots \
-	up down okd-setup okd-up okd-smoke okd-down okd-image
+	up down remove okd-setup okd-up okd-smoke okd-down okd-image
 
 help: ## List the targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-13s %s\n", $$1, $$2}'
@@ -154,6 +154,9 @@ down: ## Switch the whole lab off, OKD included; it stays off after a reboot, un
 
 up: ## Switch the lab on again and wait until it answers; from then on it starts at boot
 	$(PLAYBOOK) playbooks/up.yml
+
+remove: ## Delete the lab from this desktop, with every payment, backup and password in it; asks first
+	tools/remove.sh
 
 okd-setup: ## OKD, once per desktop: CRC and its settings, then crc setup (asks for your password)
 	$(PLAYBOOK) playbooks/okd.yml --tags host
