@@ -15,9 +15,10 @@
     group: root
     mode: "0644"
 
-# logrotate passes over a rule with a mistake and goes on, so a run that only pretends asks for it here.
+# logrotate passes over a rule with a mistake and goes on, so a run that only pretends asks for it here. On a new
+# host it has never run, and Oracle Linux 9's version calls its missing state file an error too, so it gets none.
 - name: Check the rule
-  ansible.builtin.command: logrotate --debug /etc/logrotate.d/bankops-{{ log_rotation_name }}
+  ansible.builtin.command: logrotate --debug --state /dev/null /etc/logrotate.d/bankops-{{ log_rotation_name }}
   register: log_rotation_check
   changed_when: false
   failed_when: log_rotation_check.rc != 0 or 'error:' in log_rotation_check.stderr
