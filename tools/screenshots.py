@@ -11,6 +11,8 @@ For the pictures of a payment it uploads a file to prod, as a client does. Its t
 limit of the automatic rules, so they wait in the review queue. Once the picture of the queue is taken,
 operator1 approves the first and rejects the others.
 
+Grafana shows the last half hour, and there is more to see in it after some traffic (make traffic).
+
 Two pictures wait for the right moment and are left as they are at any other: problem needs an open problem in
 Zabbix that has a runbook (make drill), and okd needs OKD (make okd-up).
 """
@@ -28,10 +30,11 @@ from functools import cached_property
 from urllib.parse import quote
 
 import httpx
-import smoke
 import yaml
 from playwright.sync_api import Browser, Page, Playwright, ViewportSize, sync_playwright
 from playwright.sync_api import Error as BrowserError
+
+import smoke
 
 IMAGES = smoke.REPO / "docs/images"
 WIDE: ViewportSize = {"width": 1440, "height": 900}
@@ -43,10 +46,11 @@ CONSOLES = {
     "zabbix": "http://127.0.0.1:8090",
     "okd": "https://console-openshift-console.apps-crc.testing",
 }
-# What covers a page and says nothing about the lab: Kibana's greetings, and the filter of Zabbix.
+# What covers a page and says nothing about the lab: Kibana's greetings, the filter of Zabbix, and what
+# Traefik sells.
 HIDDEN = (
-    ".euiToast, .euiTour, .euiGlobalToastList, [data-test-subj='telemetryOptInBanner'], .tabfilter-container"
-    " { display: none; }"
+    ".euiToast, .euiTour, .euiGlobalToastList, [data-test-subj='telemetryOptInBanner'], .tabfilter-container,"
+    " hub-button-app { display: none; }"
 )
 PAYMENTS = (
     ("184500.00", "Оплата за насіння, рахунок 1182"),
@@ -79,6 +83,8 @@ class Studio:
             timezone_id="Europe/Kyiv",
             # The lab's own CA and OKD's. Every address is on loopback.
             ignore_https_errors=True,
+            # The back office lets no page bring styles of its own, and HIDDEN is one.
+            bypass_csp=True,
             http_credentials={"username": login[0], "password": login[1]} if login else None,
         )
         try:
@@ -131,9 +137,7 @@ class Studio:
         """Nothing that was only uploaded for a picture stays in the operators' queue."""
         with self._office() as office:
             for number in self._in_the_queue:
-                page = smoke.expect(
-                    office.get(f"/backoffice/documents/{number}"), 200, "document page"
-                )
+                page = smoke.expect(office.get(f"/backoffice/documents/{number}"), 200, "document page")
                 form = smoke.CSRF_FIELD.search(page.text)
                 if form:
                     data = {"csrf": form[1], "reason": "Uploaded for a picture"}
@@ -168,10 +172,10 @@ def settle(page: Page, seconds: float = 2) -> None:
     page.wait_for_timeout(seconds * 1000)
 
 
-def down_to(page: Page, *parts: str) -> bytes:
+def down_to(page: Page, *parts: str, margin: int = 24) -> bytes:
     """The page down to the end of the lowest of these parts, without the empty rest."""
     boxes = [element.bounding_box() for part in parts for element in page.locator(part).all()]
-    end = max(box["y"] + box["height"] for box in boxes if box) + 24
+    end = max(box["y"] + box["height"] for box in boxes if box) + margin
     height = min(end, WIDE["height"])
     return page.screenshot(clip={"x": 0, "y": 0, "width": WIDE["width"], "height": height})
 
@@ -188,11 +192,12 @@ def overview(studio: Studio) -> bytes:
         page.set_viewport_size({"width": 1440, "height": 1060})
         open_page(
             page,
-            f"{CONSOLES['grafana']}/d/bankops-overview?var-env=prod&from=now-6h&to=now&kiosk&theme=light",
+            f"{CONSOLES['grafana']}/d/bankops-overview?var-env=prod&from=now-30m&to=now&kiosk&theme=light",
         )
         page.get_by_text("Payments waiting").first.wait_for()
         settle(page, 5)
-        return page.screenshot()
+        # The problems and the two rows of graphs below them, without the beginning of the next one.
+        return page.screenshot(clip={"x": 0, "y": 0, "width": 1440, "height": 973})
 
 
 def review_queue(studio: Studio) -> bytes:
@@ -205,15 +210,18 @@ def payment(studio: Studio) -> bytes:
 
 
 def trace(studio: Studio) -> bytes:
-    """One payment in the logs of every service that it passed."""
+    """One payment in the logs of every service that it passed, without the client's questions about it."""
     request_id, msg_id, _ = studio.uploaded
     number = studio.approved
     query = (
-        f'http.request.id : "{request_id}" or message : "msg_id={msg_id}" or message : "document {number}"'
-        f' or message : "document={number}" or url.path : *documents/{number}*'
+        f'(http.request.id : "{request_id}" or message : "msg_id={msg_id}"'
+        f' or message : "document {number}" or message : "document={number}"'
+        f" or url.path : *documents/{number}* or url.original : *documents/{number}*)"
+        ' and not http.request.method : "GET"'
     )
     state = (
         "columns:!(service.name,host.name,message),dataSource:(dataViewId:bankops-prod,type:dataView),"
+        "grid:(columns:(host.name:(width:130),service.name:(width:130))),hideChart:!t,hideSidebar:!t,rowHeight:1,"
         f"query:(language:kuery,query:{rison(query)}),sort:!(!('@timestamp',asc))"
     )
     with studio.page() as page:
@@ -234,15 +242,13 @@ def trace(studio: Studio) -> bytes:
         if not answer.ok:
             raise smoke.SmokeError(f"Kibana's login answers {answer.status}")
         page.wait_for_timeout(LOGS_WITHIN_S / 3 * 1000)  # the logs are on their way
-        open_page(
-            page,
-            f"{CONSOLES['kibana']}/app/discover#/?_g=(time:(from:now-15m,to:now))&_a=({quote(state, safe='():!,')})",
+        discover = f"{CONSOLES['kibana']}/app/discover#/?_g=(time:(from:now-15m,to:now))"
+        open_page(page, f"{discover}&_a=({quote(state, safe='():!,')})")
+        page.locator("[data-test-subj='discoverDocTable'], [data-test-subj='docTable']").first.wait_for(
+            timeout=LOGS_WITHIN_S * 1000
         )
-        page.locator(
-            "[data-test-subj='discoverDocTable'], [data-test-subj='docTable']"
-        ).first.wait_for(timeout=LOGS_WITHIN_S * 1000)
         settle(page, 3)
-        return page.screenshot()
+        return page.screenshot(clip={"x": 0, "y": 0, "width": WIDE["width"], "height": 760})
 
 
 def queues(studio: Studio) -> bytes:
@@ -255,7 +261,7 @@ def queues(studio: Studio) -> bytes:
         page.goto(f"{CONSOLES['rabbitmq']}/#/queues")
         page.locator("table.list").first.wait_for()
         settle(page)
-        return down_to(page, "table.list")
+        return down_to(page, "table.list", margin=10)
 
 
 def nodes(studio: Studio) -> bytes:
@@ -280,11 +286,13 @@ def problem(studio: Studio) -> bytes:
         )
         open_page(
             page,
-            f"{CONSOLES['zabbix']}/zabbix.php?action=problem.view&filter_set=1&show=3&show_opdata=2&sort=clock&sortorder=DESC",
+            f"{CONSOLES['zabbix']}/zabbix.php?action=problem.view&filter_set=1&show=3&show_opdata=2&sort=clock&sortorder=DESC"
+            "&severities[4]=4&severities[5]=5",
         )
         settle(page)
-        for name in page.locator("table.list-table a[data-menu-popup*='\"trigger\"']").all():
-            name.click()
+        for name in reversed(page.locator("table.list-table a[data-menu-popup*='\"trigger\"']").all()):
+            # Opened with the keyboard, the menu hangs below the name and does not cover it.
+            name.press("Enter")
             menu = page.locator(".menu-popup").first
             menu.wait_for()
             runbook = menu.get_by_text("Runbook", exact=True)
@@ -304,12 +312,14 @@ def okd(studio: Studio) -> bytes:
         except BrowserError as e:
             raise NotNow("OKD does not run: make okd-up starts it") from e
         page.locator("input[name=username], #inputUsername").first.fill("kubeadmin")
-        page.locator("input[name=password], #inputPassword").first.fill(
-            smoke.read_secret("okd-kubeadmin")
-        )
+        page.locator("input[name=password], #inputPassword").first.fill(smoke.read_secret("okd-kubeadmin"))
         page.locator("button[type=submit]").click()
         page.goto(f"{CONSOLES['okd']}/k8s/ns/bankops-{environment}/deployments/bo-web")
         settle(page, 5)
+        skip = page.get_by_role("button", name="Skip tour")
+        if skip.count():
+            skip.click()
+            settle(page)
         return page.screenshot()
 
 
@@ -342,16 +352,12 @@ def launch(playwright: Playwright) -> Browser:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(
-        description="The pictures of docs/tour.md, from the running lab."
-    )
+    parser = argparse.ArgumentParser(description="The pictures of docs/tour.md, from the running lab.")
     parser.add_argument("names", nargs="*", metavar="NAME", help=f"one of {', '.join(SHOTS)}")
     names = parser.parse_args(argv).names or list(SHOTS)
     unknown = set(names) - SHOTS.keys()
     if unknown:
-        parser.error(
-            f"there is no picture {', '.join(sorted(unknown))}; there are {', '.join(SHOTS)}"
-        )
+        parser.error(f"there is no picture {', '.join(sorted(unknown))}; there are {', '.join(SHOTS)}")
 
     IMAGES.mkdir(parents=True, exist_ok=True)
     failed = False
