@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.7.0 - 2026-12-25
 
 Daily statements, backups that have been restored, and what the postmortems still asked for.
 
@@ -9,6 +9,8 @@ Daily statements, backups that have been restored, and what the postmortems stil
   any moment of the last week beside the lab, `make copy-rows` brings lost rows back from there, `make restore`
   replaces the whole database, and `make export` writes an encrypted copy for another disk. Alerts say when a
   backup or a trial is missing or has failed. Oracle runs from its larger image for this, which has RMAN.
+- The pipeline does the same to a real Oracle on every push: it restores a copy, brings lost rows back, replaces
+  the database after its files are gone, and moves it into a new lab.
 - A new drill, `history-gone`, for which only the backup helps.
 - Business Online 1.0.0 gives every account a statement of each day
   ([apps/CHANGELOG.md](apps/CHANGELOG.md)). The core banking simulator keeps the entries for it, and answers
@@ -25,7 +27,8 @@ Daily statements, backups that have been restored, and what the postmortems stil
   every `systemctl --user daemon-reload` took the session off its list again. The lab puts a stop to that.
 - When no node is ready, the edge's 503 tells a client when to ask again (`Retry-After`).
 - The two access logs on the hosts that only grew are rotated, and the last week stays.
-- `make remove` deletes the lab from the desktop, after a question. It was a page of commands to copy.
+- `make remove` deletes the lab from the desktop, after a question. It was a page of commands to copy. The drills of
+  the next lab go on with the numbers of the incidents that have a postmortem.
 - `make screenshots` takes pictures of the lab's consoles for the documentation.
 
 ## 0.6.0 - 2026-12-24
