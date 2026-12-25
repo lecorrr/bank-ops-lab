@@ -13,9 +13,11 @@ ui_config {
 }
 
 # Zabbix reads the agent's metrics in Prometheus format, which Consul serves only while it keeps
-# them for a while; without the host name in their names, as Zabbix's template expects.
+# them for a while; without the host name in their names, as Zabbix's template expects. Consul writes a node's
+# health score only when it changes, and Zabbix judges it by the last three values that it has read, one a
+# minute. If the score were gone sooner than that, an alert about it would never end.
 telemetry {
-  prometheus_retention_time = "60s"
+  prometheus_retention_time = "10m"
   disable_hostname          = true
 }
 

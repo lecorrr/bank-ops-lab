@@ -132,7 +132,10 @@ zabbix_config_service_templates:
     probe: rabbitmq.get_nodes
   - name: bank-ops-lab Consul cluster
     link: [HashiCorp Consul Cluster by HTTP, bank-ops-lab Consul checks]
-    macros: []
+    macros:
+      # For every node that this finds, the template makes a Zabbix host of its own that reads the
+      # node's API. The servers have theirs below, and the agents answer nobody but their own host.
+      - {macro: "{$CONSUL.LLD.FILTER.NODE_NAME.MATCHES}", value: "^$"}
     probe: consul.nodes_total
   - name: bank-ops-lab Consul node
     link: [HashiCorp Consul Node by HTTP]

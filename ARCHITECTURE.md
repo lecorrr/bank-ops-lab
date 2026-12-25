@@ -106,10 +106,13 @@ raises nothing.
 Consul's servers are read the same way, with a token whose policy reads agents, nodes and
 services and nothing else. The catalog leaves out what a token may not read instead of refusing,
 so `make middleware` checks that the token sees every server and the consul service. The servers
-keep a minute of metrics in Prometheus format for Zabbix's node template. A cluster host
+keep ten minutes of metrics in Prometheus format for Zabbix's node template: Consul writes the
+health score of a node only when it changes, and an alert about it ends only after Zabbix has read
+three good values, one a minute. A cluster host
 (`Consul prod`) sees every agent through its Serf health check, so a lab host whose agent stops
 shows there as well; the agents on the lab hosts listen on loopback only and have no Zabbix host
-of their own. Zabbix's Consul templates drop a failed read instead of marking the item
+of their own. The cluster template would make one for every node that it finds, so the lab's value
+for its filter lets it find none. Zabbix's Consul templates drop a failed read instead of marking the item
 unsupported, so an unreachable server or a refused token shows as the warning "Failed to get
 local services" on the node, and the Zabbix server's log has the reason.
 
