@@ -133,6 +133,9 @@ and dashboards come from the repository and are read-only in Grafana; to change 
 a copy, export it as JSON into `infra/ansible/roles/grafana/files/dashboards` and run
 `make monitoring`.
 
+Only the lab's own checks use the bank, so the graphs are nearly empty. `make traffic` sends payments from both
+clients for half an hour, and an operator who decides the large ones; `MINUTES=5` and `ENV=test` change that.
+
 ## 4. Logs
 
 log01 runs Elasticsearch, Kibana and Logstash, and every environment host runs Filebeat, which

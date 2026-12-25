@@ -68,7 +68,8 @@ config/          Lab clients and accounts, B2 rule sets per environment
 infra/ansible/   Inventory, roles and playbooks for the whole lab
 infra/images/    The Oracle Linux 9 host image
 infra/systemd/   The system service that stops the lab before a shutdown, installed by hand
-tools/           smoke.py, the end-to-end check; screenshots.py; remove.sh, which deletes the lab
+tools/           smoke.py, the end-to-end check; traffic.py, an ordinary day's payments; screenshots.py;
+                 remove.sh, which deletes the lab
 tools/release/   Builds the applications' release packages, installs them and takes them back
 tools/drill/     Causes incidents to practise on, checks the repair and drafts the postmortem
 tools/backup/    Backs Oracle up, restores the backup to prove it, and brings lost data back
