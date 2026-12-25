@@ -128,6 +128,7 @@ jobs:
           grep -qw BOTEST <<< "$containers"
 
       - name: Create the users and apply the migrations
+        id: schema
         env:
           FLYWAY_PASSWORD: ${{ env.ORACLE_OWNER_PASSWORD }}
         run: |
@@ -144,8 +145,10 @@ jobs:
           docker run --rm --network host -e FLYWAY_PASSWORD -v "$PWD/db/migrations:/flyway/sql:ro" "$FLYWAY_IMAGE" \
             -url=jdbc:oracle:thin:@//127.0.0.1:1521/BOTEST -user=bo_owner -validateMigrationNaming=true migrate
 
+      # From here on the checks do not need each other, so each one runs whatever the others found.
       # The export that a release makes before its migrations, and the same tool reads it back.
       - name: Back the schema up with Data Pump and read the dump back
+        if: ${{ !cancelled() && steps.schema.outcome == 'success' }}
         run: |
           docker exec oracle mkdir -p /opt/oracle/oradata/backup
           {
@@ -163,6 +166,7 @@ jobs:
           [ "$tables" -ge 7 ]
 
       - name: Read the workflow backlog as the monitoring user, and no payment
+        if: ${{ !cancelled() && steps.schema.outcome == 'success' }}
         run: |
           stages=$({
             echo "WHENEVER OSERROR EXIT FAILURE"
@@ -181,6 +185,7 @@ jobs:
           grep -q "ORA-00942" <<< "$refused"
 
       - name: Lint, type-check and test
+        if: ${{ !cancelled() && steps.schema.outcome == 'success' }}
         env:
           TEST_ORACLE_OWNER_PASSWORD: ${{ env.ORACLE_OWNER_PASSWORD }}
           TEST_ORACLE_B2_PASSWORD: ${{ env.ORACLE_B2_PASSWORD }}
@@ -188,12 +193,14 @@ jobs:
         run: make -C services/b2-side check
 
       - name: Validate the rule sets
+        if: ${{ !cancelled() && steps.schema.outcome == 'success' }}
         working-directory: services/b2-side
         run: uv run --locked b2side check-rules ../../config/rules/prod.json ../../config/rules/test.json
 
       # On the same services: what a drill does to the database and to the broker, whether Zabbix's
       # queries see it, the console that make sql opens, and the queries that the runbooks give.
       - name: Lint, type-check and test the drills
+        if: ${{ !cancelled() && steps.schema.outcome == 'success' }}
         env:
           TEST_ORACLE_SYSTEM_PASSWORD: ${{ env.ORACLE_SYS_PASSWORD }}
           TEST_ORACLE_SUPPORT_PASSWORD: ${{ env.ORACLE_SUPPORT_PASSWORD }}
