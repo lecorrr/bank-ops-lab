@@ -41,7 +41,7 @@
       params:
         output: [hostid, host]
         selectInterfaces: [type]
-        selectMacros: [macro]
+        selectMacros: [hostmacroid, macro, value]
         selectParentTemplates: [host]
         filter: {host: "{{ groups['lab_hosts'] }}"}
   register: zabbix_config_lab_hosts
@@ -118,6 +118,45 @@
   loop_control:
     label: "{{ item.host }} {{ item.macro }}"
   no_log: true
+
+- name: Let one host alone warn about the desktop that all of them run on
+  vars:
+    zabbix_config_macro_calls: >-
+      {%- set calls = [] -%}
+      {%- for host in zabbix_config_lab_hosts.json.result -%}
+      {%-   set wanted = zabbix_config_watcher_macros if host.host == zabbix_config_desktop_watcher
+                         else zabbix_config_other_macros -%}
+      {%-   for macro in wanted -%}
+      {%-     set found = host.macros | selectattr('macro', 'equalto', macro.macro) | list | first | default({}) -%}
+      {%-     set name = host.host ~ ' ' ~ macro.macro -%}
+      {%-     if not found -%}
+      {%-       set _ = calls.append({'name': name, 'method': 'usermacro.create',
+                                      'params': {'hostid': host.hostid, 'macro': macro.macro, 'value': macro.value}}) -%}
+      {%-     elif found.value != macro.value -%}
+      {%-       set _ = calls.append({'name': name, 'method': 'usermacro.update',
+                                      'params': {'hostmacroid': found.hostmacroid, 'value': macro.value}}) -%}
+      {%-     endif -%}
+      {%-   endfor -%}
+      {%- endfor -%}
+      {{ calls }}
+  ansible.builtin.uri:
+    url: "{{ zabbix_api_url }}"
+    method: POST
+    body_format: json
+    headers:
+      Content-Type: application/json-rpc
+      Authorization: Bearer {{ zabbix_config_agents_login.json.result }}
+    body:
+      jsonrpc: "2.0"
+      method: "{{ item.method }}"
+      id: 1
+      params: "{{ item.params }}"
+  register: zabbix_config_threshold_set
+  failed_when: zabbix_config_threshold_set.json.error is defined
+  changed_when: true
+  loop: "{{ zabbix_config_macro_calls }}"
+  loop_control:
+    label: "{{ item.name }}"
 
 # Only now: Zabbix refuses a template with JMX items on a host without a JMX interface, and a
 # template change reaches every host it is linked to.

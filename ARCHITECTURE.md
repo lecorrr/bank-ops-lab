@@ -82,6 +82,11 @@ the lab's values for their macros. Zabbix's templates stay untouched and upgrade
 links the lab templates after registration, because autoregistration knows a host's environment
 and the inventory knows its roles.
 
+The hosts are containers, so all of them see the processors, the memory, the swap and the disks of the
+desktop, and each would warn about the same shortage. mon01 does that for all, as it runs whenever the lab
+does. It keeps the thresholds of Zabbix's Linux template except for the swap, which a desktop may use up to
+nine tenths. On the other hosts these checks are switched off, by host macros that no value can reach.
+
 The Java servers are read over JMX by the Zabbix Java gateway on mon01. Tomcat answers on port
 9010 to a read-only user; Ansible gives each back office host its JMX interface and the password
 as a secret host macro before it changes the lab templates, since Zabbix refuses JMX items on a

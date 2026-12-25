@@ -22,6 +22,25 @@ zabbix_config_registrations:
     groups: [bankops/monitoring]
     templates: [Linux by Zabbix agent active]
 
+# The lab's hosts are containers, so each of them sees the processors, the memory, the swap and the disks of the
+# desktop, and Zabbix's Linux template would warn about the same shortage once per host. mon01 watches the desktop
+# for all of them, as it runs whenever the lab does. On the others these checks can never be true.
+zabbix_config_desktop_watcher: "{{ groups['monitoring'][0] }}"
+zabbix_config_watcher_macros:
+  # A desktop moves what nobody has used for a while into its swap. Half full is an ordinary day.
+  - {macro: "{$SWAP.PFREE.MIN.WARN}", value: "10"}
+  # A container's root is an overlay on the disk that all containers and their volumes share.
+  - {macro: "{$VFS.FS.FSNAME.MATCHES}", value: "^/$"}
+  - {macro: "{$VFS.FS.FSTYPE.MATCHES}", value: "overlay"}
+zabbix_config_other_macros:
+  - {macro: "{$CPU.UTIL.CRIT}", value: "100"}
+  - {macro: "{$LOAD_AVG_PER_CPU.MAX.WARN}", value: "1000000"}
+  - {macro: "{$MEMORY.AVAILABLE.MIN}", value: "0"}
+  - {macro: "{$MEMORY.UTIL.MAX}", value: "100"}
+  - {macro: "{$SWAP.PFREE.MIN.WARN}", value: "0"}
+  - {macro: "{$VFS.DEV.DEVNAME.MATCHES}", value: "^$"}
+  - {macro: "{$VFS.FS.FSNAME.MATCHES}", value: "^$"}
+
 # The lab's templates, one per inventory group. Each wraps Zabbix's own templates and holds the
 # lab's values for their macros; roles/zabbix_config/tasks/agents.yml links it to the group's
 # hosts. Nginx's status page is on port 81 (roles/nginx); Apache's defaults already match.
