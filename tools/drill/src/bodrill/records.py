@@ -56,9 +56,17 @@ class Drill(BaseModel):
 
 
 class Records:
-    def __init__(self, directory: Path, now: Callable[[], datetime] = _now) -> None:
+    def __init__(
+        self,
+        directory: Path,
+        now: Callable[[], datetime] = _now,
+        written_up: Callable[[], int] = lambda: 0,
+    ) -> None:
+        """written_up is the highest number that a postmortem has. Those are in git, and outlive the lab and
+        the records in it."""
         self.directory = directory
         self.now = now
+        self._written_up = written_up
 
     def all(self) -> list[Drill]:
         """Every drill, the oldest first."""
@@ -77,7 +85,7 @@ class Records:
     def start(self, incident: str, environment: str, release: str) -> Drill:
         drill = Drill.model_validate(
             {
-                "number": max((d.number for d in self.all()), default=0) + 1,
+                "number": max([self._written_up(), *(drill.number for drill in self.all())]) + 1,
                 "incident": incident,
                 "environment": environment,
                 "release": release,

@@ -17,6 +17,7 @@ import sys
 from bobackup.podman import Podman
 from borelease.errors import ReleaseError
 
+from bodrill import postmortem
 from bodrill.broker import Broker
 from bodrill.clients import Client, trusting
 from bodrill.desktop import Desktop
@@ -55,13 +56,14 @@ def _reach(lab: Lab, name: str) -> Access:
 
 
 def _drills(lab: Lab) -> Drills:
+    postmortems = lab.repo / "docs/postmortems"
     return Drills(
-        records=Records(lab.state / "drills"),
+        records=Records(lab.state / "drills", written_up=lambda: postmortem.highest_number(postmortems)),
         reach=lambda name: _reach(lab, name),
         alerts=lambda group, since, until: Monitoring(
             lab.zabbix_api, "grafana", lab.secret("zabbix-grafana")
         ).alerts(group, since, until),
-        postmortems=lab.repo / "docs/postmortems",
+        postmortems=postmortems,
     )
 
 

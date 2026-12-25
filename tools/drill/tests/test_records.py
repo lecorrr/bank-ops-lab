@@ -28,6 +28,14 @@ def test_one_drill_at_a_time_is_open(records: Records) -> None:
     assert records.current() == second
 
 
+def test_a_new_lab_goes_on_after_the_incidents_that_are_written_up(tmp_path: Path) -> None:
+    records = Records(tmp_path / "drills", lambda: NOON, written_up=lambda: 7)
+    records.end(records.start("uploads-hang", "prod", "0.2.0"), "resolved")
+    records.start("payments-wait", "test", "0.2.0")
+
+    assert [drill.ticket for drill in records.all()] == ["INC-0008", "INC-0009"]
+
+
 def test_a_start_that_broke_off_with_the_desktop_is_not_over(records: Records) -> None:
     records.start("uploads-hang", "prod", "0.2.0")
 

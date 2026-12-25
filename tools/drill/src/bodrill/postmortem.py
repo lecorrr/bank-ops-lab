@@ -3,6 +3,7 @@ repaired the lab can answer."""
 
 from __future__ import annotations
 
+import re
 import textwrap
 from collections.abc import Sequence
 from datetime import datetime
@@ -102,6 +103,12 @@ def draft(drill: Drill, incident: Incident, complaint: str, alerts: Sequence[Ale
 
 def _wrapped(text: str, prefix: str = "") -> str:
     return textwrap.fill(text, 110, initial_indent=prefix, subsequent_indent=prefix)
+
+
+def highest_number(directory: Path) -> int:
+    """Of the incidents that the postmortems tell of."""
+    written = "".join(path.read_text(encoding="utf-8") for path in directory.glob("*.md"))
+    return max(map(int, re.findall(r"INC-(\d{4})", written)), default=0)
 
 
 def save(text: str, directory: Path, drill: Drill) -> Path:

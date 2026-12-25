@@ -76,6 +76,13 @@ def test_every_incident_has_the_words_for_its_draft(incident: Incident) -> None:
     assert max(map(len, cause.splitlines())) <= 110
 
 
+def test_the_postmortems_know_the_last_number_that_was_given(tmp_path: Path) -> None:
+    assert postmortem.highest_number(tmp_path) == 0
+    (tmp_path / "2026-12-24-uploads-hang-2.md").write_text("INC-0007, 2026-12-24. The same one as INC-0003.")
+    (tmp_path / "2026-12-24-payment-stuck.md").write_text("INC-0005, 2026-12-24. A drill.")
+    assert postmortem.highest_number(tmp_path) == 7
+
+
 def test_a_postmortem_is_never_overwritten(tmp_path: Path) -> None:
     first = postmortem.save("first", tmp_path / "postmortems", drill())
     second = postmortem.save("second", tmp_path / "postmortems", drill())
