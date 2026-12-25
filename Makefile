@@ -15,7 +15,7 @@ APPS_VERSION = $(shell sed -n '0,/<version>/s/.*<version>\(.*\)<\/version>.*/\1/
 
 .PHONY: help check scan lint-ansible build package fetch deploy rollback repair-schema releases site lab \
 	certificates middleware hosts apps logging monitoring telegram smoke sql dba backup backups trial-restore \
-	copy copy-sql copy-rows copy-end restore export drill drill-check drill-end drills \
+	copy copy-sql copy-rows copy-end restore export drill drill-check drill-end drills screenshots \
 	up down okd-setup okd-up okd-smoke okd-down okd-image
 
 help: ## List the targets
@@ -145,6 +145,9 @@ drill-end: ## Stop the drill: put everything back and say what it was
 
 drills: ## The incidents by what they look like, and how the last drill of each went
 	$(BO_DRILL) list
+
+screenshots: ## The pictures in docs/images, taken from the running lab; ONLY=problem takes one
+	uv run tools/screenshots.py $(ONLY)
 
 down: ## Switch the whole lab off, OKD included; it stays off after a reboot, until make up
 	$(PLAYBOOK) playbooks/down.yml

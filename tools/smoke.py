@@ -118,22 +118,32 @@ def read_secret(name: str) -> str:
         raise SmokeError(f"{path} is missing; run the lab playbook first") from e
 
 
-def transfer_xml(end_to_end_id: str, amount: str, payee: dict[str, str], priority: str) -> str:
-    tax_id = payee["tax_id"]
-    party = "OrgId" if len(tax_id) == 8 else "PrvtId"
-    return f"""
+@dataclass(frozen=True)
+class Transfer:
+    """One payment of a file."""
+
+    end_to_end_id: str
+    amount: str
+    payee: dict[str, str]
+    purpose: str
+    urgent: bool = False
+
+    def xml(self) -> str:
+        tax_id = self.payee["tax_id"]
+        party = "OrgId" if len(tax_id) == 8 else "PrvtId"
+        return f"""
       <CdtTrfTxInf>
-        <PmtId><EndToEndId>{end_to_end_id}</EndToEndId></PmtId>
-        <PmtTpInf><InstrPrty>{priority}</InstrPrty></PmtTpInf>
-        <Amt><InstdAmt Ccy="UAH">{amount}</InstdAmt></Amt>
-        <Cdtr><Nm>{escape(payee["name"])}</Nm><Id><{party}><Othr><Id>{tax_id}</Id></Othr></{party}></Id></Cdtr>
-        <CdtrAcct><Id><IBAN>{payee["iban"]}</IBAN></Id></CdtrAcct>
-        <RmtInf><Ustrd>Smoke test {end_to_end_id}</Ustrd></RmtInf>
+        <PmtId><EndToEndId>{self.end_to_end_id}</EndToEndId></PmtId>
+        <PmtTpInf><InstrPrty>{"HIGH" if self.urgent else "NORM"}</InstrPrty></PmtTpInf>
+        <Amt><InstdAmt Ccy="UAH">{self.amount}</InstdAmt></Amt>
+        <Cdtr><Nm>{escape(self.payee["name"])}</Nm><Id><{party}><Othr><Id>{tax_id}</Id></Othr></{party}></Id></Cdtr>
+        <CdtrAcct><Id><IBAN>{self.payee["iban"]}</IBAN></Id></CdtrAcct>
+        <RmtInf><Ustrd>{escape(self.purpose)}</Ustrd></RmtInf>
       </CdtTrfTxInf>"""
 
 
-def pain001(env: Environment, msg_id: str) -> bytes:
-    total = Decimal(ROUTINE_AMOUNT) + Decimal(BLOCKED_AMOUNT)
+def pain001(env: Environment, msg_id: str, payer: str, transfers: list[Transfer]) -> bytes:
+    total = sum(Decimal(transfer.amount) for transfer in transfers)
     now = datetime.now(tz=UTC)
     return f"""<?xml version="1.0" encoding="UTF-8"?>
 <Document xmlns="urn:iso:std:iso:20022:tech:xsd:pain.001.001.09">
@@ -141,19 +151,18 @@ def pain001(env: Environment, msg_id: str) -> bytes:
     <GrpHdr>
       <MsgId>{msg_id}</MsgId>
       <CreDtTm>{now.isoformat(timespec="seconds")}</CreDtTm>
-      <NbOfTxs>2</NbOfTxs>
+      <NbOfTxs>{len(transfers)}</NbOfTxs>
       <CtrlSum>{total}</CtrlSum>
-      <InitgPty><Nm>Smoke test</Nm></InitgPty>
+      <InitgPty><Nm>{escape(payer)}</Nm></InitgPty>
     </GrpHdr>
     <PmtInf>
       <PmtInfId>{msg_id}-1</PmtInfId>
       <PmtMtd>TRF</PmtMtd>
       <ReqdExctnDt><Dt>{now.date().isoformat()}</Dt></ReqdExctnDt>
-      <Dbtr><Nm>Smoke test</Nm></Dbtr>
+      <Dbtr><Nm>{escape(payer)}</Nm></Dbtr>
       <DbtrAcct><Id><IBAN>{env.payer_iban}</IBAN></Id></DbtrAcct>
       <DbtrAgt><FinInstnId><Othr><Id>399999</Id></Othr></FinInstnId></DbtrAgt>
-      {transfer_xml(f"{msg_id}-OK", ROUTINE_AMOUNT, env.payee, "HIGH")}
-      {transfer_xml(f"{msg_id}-BLK", BLOCKED_AMOUNT, env.blocked_payee, "NORM")}
+      {"".join(transfer.xml() for transfer in transfers)}
     </PmtInf>
   </CstmrCdtTrfInitn>
 </Document>
@@ -248,18 +257,29 @@ def run(env: Environment, timeout_s: float, release: str | None, payment: bool) 
             return report
 
         msg_id = f"SMOKE-{datetime.now(tz=UTC):%Y%m%d%H%M%S}"
-        file = pain001(env, msg_id)
+        routine_id, blocked_id = f"{msg_id}-OK", f"{msg_id}-BLK"
+        file = pain001(
+            env,
+            msg_id,
+            "Smoke test",
+            [
+                Transfer(
+                    routine_id, ROUTINE_AMOUNT, env.payee, f"Smoke test {routine_id}", urgent=True
+                ),
+                Transfer(blocked_id, BLOCKED_AMOUNT, env.blocked_payee, f"Smoke test {blocked_id}"),
+            ],
+        )
         ids = upload(api, file, 201, "upload pain.001")
         report.append(f"uploaded {msg_id}: documents {sorted(ids.values())}")
 
-        blocked = wait_for_status(api, ids[f"{msg_id}-BLK"], TERMINAL, deadline)
+        blocked = wait_for_status(api, ids[blocked_id], TERMINAL, deadline)
         if blocked["status"] != "REJECTED":
             raise SmokeError(
                 f"the payment to the blocked payee ended {blocked['status']}, not REJECTED"
             )
         report.append(f"blocked payee: REJECTED by {blocked['decided_by']}")
 
-        routine = wait_for_status(api, ids[f"{msg_id}-OK"], TERMINAL | {"MANUAL"}, deadline)
+        routine = wait_for_status(api, ids[routine_id], TERMINAL | {"MANUAL"}, deadline)
         # 0.1.0 has no such field: it ignores the priority.
         if routine.get("priority", "HIGH") != "HIGH":
             raise SmokeError(f"the urgent payment is stored as {routine['priority']}")
