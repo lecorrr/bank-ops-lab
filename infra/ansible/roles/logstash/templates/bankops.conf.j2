@@ -139,6 +139,17 @@ filter {
     }
   }
 
+  # Of a request a person wants to read what was asked for and how it ended. The line as the service wrote it
+  # is kept beside that.
+  if [http][request][method] =~ /./ {
+    mutate { id => "access-original" copy => { "message" => "[event][original]" } }
+    if [url][original] {
+      mutate { id => "access-message-original" replace => { "message" => "%{[http][request][method]} %{[url][original]} %{[http][response][status_code]}" } }
+    } else {
+      mutate { id => "access-message" replace => { "message" => "%{[http][request][method]} %{[url][path]} %{[http][response][status_code]}" } }
+    }
+  }
+
   # WildFly: one JSON object per record.
   if [data_stream][dataset] == "bankops.wildfly" {
     json { id => "wildfly-json" source => "message" target => "[@metadata][wildfly]" skip_on_invalid_json => true }

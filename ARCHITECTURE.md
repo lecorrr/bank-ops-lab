@@ -209,7 +209,8 @@ WildFly, Tomcat with the back office, and the Consul agent. On the hosts themsel
 the last week of the two access logs, whose names the packages' own rules do not cover. Filebeat
 connects to Logstash over mutual TLS with a client certificate from the lab CA. Logstash takes the
 host's name from that certificate and its environment from the inventory, so a host cannot log under
-another name or into the other environment. It maps each source to ECS fields and writes the result
+another name or into the other environment. It maps each source to ECS fields, makes a request's
+message its method, path and status (the line itself stays in `event.original`), and writes the result
 as logstash_writer, a user that may only add documents, to the data streams
 `logs-bankops.<service>-<environment>`. A persistent queue keeps what Elasticsearch has not taken
 yet across restarts, and a changed pipeline goes into service only after Logstash has compiled it.
