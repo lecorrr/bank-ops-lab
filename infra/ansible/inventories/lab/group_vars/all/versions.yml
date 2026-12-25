@@ -6,7 +6,7 @@ lab_host_image_name: localhost/bankops/ol9-host
 lab_host_image_tag: "2"
 
 # The release that an environment starts with; make deploy takes it further.
-bo_first_release: 0.1.0
+bo_first_release: 1.0.0
 # The core banking simulator, built from services/cbs-sim on the desktop.
 cbs_sim_version: 0.1.0
 
