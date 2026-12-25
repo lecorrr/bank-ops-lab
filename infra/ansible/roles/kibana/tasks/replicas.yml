@@ -1,48 +1,18 @@
 # One node holds no replica, and Kibana creates some indices of its own that ask for one (in 9.x
 # the threat intelligence ones), which keeps the cluster yellow. Like the lab's logs, they get a
-# replica only once a second node can hold it. Any index that asks for a replica later is caught
-# by the next run, which requires a green cluster.
-- name: Find the indices whose replica no node can hold
-  ansible.builtin.uri:
-    url: "{{ kibana_elasticsearch_url }}/_cat/indices?health=yellow&expand_wildcards=all&h=index&format=json"
-    url_username: elastic
-    url_password: "{{ kibana_admin_password }}"
-    force_basic_auth: true
-    ca_path: "{{ kibana_tls_dir }}/lab-ca.crt"
-  register: kibana_yellow_indices
-
-- name: Give them a replica only once a second node can hold it
-  ansible.builtin.uri:
-    url: "{{ kibana_elasticsearch_url }}/{{ item.index | urlencode }}/_settings"
-    method: PUT
-    body_format: json
-    body:
-      index:
-        auto_expand_replicas: 0-1
-    url_username: elastic
-    url_password: "{{ kibana_admin_password }}"
-    force_basic_auth: true
-    ca_path: "{{ kibana_tls_dir }}/lab-ca.crt"
-  loop: "{{ kibana_yellow_indices.json }}"
+# replica only once a second node can hold it. Another one can come while this runs, hence the tries. An
+# index that asks for a replica later is caught by the next run, which requires a green cluster.
+- name: Give the indices a replica only once a second node can hold it
+  ansible.builtin.include_tasks: yellow_indices.yml
+  loop: [1, 2, 3]
   loop_control:
-    label: "{{ item.index }}"
-  changed_when: true
-
-- name: Wait until the cluster is green
-  ansible.builtin.uri:
-    url: "{{ kibana_elasticsearch_url }}/_cluster/health?wait_for_status=green&timeout=60s"
-    url_username: elastic
-    url_password: "{{ kibana_admin_password }}"
-    force_basic_auth: true
-    ca_path: "{{ kibana_tls_dir }}/lab-ca.crt"
-    status_code: [200, 408]
-  register: kibana_cluster_health
+    loop_var: kibana_replicas_try
 
 - name: Require the cluster to be green
   ansible.builtin.assert:
     that: kibana_cluster_health.json.status == 'green'
     fail_msg: >-
-      Elasticsearch is still {{ kibana_cluster_health.json.status }} after a minute, with
+      Elasticsearch is still {{ kibana_cluster_health.json.status }} after three tries, with
       {{ kibana_cluster_health.json.unassigned_shards }} unassigned shards. Its
       _cat/indices?health=yellow&expand_wildcards=all lists the indices concerned.
     quiet: true

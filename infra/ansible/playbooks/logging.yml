@@ -21,3 +21,14 @@
   hosts: controller
   roles:
     - filebeat_desktop
+
+# The last step, as a new Kibana creates the indices in question a while after it has started.
+- name: Keep the cluster green on one node
+  hosts: logging
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Give no index a replica that nobody can hold
+      ansible.builtin.include_role:
+        name: kibana
+        tasks_from: replicas

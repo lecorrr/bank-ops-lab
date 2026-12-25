@@ -230,10 +230,11 @@ refuse a dataset that is not on it.
 Elasticsearch's own template for `logs-*-*` reads the component template `logs@custom`, which
 the lab uses for its lifecycle policy: a new backing index each day or at 1 GB, deleted a week
 after it rolled over, and no replica until a second node could hold one. Kibana creates a few
-indices of its own that ask for a replica all the same, so `make logging` gives every index
-whose replica has no node the same rule and requires a green cluster. Nginx gives every request
-an ID, which Traefik and Apache log as well, so one search in Kibana follows a request through
-the edge and into the back office; bo-web does not log it yet.
+indices of its own that ask for a replica all the same, a while after its first start, so
+`make logging` ends with giving every index whose replica has no node the same rule and requires
+a green cluster. Nginx gives every request an ID, which Traefik and Apache log as well, so one
+search in Kibana follows a request through the edge and into the back office; bo-web does not log
+it yet.
 
 A log that never arrives raises nothing in Kibana, so Zabbix watches the delivery itself.
 Filebeat and Logstash keep counters on loopback, which each host's agent reads
