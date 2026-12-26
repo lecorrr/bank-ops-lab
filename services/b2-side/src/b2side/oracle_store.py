@@ -68,6 +68,13 @@ def _code(error: oracledb.Error) -> int:
     return int(getattr(detail, "code", 0) or 0)
 
 
+def _said(error: oracledb.Error) -> str:
+    """Everything that Oracle says about an error, in one line. What failed comes first, and the file or the
+    object that it is about often only after that."""
+    lines = str(error).splitlines()
+    return " ".join(line for line in lines if not line.startswith(("ORA-06512", "Help:")))
+
+
 def _translate(error: oracledb.Error, document_id: int | None = None) -> Exception:
     """BO- application errors are about the data and will not change on retry; everything else
     (network, listener, locked account, missing grant) is treated as an outage to wait out."""
@@ -75,8 +82,8 @@ def _translate(error: oracledb.Error, document_id: int | None = None) -> Excepti
     if code == _UNKNOWN_DOCUMENT and document_id is not None:
         return UnknownDocumentError(document_id)
     if code in _APPLICATION_ERRORS:
-        return PermanentError(str(error).splitlines()[0])
-    return StoreUnavailableError(f"database call failed: {str(error).splitlines()[0]}")
+        return PermanentError(_said(error))
+    return StoreUnavailableError(f"database call failed: {_said(error)}")
 
 
 def _events(rows: Sequence[tuple[Any, ...]]) -> list[OutboxEvent]:
