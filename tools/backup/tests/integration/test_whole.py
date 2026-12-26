@@ -2,11 +2,17 @@
 
 from __future__ import annotations
 
+import re
+
 import pytest
 
 from bobackup import compare
+from bobackup.cli import REPO
+from bobackup.errors import OracleError
 
 from .conftest import ORACLE_IMAGE, PDB, Lab
+
+RUNBOOK = REPO / "docs/runbooks/missing-statement.md"
 
 
 @pytest.fixture(scope="module")
@@ -30,3 +36,20 @@ def test_nothing_is_lost_when_the_files_of_a_database_are_gone(lab: Lab) -> None
     lab.pay("after the restore", 5)
     lab.write_temporary_data()
     assert lab.count("documents") == 305
+
+
+def test_the_runbook_replaces_a_temporary_file_that_oracle_cannot_use(lab: Lab) -> None:
+    (of_the_root,) = lab.oracle.row("SELECT name FROM v$tempfile WHERE con_id = 1")
+    (name,) = lab.oracle.row("SELECT name FROM v$tempfile", PDB)
+    lab.oracle.sql("SHUTDOWN IMMEDIATE")
+    lab.oracle.shell(f"cp {of_the_root} {name}")
+    lab.oracle.sql("STARTUP")
+    lab.wait_for(lambda: lab.podman.exec("oracle", ["healthcheck.sh", PDB]).code == 0)
+    with pytest.raises(OracleError, match="ORA-01187"):
+        lab.write_temporary_data()
+
+    repair = re.search(r"^```sql\n(ALTER DATABASE TEMPFILE .*?)^```", RUNBOOK.read_text(), re.M | re.S)
+    assert repair
+    lab.oracle.sql(re.sub(r"'/opt/[^']+'", f"'{name}'", repair[1]), PDB)
+
+    lab.write_temporary_data()

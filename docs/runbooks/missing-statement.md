@@ -36,8 +36,13 @@ The worker's log says what it got:
 journalctl --user -u b2-worker-prod --since -1h -o cat | grep -E 'statement'
 ```
 
-- **"statements have to wait":** the database or core banking does not answer. The worker tries again every
-  minute. `systemctl --user status oracle cbs-sim-prod` shows which of the two it is.
+- **"statements have to wait", or three in a row that "has to wait":** the database or core banking does not
+  answer. The worker tries again every minute. `systemctl --user status oracle cbs-sim-prod` shows which of the
+  two it is.
+- **"the statement of *0001 for 2026-12-25 has to wait: database call failed":** it is about this one alone, as the
+  others are there. What follows is all that Oracle says about it. With ORA-01691 there is no room for it
+  ([tablespace-full.md](tablespace-full.md)). With ORA-01187, ORA-01157 or ORA-25153 Oracle has no temporary
+  files that it can use, and only a long statement needs them. The repair is below.
 - **"no statement of *0001 for 2026-12-24: core banking answered 404":** core banking does not know the account,
   or did not have it on that day. In the lab the accounts of both come from
   [config/lab-data.yml](../../config/lab-data.yml), and `make site` gives them to both.
@@ -54,6 +59,27 @@ missing, up to two months back. To make it look at once:
 ```bash
 systemctl --user restart b2-worker-prod
 ```
+
+### Temporary files that Oracle cannot use
+
+They hold nothing that anybody needs, so a new one takes the place of the old while the database runs. The first
+query names the file, and the second fails for as long as Oracle cannot use it:
+
+```sql
+SELECT name FROM v$tempfile;
+SELECT file_name, status FROM dba_temp_files;
+```
+
+As the DBA (`make dba ENV=prod`), with that name:
+
+```sql
+ALTER DATABASE TEMPFILE '/opt/oracle/oradata/FREE/BOPROD/temp01.dbf' DROP INCLUDING DATAFILES;
+ALTER TABLESPACE temp ADD TEMPFILE '/opt/oracle/oradata/FREE/BOPROD/temp01.dbf'
+  SIZE 20M REUSE AUTOEXTEND ON NEXT 10M MAXSIZE 4G;
+```
+
+Every database has files of its own, so look at test as well. They came from a restore into a new lab before 1.0.0
+([postmortem](../postmortems/2026-12-26-no-statements.md)).
 
 ## Check
 
