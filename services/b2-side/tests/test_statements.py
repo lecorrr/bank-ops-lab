@@ -16,7 +16,7 @@ from b2side import camt053
 from b2side.contracts import Direction, Entry, Statement
 from b2side.errors import CbsContractError, CbsUnavailableError, StoreUnavailableError
 from b2side.metrics import Metrics
-from b2side.statements import StatementWriter
+from b2side.statements import GIVE_UP_AFTER, StatementWriter
 from tests.conftest import PAYEE, PAYER
 
 DAY = date(2026, 12, 9)
@@ -159,8 +159,8 @@ def writer(statements: FakeStatements, metrics: Metrics) -> StatementWriter:
 async def test_every_missing_statement_is_written_once(
     writer: StatementWriter, statements: FakeStatements, metrics: Metrics
 ) -> None:
-    assert await writer.write_missing() == 3
-    assert await writer.write_missing() == 0
+    assert not await writer.write_missing()
+    assert not await writer.write_missing()
 
     assert set(statements.published) == set(statements.missing)
     assert text(statements.published[PAYEE, DAY], ".//c:Acct/c:Id/c:IBAN") == PAYEE
@@ -173,21 +173,55 @@ async def test_a_statement_that_is_wrong_does_not_hold_the_others_up(
 ) -> None:
     statements.answers[PAYER, DAY] = CbsContractError("does not add up")
 
-    assert await writer.write_missing() == 2
+    assert not await writer.write_missing()
 
-    assert (PAYER, DAY) not in statements.published
+    assert set(statements.missing) - set(statements.published) == {(PAYER, DAY)}
     assert metrics.registry.get_sample_value("b2_statements_missing") == 1
 
 
-async def test_what_is_written_stays_when_core_banking_goes_away(
+async def test_a_statement_that_has_to_wait_does_not_hold_the_others_up(
+    writer: StatementWriter,
+    statements: FakeStatements,
+    metrics: Metrics,
+    service_log: Callable[[], list[str]],
+) -> None:
+    statements.answers[PAYER, DAY] = StoreUnavailableError("database call failed: ORA-01187")
+
+    assert await writer.write_missing()
+
+    assert set(statements.missing) - set(statements.published) == {(PAYER, DAY)}
+    assert metrics.registry.get_sample_value("b2_statements_missing") == 1
+    assert (
+        f"the statement of *{PAYER[-4:]} for {DAY} has to wait: database call failed: ORA-01187"
+        in service_log()
+    )
+
+
+async def test_an_outage_is_not_tried_out_on_every_statement(
+    writer: StatementWriter, statements: FakeStatements, service_log: Callable[[], list[str]]
+) -> None:
+    days = [date(2026, 11, day) for day in range(1, 11)]
+    statements.missing = [(PAYER, day) for day in days]
+    statements.answers = {(PAYER, day): CbsUnavailableError("core banking answered 503") for day in days[1:]}
+
+    assert await writer.write_missing()
+
+    assert list(statements.published) == [(PAYER, days[0])]
+    assert sum("has to wait" in line for line in service_log()) == GIVE_UP_AFTER
+
+
+async def test_statements_that_have_to_wait_come_last_the_next_time(
     writer: StatementWriter, statements: FakeStatements
 ) -> None:
-    statements.answers[PAYEE, DAY] = CbsUnavailableError("core banking answered 503")
+    days = [date(2026, 11, day) for day in range(1, 11)]
+    statements.missing = [(PAYER, day) for day in days]
+    statements.answers = {(PAYER, day): StoreUnavailableError("too long") for day in days[:5]}
 
-    with pytest.raises(CbsUnavailableError):
-        await writer.write_missing()
+    assert await writer.write_missing()
+    assert not statements.published
+    assert await writer.write_missing()
 
-    assert list(statements.published) == [(PAYER, DAY)]
+    assert list(statements.published) == [(PAYER, day) for day in days[5:]]
 
 
 async def test_the_writer_goes_on_after_an_outage_and_ends_when_it_is_told_to(
