@@ -11,7 +11,8 @@ For the pictures of a payment it uploads a file to prod, as a client does. Its t
 limit of the automatic rules, so they wait in the review queue. Once the picture of the queue is taken,
 operator1 approves the first and rejects the others.
 
-Grafana shows the last half hour, and there is more to see in it after some traffic (make traffic).
+Grafana shows the last half hour, and there is more to see in it after some traffic (make traffic). With
+--until it shows an earlier one, so a picture can be taken again without that much traffic.
 
 Two pictures wait for the right moment and are left as they are at any other: problem needs an open problem in
 Zabbix that has a runbook (make drill), and okd needs OKD (make okd-up).
@@ -57,7 +58,8 @@ PAYMENTS = (
     ("240000.00", "Оренда складу, грудень"),
 )
 URGENT = ("118320.50", "Доставка зерна, накладна 77-Б")
-LOGS_WITHIN_S = 60
+LOGS_WITHIN_S = 180
+CONSOLES_WITHIN_S = 180
 
 
 class NotNow(Exception):
@@ -67,14 +69,16 @@ class NotNow(Exception):
 class Studio:
     """The browser, a client and an operator of prod, and the three payments that the pictures show."""
 
-    def __init__(self, browser: Browser) -> None:
+    def __init__(self, browser: Browser, until: datetime | None) -> None:
+        self.until = until
         self._browser = browser
         self._env = smoke.load_environment("prod")
         self._operator = ("operator1", smoke.read_secret("prod-operator1"))
         self._in_the_queue: list[int] = []
 
     @contextmanager
-    def page(self, login: tuple[str, str] | None = None) -> Iterator[Page]:
+    def page(self, login: tuple[str, str] | None = None, *, strict: bool = False) -> Iterator[Page]:
+        """A page in a browser of its own. A strict one keeps to the policy that the server sends with it."""
         context = self._browser.new_context(
             viewport=WIDE,
             device_scale_factor=1.5,
@@ -83,12 +87,15 @@ class Studio:
             timezone_id="Europe/Kyiv",
             # The lab's own CA and OKD's. Every address is on loopback.
             ignore_https_errors=True,
-            # The back office lets no page bring styles of its own, and HIDDEN is one.
-            bypass_csp=True,
+            # The back office allows no styles but its own, and HIDDEN is one of ours.
+            bypass_csp=not strict,
             http_credentials={"username": login[0], "password": login[1]} if login else None,
         )
+        page = context.new_page()
         try:
-            yield context.new_page()
+            yield page
+        except BrowserError as e:
+            raise smoke.SmokeError(f"{' '.join(str(e).split())[:200]}. The page shows: {shown(page)}") from e
         finally:
             context.close()
 
@@ -158,6 +165,29 @@ class Studio:
         )
 
 
+def shown(page: Page) -> str:
+    """The beginning of its text, as an error only says what did not come, and not what came instead."""
+    try:
+        return " ".join(page.locator("body").inner_text(timeout=2_000).split())[:200] or "nothing"
+    except BrowserError:
+        return "nothing that can be read"
+
+
+def sign_in(page: Page, console: str, path: str, data: object, headers: dict[str, str] | None = None) -> None:
+    """After make up a console takes longer to start than the bank does, and is given that time here."""
+    deadline = time.monotonic() + CONSOLES_WITHIN_S
+    while True:
+        try:
+            status = page.request.post(f"{CONSOLES[console]}{path}", data=data, headers=headers).status
+        except BrowserError:  # nothing listens there yet
+            status = 0
+        if 200 <= status < 300:
+            return
+        if status not in {0, 502, 503} or time.monotonic() > deadline:
+            raise smoke.SmokeError(f"the login to {console} answers {status or 'nothing'}")
+        page.wait_for_timeout(5_000)
+
+
 def open_page(page: Page, url: str) -> None:
     answer = page.goto(url, wait_until="load", timeout=60_000)
     if answer is not None and answer.status >= 400:
@@ -186,13 +216,15 @@ def down_to(page: Page, *parts: str, margin: int = 24) -> bytes:
 def overview(studio: Studio) -> bytes:
     with studio.page() as page:
         login = {"user": "admin", "password": smoke.read_secret("grafana-admin")}
-        answer = page.request.post(f"{CONSOLES['grafana']}/login", data=login)
-        if not answer.ok:
-            raise smoke.SmokeError(f"Grafana's login answers {answer.status}")
+        sign_in(page, "grafana", "/login", login)
         page.set_viewport_size({"width": 1440, "height": 1060})
+        times = "from=now-30m&to=now"
+        if studio.until:
+            end = int(studio.until.timestamp())
+            times = f"from={end - 30 * 60}000&to={end}000"
         open_page(
             page,
-            f"{CONSOLES['grafana']}/d/bankops-overview?var-env=prod&from=now-30m&to=now&kiosk&theme=light",
+            f"{CONSOLES['grafana']}/d/bankops-overview?var-env=prod&{times}&kiosk&theme=light",
         )
         page.get_by_text("Payments waiting").first.wait_for()
         settle(page, 5)
@@ -224,7 +256,8 @@ def trace(studio: Studio) -> bytes:
         "grid:(columns:(host.name:(width:130),service.name:(width:130))),hideChart:!t,hideSidebar:!t,rowHeight:1,"
         f"query:(language:kuery,query:{rison(query)}),sort:!(!('@timestamp',asc))"
     )
-    with studio.page() as page:
+    # Kibana does not start in a browser that passes over its policy. It allows styles like HIDDEN itself.
+    with studio.page(strict=True) as page:
         login = {
             "providerType": "basic",
             "providerName": "basic",
@@ -234,21 +267,26 @@ def trace(studio: Studio) -> bytes:
                 "password": smoke.read_secret("elasticsearch-elastic"),
             },
         }
-        answer = page.request.post(
-            f"{CONSOLES['kibana']}/internal/security/login",
-            data=login,
-            headers={"kbn-xsrf": "bank-ops-lab", "x-elastic-internal-origin": "bank-ops-lab"},
-        )
-        if not answer.ok:
-            raise smoke.SmokeError(f"Kibana's login answers {answer.status}")
-        page.wait_for_timeout(LOGS_WITHIN_S / 3 * 1000)  # the logs are on their way
+        sent_by = {"kbn-xsrf": "bank-ops-lab", "x-elastic-internal-origin": "bank-ops-lab"}
+        sign_in(page, "kibana", "/internal/security/login", login, sent_by)
         discover = f"{CONSOLES['kibana']}/app/discover#/?_g=(time:(from:now-15m,to:now))"
         open_page(page, f"{discover}&_a=({quote(state, safe='():!,')})")
-        page.locator("[data-test-subj='discoverDocTable'], [data-test-subj='docTable']").first.wait_for(
-            timeout=LOGS_WITHIN_S * 1000
-        )
-        settle(page, 3)
+        refresh_until_complete(page)
         return page.screenshot(clip={"x": 0, "y": 0, "width": WIDE["width"], "height": 760})
+
+
+def refresh_until_complete(page: Page) -> None:
+    """Discover looks once, and the lines of a payment come from several hosts, one after another. They are
+    all there when it finds as many as the time before."""
+    found, before = "", ""
+    deadline = time.monotonic() + LOGS_WITHIN_S
+    while (not found or found != before) and time.monotonic() < deadline:
+        page.wait_for_timeout(20_000)
+        page.locator("[data-test-subj='querySubmitButton']").first.click()
+        settle(page)
+        count = page.locator("[data-test-subj='discoverQueryHits']").first
+        before, found = found, count.inner_text() if count.count() else ""
+    page.locator("[data-test-subj='discoverDocTable'], [data-test-subj='docTable']").first.wait_for()
 
 
 def queues(studio: Studio) -> bytes:
@@ -354,7 +392,14 @@ def launch(playwright: Playwright) -> Browser:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="The pictures of docs/tour.md, from the running lab.")
     parser.add_argument("names", nargs="*", metavar="NAME", help=f"one of {', '.join(SHOTS)}")
-    names = parser.parse_args(argv).names or list(SHOTS)
+    parser.add_argument(
+        "--until",
+        type=datetime.fromisoformat,
+        metavar="TIME",
+        help="the end of the half hour that Grafana shows, such as 2026-12-25T16:36",
+    )
+    arguments = parser.parse_args(argv)
+    names = arguments.names or list(SHOTS)
     unknown = set(names) - SHOTS.keys()
     if unknown:
         parser.error(f"there is no picture {', '.join(sorted(unknown))}; there are {', '.join(SHOTS)}")
@@ -363,7 +408,7 @@ def main(argv: list[str] | None = None) -> int:
     failed = False
     with sync_playwright() as playwright:
         browser = launch(playwright)
-        studio = Studio(browser)
+        studio = Studio(browser, arguments.until)
         try:
             for name in names:
                 try:
@@ -373,7 +418,7 @@ def main(argv: list[str] | None = None) -> int:
                     print(f"later  {name}: {e}")
                 except (smoke.SmokeError, httpx.HTTPError, BrowserError) as e:
                     failed = True
-                    print(f"FAIL   {name}: {' '.join(str(e).split())[:300]}", file=sys.stderr)
+                    print(f"FAIL   {name}: {' '.join(str(e).split())[:450]}", file=sys.stderr)
         finally:
             studio.tidy_up()
             browser.close()
