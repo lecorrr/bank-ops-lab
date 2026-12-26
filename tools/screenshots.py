@@ -345,20 +345,25 @@ def problem(studio: Studio) -> bytes:
 def okd(studio: Studio) -> bytes:
     environment = yaml.safe_load(smoke.OKD_VARS.read_text(encoding="utf-8"))["okd_bo_env"]
     with studio.page() as page:
-        try:
-            page.goto(CONSOLES["okd"], timeout=20_000)
-        except BrowserError as e:
-            raise NotNow("OKD does not run: make okd-up starts it") from e
-        page.locator("input[name=username], #inputUsername").first.fill("kubeadmin")
-        page.locator("input[name=password], #inputPassword").first.fill(smoke.read_secret("okd-kubeadmin"))
-        page.locator("button[type=submit]").click()
+        sign_in_to_okd(page)
         page.goto(f"{CONSOLES['okd']}/k8s/ns/bankops-{environment}/deployments/bo-web")
+        page.locator("[data-test-id=resource-title]").wait_for()
         settle(page, 5)
-        skip = page.get_by_role("button", name="Skip tour")
-        if skip.count():
-            skip.click()
-            settle(page)
         return page.screenshot()
+
+
+def sign_in_to_okd(page: Page) -> None:
+    try:
+        page.goto(CONSOLES["okd"], timeout=20_000)
+    except BrowserError as e:
+        raise NotNow("OKD does not run: make okd-up starts it") from e
+    page.locator("#inputUsername").fill("kubeadmin")
+    page.locator("#inputPassword").fill(smoke.read_secret("okd-kubeadmin"))
+    page.locator("button[type=submit]").click()
+    page.wait_for_url(f"{CONSOLES['okd']}/**")
+    # The console offers a tour to someone new, some seconds after the first page.
+    with suppress(BrowserError):
+        page.get_by_role("button", name="Skip tour").click(timeout=20_000)
 
 
 def rison(text: str) -> str:
