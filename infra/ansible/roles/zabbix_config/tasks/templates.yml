@@ -36,7 +36,8 @@
   community.zabbix.zabbix_template:
     template_name: "{{ item.name }}"
     template_groups: ["{{ zabbix_config_template_group }}"]
-    link_templates: "{{ item.link }}"
+    # The service templates have no inventory group.
+    link_templates: "{{ item.link + (zabbix_config_service_links if item.group is undefined else []) }}"
     macros: "{{ zabbix_config_macros_by_name | dictsort(case_sensitive=true) | map('last') | list }}"
     state: present
   loop: "{{ zabbix_config_role_templates + zabbix_config_service_templates }}"

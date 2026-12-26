@@ -172,6 +172,10 @@ least five did, that is a problem of its own. The days that are left on the edge
 item as well, with a warning in the last 21. The lab renews its certificates in their last 30, so by
 then the renewal has failed for more than a week.
 
+A check that fails turns "not supported" in Zabbix: none of its triggers fires any more, and only the
+server's log says so. So every service host counts such checks of its own (`bank-ops-lab unread checks`),
+and a warning comes when there have been some for half an hour.
+
 An alert that has a [runbook](docs/runbooks) carries its address, in the mail and in Telegram. It is
 the URL of the trigger, which Zabbix puts under every message. The lab's own templates hold it, and
 Zabbix's get it on the lab template that links them, so they too stay as Zabbix ships them.

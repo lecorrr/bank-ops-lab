@@ -1,0 +1,38 @@
+zabbix_export:
+  version: '7.0'
+  template_groups:
+    - uuid: 278558a655954118a1440be22169c91a
+      name: Templates/bank-ops-lab
+  templates:
+    - uuid: 62eee3af54934edaab2526764031ce40
+      template: 'bank-ops-lab unread checks'
+      name: 'bank-ops-lab unread checks'
+      description: 'How many checks of a host Zabbix cannot read. It calls them "not supported", and says so in its frontend and its log only. Their triggers never fire, whatever happens.'
+      groups:
+        - name: Templates/bank-ops-lab
+      items:
+        - uuid: b337f85b58ce4fc994e87b1005ceeb0e
+          name: 'Checks that Zabbix cannot read'
+          type: INTERNAL
+          key: 'zabbix[host,,items_unsupported]'
+          history: 7d
+          description: 'Enabled checks of this host that are not supported, those that a discovery has found included.'
+          tags:
+            - tag: component
+              value: monitoring
+          triggers:
+            - uuid: d1f6f82505c94798be85cf99b59a217e
+              expression: 'min(/bank-ops-lab unread checks/zabbix[host,,items_unsupported],30m)>{$BANKOPS.UNREAD.MAX} and count(/bank-ops-lab unread checks/zabbix[host,,items_unsupported],30m)>25'
+              name: 'Zabbix cannot read some checks of this host for over 30m'
+              event_name: 'Zabbix cannot read {ITEM.LASTVALUE1} checks of this host for over 30m'
+              url_name: Runbook
+              url: '{$BANKOPS.RUNBOOKS}/unread-checks.md'
+              priority: WARNING
+              description: 'What these checks watch may be broken, and no alert would say so. Mostly it is one reason for all of them, and the item has it.'
+              tags:
+                - tag: scope
+                  value: notice
+      macros:
+        - macro: '{$BANKOPS.UNREAD.MAX}'
+          value: '0'
+          description: 'How many may be unread for good, because the lab has nothing for them to read.'

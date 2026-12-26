@@ -15,6 +15,7 @@ runbook goes from there to the cause, and repairs what it has found.
 | Something that was in the database is gone: payments, their history, a whole table | [lost-data.md](lost-data.md) |
 | Oracle: No backup, no trial restore, The backup cannot be restored, The backup area is nearly full, It cannot archive its logs | [backups.md](backups.md) |
 | Something fails since a deployment; Clients get errors | [bad-release.md](bad-release.md) |
+| Zabbix cannot read some checks of a host for over 30m | [unread-checks.md](unread-checks.md) |
 
 "A payment waits for an operator's review for over 1h" needs an operator, not a runbook: it is in the
 back office's queue.

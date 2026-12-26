@@ -127,6 +127,7 @@ zabbix_config_runbooks:
 # secret host macros, valued from a file in the secrets directory. probe is the item whose first
 # value shows that Zabbix reads the service: it must keep history, as Zabbix records no last value
 # for an item that keeps none, such as the Consul templates' raw API reads.
+zabbix_config_service_links: [bank-ops-lab unread checks]  # what each of them links besides
 zabbix_config_service_templates:
   - name: bank-ops-lab WildFly
     link: [WildFly Server by JMX]
