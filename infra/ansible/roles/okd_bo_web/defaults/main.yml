@@ -7,6 +7,7 @@ okd_bo_web_oc_env:
 okd_bo_web_build_namespace: bankops-build
 okd_bo_web_namespace: bankops-{{ okd_bo_env }}
 okd_bo_web_host: "{{ bo_environments[okd_bo_env].web_host }}"
+okd_bo_web_db_password: "{{ lookup('ansible.builtin.file', lab_secret_prefix ~ okd_bo_env ~ '-db-web') }}"
 
 # WildFly's configuration script and JDBC module come from the role that configures the hosts.
 okd_bo_web_wildfly_templates: "{{ role_path }}/../wildfly/templates"

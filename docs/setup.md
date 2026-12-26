@@ -510,8 +510,9 @@ certutil -d sql:$HOME/.pki/nssdb -D -n bank-ops-lab
 The small system service that stops the lab before a shutdown may stay for the next lab. Section 7 has the commands
 that remove it.
 
-OKD's VM stays, and `make okd-setup` in a new lab takes it over. If it is to go as well, do that first, while there
-is still a `crc`. `crc cleanup` undoes what `crc setup` changed, and asks for your password:
+OKD's VM stays. `make okd-setup` in a new lab takes it over, and `make okd-up` gives bo-web there the new password of
+the database. If the VM is to go as well, do that first, while there is still a `crc`. `crc cleanup` undoes what
+`crc setup` changed, and asks for your password:
 
 ```bash
 make okd-down

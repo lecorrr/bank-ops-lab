@@ -6,6 +6,42 @@
   register: okd_bo_web_namespace_objects
   changed_when: okd_bo_web_namespace_objects.stdout_lines | reject('search', ' unchanged$') | list | length > 0
 
+- name: Read the database password that the cluster has
+  ansible.builtin.command:
+    argv:
+      - "{{ okd_oc }}"
+      - get
+      - secret
+      - bo-web-db
+      - --namespace={{ okd_bo_web_namespace }}
+      - --ignore-not-found
+      - --output=jsonpath={.data.password}
+  environment: "{{ okd_bo_web_oc_env }}"
+  register: okd_bo_web_password
+  changed_when: false
+  no_log: true
+
+# The pods of the last session start with the cluster, minutes before a playbook can reach it. When the lab has
+# another password by now, as after make remove and make site, they try the old one until Oracle locks the account
+# for an hour (db/admin/app_users.sql). The hosts' bo-web has the same account, and so would the new pods. The
+# Secret comes after this, so that a run which ends here begins here again.
+- name: Remove pods with an old password, and unlock the account
+  when: okd_bo_web_password.stdout not in ['', okd_bo_web_db_password | b64encode]
+  block:
+    - name: Remove the pods
+      ansible.builtin.command:
+        argv: ["{{ okd_oc }}", delete, deployment, bo-web, "--namespace={{ okd_bo_web_namespace }}", --ignore-not-found, --cascade=foreground, --timeout=2m]
+      environment: "{{ okd_bo_web_oc_env }}"
+      changed_when: true
+
+    - name: Unlock the account
+      ansible.builtin.command:
+        cmd: podman exec -i --env ORACLE_PDB_SID={{ bo_environments[okd_bo_env].oracle_pdb }} oracle sqlplus -s -l / as sysdba
+        stdin: |
+          WHENEVER SQLERROR EXIT FAILURE
+          ALTER USER bo_web ACCOUNT UNLOCK;
+      changed_when: true
+
 - name: Read the versions of the Secrets
   ansible.builtin.command: &okd_bo_web_secret_versions
     argv:
