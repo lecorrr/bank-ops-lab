@@ -1,28 +1,38 @@
 # Changelog
 
-## Unreleased
+## 1.0.0 - 2026-12-26
 
-- mon01 alone watches the memory, the swap, the processors and the disks, for the desktop that every host runs on.
-  One shortage there was seven alerts.
-- Zabbix made a second host out of every Consul node, with a check that fails for good, and told nobody. The
-  lab's own hosts watch the nodes already. An alert about a node's health score ends now when the node is well
-  again: Consul had forgotten the score before Zabbix read it often enough.
-- In Kibana, the line of a request to Nginx, Traefik or Apache is its method, path and status, no longer JSON.
-- `make traffic` sends the payments of an ordinary day from both clients, and an operator decides the large ones.
-  Without it the dashboards are nearly empty.
-- `make screenshots` hides what covered some of the pictures, and says what a page showed when it was not the
-  expected one.
-- The pipeline checks the scripts of `tools/` with ruff, mypy and shellcheck as well.
-- A new lab starts with Business Online 1.0.0.
-- The lab has been deleted and built again from this repository and a backup. It took 27 minutes, every row came
-  back, and the README has the time of each step. The first attempt failed, and it led to the three faults below
-  ([postmortem](docs/postmortems/2026-12-25-no-new-lab.md)).
+The lab was deleted and came back from this repository and a backup, and a tour shows it at work.
+
+- The rebuild took 27 minutes, and every row is there again. The README has the time of each step. It brought the
+  next five faults to light: a first attempt had failed
+  ([postmortem](docs/postmortems/2026-12-25-no-new-lab.md)), and two of them showed only the day after
+  ([postmortem](docs/postmortems/2026-12-26-no-statements.md)).
 - Fixed: 0.7.0 could not be installed on a new desktop. Where logrotate had never run, its missing state file
   passed for a mistake in the new rule, and `make site` ended there.
 - Fixed: on a new lab `make logging` looked for Kibana's indices with a replica while Kibana was still creating
   them, so it could fail, or leave the cluster yellow until its next run.
 - Fixed: for the first hour of a new lab Grafana showed no payments and no problems, even when there were some. It
   had asked Zabbix for its hosts before there were any, and kept the answer that long.
+- Fixed: after `make restore` in a new lab Oracle had temporary files that it could not use. Payments went on, and a
+  long statement failed. The restore gives every database new ones and tries them, and so does the pipeline.
+- Fixed: `make okd-up` failed in a new lab when OKD's VM came from the old one. bo-web's pods there tried the old
+  password until Oracle locked the account. They are replaced first now, and the account is unlocked.
+- A warning comes when Zabbix cannot read some checks of a service. Such a check raises no alert, whatever happens,
+  and only Zabbix's own log said so.
+- [A tour in eight pictures](docs/tour.md): a payment on its way through the bank, and what the people who run it
+  see. `make screenshots` takes them from the running lab.
+- `make traffic` sends the payments of an ordinary day from both clients, and an operator decides the large ones.
+  Without it the dashboards are nearly empty.
+- mon01 alone watches the memory, the swap, the processors and the disks, for the desktop that every host runs on.
+  One shortage there was seven alerts.
+- Zabbix made a second host out of every Consul node, with a check that fails for good, and told nobody. The
+  lab's own hosts watch the nodes already. An alert about a node's health score ends now when the node is well
+  again: Consul had forgotten the score before Zabbix read it often enough.
+- In Kibana, the line of a request to Nginx, Traefik or Apache is its method, path and status, no longer JSON.
+- The pipeline checks the scripts of `tools/` with ruff, mypy and shellcheck as well.
+- A new lab starts with Business Online 1.0.1, which goes on with the other statements when one has to wait
+  ([apps/CHANGELOG.md](apps/CHANGELOG.md)).
 
 ## 0.7.0 - 2026-12-25
 
