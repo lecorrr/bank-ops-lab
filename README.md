@@ -14,6 +14,8 @@ privilege per application, a RabbitMQ cluster with quorum queues, Consul for dis
 configuration with ACLs on, the Python services as Podman Quadlet units, Zabbix watching
 every host, Filebeat, Logstash, Elasticsearch and Kibana for the logs, and Grafana over both.
 
+[A tour in eight pictures](docs/tour.md) shows it at work.
+
 ## What runs
 
 | Part | prod | test |

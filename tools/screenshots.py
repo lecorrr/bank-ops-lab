@@ -272,7 +272,8 @@ def trace(studio: Studio) -> bytes:
         discover = f"{CONSOLES['kibana']}/app/discover#/?_g=(time:(from:now-15m,to:now))"
         open_page(page, f"{discover}&_a=({quote(state, safe='():!,')})")
         refresh_until_complete(page)
-        return page.screenshot(clip={"x": 0, "y": 0, "width": WIDE["width"], "height": 760})
+        # The eight lines, without the empty rest of the page.
+        return page.screenshot(clip={"x": 0, "y": 0, "width": WIDE["width"], "height": 520})
 
 
 def refresh_until_complete(page: Page) -> None:
