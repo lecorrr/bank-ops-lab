@@ -17,3 +17,4 @@ their postmortem. One that was real gets the same headings.
 | 2026-12-24 | [A release broke sending a file again](2026-12-24-resend-fails.md) | drill | none | 7 minutes |
 | 2026-12-24 | [A report locked the payments table again, and only uploads failed](2026-12-24-uploads-hang-2.md) | drill | 1 minute | 1 minute |
 | 2026-12-25 | [A new lab could not be built](2026-12-25-no-new-lab.md) | real | none | 2 hours |
+| 2026-12-26 | [Two accounts got no statement](2026-12-26-no-statements.md) | real | 27 minutes | 7 hours |

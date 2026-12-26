@@ -105,5 +105,7 @@ memory) from this repository and an encrypted copy that `make export` had writte
 | `make smoke` in prod and in test | 5 s | |
 | **From the empty desktop to the last payment** | **26 min 49 s** | **11.0 GB** |
 
-The first attempt had failed two hours before, because 0.7.0 could not be installed on a new desktop:
-[what was wrong with it](docs/postmortems/2026-12-25-no-new-lab.md).
+The first attempt had failed two hours before, because 0.7.0 could not be installed on a new desktop
+([postmortem](docs/postmortems/2026-12-25-no-new-lab.md)). Two faults showed only the next day: two accounts got no
+statement ([postmortem](docs/postmortems/2026-12-26-no-statements.md)), and on OKD, whose VM had stayed, bo-web still
+had the database password of the old lab.
