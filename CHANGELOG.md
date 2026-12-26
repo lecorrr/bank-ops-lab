@@ -10,13 +10,16 @@
 - In Kibana, the line of a request to Nginx, Traefik or Apache is its method, path and status, no longer JSON.
 - `make traffic` sends the payments of an ordinary day from both clients, and an operator decides the large ones.
   Without it the dashboards are nearly empty.
-- `make screenshots` hides what covered some of the pictures.
+- `make screenshots` hides what covered some of the pictures, and says what a page showed when it was not the
+  expected one.
 - The pipeline checks the scripts of `tools/` with ruff, mypy and shellcheck as well.
 - A new lab starts with Business Online 1.0.0.
 - Fixed: 0.7.0 could not be installed on a new desktop. Where logrotate had never run, its missing state file
   passed for a mistake in the new rule, and `make site` ended there.
 - Fixed: on a new lab `make logging` looked for Kibana's indices with a replica while Kibana was still creating
   them, so it could fail, or leave the cluster yellow until its next run.
+- Fixed: for the first hour of a new lab Grafana showed no payments and no problems, even when there were some. It
+  had asked Zabbix for its hosts before there were any, and kept the answer that long.
 
 ## 0.7.0 - 2026-12-25
 
