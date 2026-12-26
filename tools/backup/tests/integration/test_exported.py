@@ -74,5 +74,6 @@ def test_an_exported_backup_makes_a_new_lab_this_one(lab: Lab, simulators: None,
     login = f'CONNECT system/"AnotherSystem2"@//localhost:1521/{PDB}'
     assert "yes" in lab.oracle.sql(f"{login}\nSELECT 'yes' FROM dual;")
     lab.pay("in the new lab", 5)
+    lab.write_temporary_data()
     assert lab.oracle.shell("ls /opt/oracle/backup").split() == ["FREE"]
     lab.backups.try_it()

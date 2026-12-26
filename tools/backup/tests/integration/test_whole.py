@@ -28,4 +28,5 @@ def test_nothing_is_lost_when_the_files_of_a_database_are_gone(lab: Lab) -> None
     # The last of it was in no archived log yet, only in the one that Oracle was writing.
     assert compare.contents(lab.oracle, PDB) == held
     lab.pay("after the restore", 5)
+    lab.write_temporary_data()
     assert lab.count("documents") == 305

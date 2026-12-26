@@ -150,6 +150,22 @@ END;
             PDB,
         )
 
+    def write_temporary_data(self) -> None:
+        """As the statement of a busy day does, and every large sort: 200 KB in Oracle's temporary files."""
+        self.oracle.sql(
+            """
+DECLARE
+  l_text CLOB;
+BEGIN
+  DBMS_LOB.CREATETEMPORARY(l_text, FALSE);
+  FOR i IN 1 .. 200 LOOP
+    DBMS_LOB.WRITEAPPEND(l_text, 1000, RPAD('x', 1000, 'x'));
+  END LOOP;
+END;
+/""",
+            PDB,
+        )
+
     def count(self, table: str, where: str = "1 = 1") -> int:
         (rows,) = self.oracle.row(f"SELECT TO_CHAR(COUNT(*)) FROM bo_owner.{table} WHERE {where}", PDB)
         return int(rows)
