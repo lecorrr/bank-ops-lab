@@ -4,6 +4,17 @@ What each release of the applications brings, for the clients, the operators and
 The lab around them has its own changelog. The section of a version becomes the release notes in its
 package.
 
+## 1.0.1 (2026-12-26)
+
+A statement that has to wait no longer holds up the others.
+
+- On 26 December the database could not take the statement of one account, and the accounts after it got none
+  either. b2-worker goes on with the next one now, and a minute later tries those that had to wait once more,
+  after all the others. Only when three in a row have to wait does it take that for an outage.
+- When the database refuses something, the logs of b2-relay and b2-worker have all that it says about it, such as
+  the name of the file, and not only the first line.
+- The API stays as it is, and the database at schema 6, so going back to 1.0.0 needs nothing else.
+
 ## 1.0.0 (2026-12-25)
 
 Daily statements.
