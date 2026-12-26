@@ -16,7 +16,9 @@ datasources:
       trends: true
       trendsFrom: 7d
       trendsRange: 4d
-      cacheTTL: 1h
+      # How long it remembers the groups, hosts and items of Zabbix. In a new lab Grafana asks before the
+      # first agent has registered, and went on showing no problems and no data for an hour.
+      cacheTTL: 1m
       timeout: 30
     secureJsonData:
       password: {{ lookup('ansible.builtin.file', lab_secret_prefix ~ 'zabbix-grafana') | to_json }}
