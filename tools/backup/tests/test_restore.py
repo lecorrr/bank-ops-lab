@@ -39,8 +39,10 @@ def test_a_copy_is_made_from_nothing_but_the_backup_area(podman: FakePodman) -> 
         "mkdir -p /opt/oracle/oradata/FREE /opt/oracle/oradata/FREE/BOPROD",
         "CATALOG START WITH '/opt/oracle/backup/' NOPROMPT;\nCROSSCHECK BACKUP;",
         "SET UNTIL SCN 5000",
+        "rm -f /data/temp01.dbf /data/BOPROD/temp01.dbf",
         "ALTER DATABASE OPEN RESETLOGS",
         "ALTER PLUGGABLE DATABASE BOPROD OPEN",
+        "dba_temp_files",
     )
     assert steps == sorted(steps)
     assert not podman.scripts("oracle")
@@ -130,9 +132,26 @@ def test_a_backup_from_elsewhere_ends_with_its_own_last_log(podman: FakePodman) 
         "mv /opt/oracle/backup/FREE /opt/oracle/backup/replaced/",
         "RESTORE CONTROLFILE FROM '/opt/oracle/backup/export/control.bkp'",
         "SET UNTIL SEQUENCE 413 THREAD 1;\n  RESTORE DATABASE;\n  RECOVER DATABASE;",
+        "rm -f /data/temp01.dbf /data/BOPROD/temp01.dbf",
         "OPEN RESETLOGS",
     )
     assert steps == sorted(steps)
+
+
+@pytest.mark.parametrize(
+    ("answer", "error"),
+    [
+        (Done(1, "ORA-01187: cannot read from file  because it failed verification tests"), "ORA-01187"),
+        ("", "the root has no temporary file after the restore"),
+    ],
+)
+def test_a_database_that_cannot_use_its_temporary_files_is_not_restored(
+    podman: FakePodman, answer: str | Done, error: str
+) -> None:
+    podman.on("oracle", "dba_temp_files", answer)
+    oracle = Instance(podman, "oracle")
+    with pytest.raises(BackupError, match=error):
+        whole.restore(oracle, whole.backup_area(oracle), "a-password")
 
 
 def test_an_empty_backup_area_stops_a_restore_before_it_begins(podman: FakePodman) -> None:

@@ -41,6 +41,10 @@ SELECT DISTINCT SUBSTR(name, 1, INSTR(name, '/', -1) - 1)
          UNION ALL SELECT name FROM v$tempfile
          UNION ALL SELECT member FROM v$logfile)"""
 _CLOSED = "SELECT name FROM v$pdbs WHERE open_mode = 'MOUNTED' ORDER BY name"
+_OPEN = "SELECT name FROM v$pdbs WHERE open_mode = 'READ WRITE' ORDER BY name"
+_TEMPORARY_FILES = "SELECT name FROM v$tempfile"
+# Oracle looks into the header of each file for this, and has an error for one that it cannot use.
+_USABLE_TEMPORARY_FILES = "SELECT file_name FROM dba_temp_files"
 
 
 class Copy:
@@ -111,6 +115,14 @@ def look_at(instance: Instance, directory: str) -> None:
 
 def open_databases(restored: Instance) -> None:
     """Opens a database that has been recovered up to some moment. Its history goes on from there."""
+    # No backup has the temporary files. Oracle makes the ones that are missing when it opens, but leaves one
+    # that is there, even if it belongs to the database that was here before. It cannot use that, and every
+    # large sort and every long text then fails with ORA-01187.
+    restored.shell("rm -f " + " ".join(name for (name,) in restored.rows(_TEMPORARY_FILES)))
     restored.sql("ALTER DATABASE OPEN RESETLOGS;")
     for (pdb,) in restored.rows(_CLOSED):
         restored.sql(f"ALTER PLUGGABLE DATABASE {pdb} OPEN;")
+    opened: list[str | None] = [None, *(name for (name,) in restored.rows(_OPEN))]
+    for container in opened:
+        if not restored.rows(_USABLE_TEMPORARY_FILES, container):
+            raise BackupError(f"{container or 'the root'} has no temporary file after the restore")

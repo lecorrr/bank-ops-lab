@@ -50,6 +50,11 @@ class FakePodman(Podman):
             "oracle-restored", r"v\$datafile", '"/opt/oracle/oradata/FREE"\n"/opt/oracle/oradata/FREE/BOPROD"'
         )
         self.on("oracle.*", r"open_mode = 'MOUNTED'", '"BOPROD"')
+        self.on("oracle.*", r"open_mode = 'READ WRITE'", '"BOPROD"')
+        self.on(
+            "oracle.*", r"SELECT name FROM v\$tempfile;$", '"/data/temp01.dbf"\n"/data/BOPROD/temp01.dbf"'
+        )
+        self.on("oracle.*", r"dba_temp_files", '"/data/temp01.dbf"')
 
     def on(self, container: str, asked: str, *answers: str | Done) -> None:
         """What a container answers to a script, once each when there are several. The newest rule counts."""
