@@ -340,6 +340,7 @@
     {
       "id": 4,
       "type": "timeseries",
+      "interval": "30s",
       "title": "Edge requests ($env)",
       "description": "Requests Nginx served on the edge, by status class.",
       "datasource": {
@@ -434,6 +435,7 @@
     {
       "id": 5,
       "type": "timeseries",
+      "interval": "30s",
       "title": "Edge latency ($env)",
       "description": "Median and 95th percentile of the time Nginx took to answer.",
       "datasource": {
@@ -515,6 +517,7 @@
     {
       "id": 6,
       "type": "timeseries",
+      "interval": "30s",
       "title": "Errors by service ($env)",
       "description": "Log records at error level or worse, by service.",
       "datasource": {
