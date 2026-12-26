@@ -276,6 +276,9 @@ are free.
 | The database's files | Everything, as Oracle's last logs are read too; without them up to 15 minutes are missing |
 | The disk, or the desktop | What the last `make export` took along: one encrypted file, for you to keep somewhere else |
 
+The last of these has been tried as well: the lab was deleted, and came back from this repository and such a file in 27
+minutes. The [README](README.md#built-again-from-nothing) has the time of each step.
+
 Zabbix asks Oracle for the age of the last backup, the room in the volume and the state of the archiver. bo-backup
 sends it how the last trial went, and an alert says when a trial failed or none has succeeded for nine days.
 

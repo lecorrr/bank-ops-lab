@@ -14,6 +14,9 @@
   expected one.
 - The pipeline checks the scripts of `tools/` with ruff, mypy and shellcheck as well.
 - A new lab starts with Business Online 1.0.0.
+- The lab has been deleted and built again from this repository and a backup. It took 27 minutes, every row came
+  back, and the README has the time of each step. The first attempt failed, and it led to the three faults below
+  ([postmortem](docs/postmortems/2026-12-25-no-new-lab.md)).
 - Fixed: 0.7.0 could not be installed on a new desktop. Where logrotate had never run, its missing state file
   passed for a mistake in the new rule, and `make site` ended there.
 - Fixed: on a new lab `make logging` looked for Kibana's indices with a replica while Kibana was still creating

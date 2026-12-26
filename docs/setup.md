@@ -66,14 +66,14 @@ sysctl vm.max_map_count
 ## 2. Build and run
 
 ```bash
-cd ~/projects/bank-ops-lab
+git clone https://github.com/lecorrr/bank-ops-lab.git
+cd bank-ops-lab
 make site
 ```
 
 `make site` runs the six playbooks in order (`make lab`, `make middleware`, `make hosts`, `make apps`,
-`make logging`, `make monitoring` run one stage each). The first run downloads about 7 GB and takes
-25 to 45 minutes, most of it Oracle creating its two pluggable databases and dnf on the hosts. Later
-runs change only what changed.
+`make logging`, `make monitoring` run one stage each). The first run downloads about 11 GB. On a desktop
+with 24 threads and a fast line it took 23 minutes. Later runs change only what changed.
 
 Both environments start with the release of Business Online that `versions.yml` names, a signed
 package from this repository's releases page. [releases.md](releases.md) says how to install the next

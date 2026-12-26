@@ -1,5 +1,7 @@
 # bank-ops-lab
 
+[![ci](https://github.com/lecorrr/bank-ops-lab/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/lecorrr/bank-ops-lab/actions/workflows/ci.yml)
+
 A corporate internet banking system and the operations around it, small enough to run on one
 Linux desktop and real enough to break and repair. Clients upload payment orders (ISO 20022
 pain.001) to a REST API, rules decide what is processed automatically, operators review the
@@ -40,7 +42,8 @@ model.
 On Ubuntu 26.04 with rootless Podman 5 and uv:
 
 ```bash
-make site              # first run 25 to 45 minutes, about 7 GB of downloads
+git clone https://github.com/lecorrr/bank-ops-lab.git && cd bank-ops-lab
+make site              # downloads 11 GB the first time, which took 23 minutes
 make smoke ENV=prod    # one payment end to end through the edge
 make smoke ENV=test
 ```
@@ -88,6 +91,19 @@ push: into a copy beside the database, in its place after its files are gone, an
 `make scan` looks for secrets in every commit and for known vulnerabilities in the libraries and images. The
 pipeline does that on every push, and all of it again once a week, when nothing has been pushed.
 
-## Roadmap
+## Built again from nothing
 
-- The lab rebuilt from this repository and a backup, with the time it takes
+On 25 December 2026 the lab was deleted, with its images, and built again on the same desktop (24 threads, 30 GiB of
+memory) from this repository and an encrypted copy that `make export` had written:
+
+| Step | Time | Download |
+|---|---|---|
+| `git clone` and `make site` | 22 min 49 s | 10.8 GB |
+| `make restore` | 2 min 46 s | 0.2 GB |
+| Every table and both ledgers compared with what was there: all 5877 rows are the same | 2 s | |
+| `make middleware apps`, for the new lab's passwords | 1 min 7 s | 0.1 GB |
+| `make smoke` in prod and in test | 5 s | |
+| **From the empty desktop to the last payment** | **26 min 49 s** | **11.0 GB** |
+
+The first attempt had failed two hours before, because 0.7.0 could not be installed on a new desktop:
+[what was wrong with it](docs/postmortems/2026-12-25-no-new-lab.md).
